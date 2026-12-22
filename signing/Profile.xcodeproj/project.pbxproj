@@ -2,7 +2,7 @@
 { archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
 A1 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2700; TargetAttributes = {A5 = {ProvisioningStyle = Automatic;};};}; buildConfigurationList = A2; compatibilityVersion = "Xcode 14.0"; mainGroup = A3; targets = (A5); };
 A3 = {isa = PBXGroup; children = (A4, AA); sourceTree = "<group>"; };
-A4 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P.swift; sourceTree = "<group>"; };
+A4 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Profile.swift; sourceTree = "<group>"; };
 AA = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Profile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 A5 = {isa = PBXNativeTarget; buildConfigurationList = A6; buildPhases = (A7); buildRules = (); dependencies = (); name = Profile; productName = Profile; productReference = AA; productType = "com.apple.product-type.application"; };
 A7 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A8); runOnlyForDeploymentPostprocessing = 0; };
