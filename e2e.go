@@ -6,7 +6,7 @@ import (
 	"os"
 
 	_ "github.com/egoist/mygo/plugins/automation"
-	"my-workspace/internal/gemini"
+	"moon-workspace/internal/gemini"
 )
 
 // 试的时候不碰钥匙串，也不连 Google

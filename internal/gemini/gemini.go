@@ -8,7 +8,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -61,7 +63,66 @@ func (g *Gemini) Connect(key string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.base+"/v1beta/models?pageSize=1", nil)
+	if err := g.get(ctx, key, "/v1beta/models?pageSize=1", nil); err != nil {
+		return err
+	}
+	return g.keys.Set(key)
+}
+
+// Model 是一个能用来对话的型号。
+type Model struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// 列表里还有画图、朗读、向量这些，名字里都写着；2.x 不认现在的思考档位
+var (
+	chats  = regexp.MustCompile(`^gemini-[a-z0-9.-]+$`)
+	others = regexp.MustCompile(`^gemini-[12]\.|image|banana|tts|audio|live|embedding|robotics|computer-use|transcri|translat|customtools`)
+)
+
+// Models 列出这个密钥能用来对话的型号，按 Google 给的先后。
+func (g *Gemini) Models() ([]Model, error) {
+	key, err := g.keys.Get()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, seen, page := []Model{}, map[string]bool{}, ""
+	for range 10 {
+		var got struct {
+			Models []struct {
+				Name        string   `json:"name"`
+				DisplayName string   `json:"displayName"`
+				Methods     []string `json:"supportedGenerationMethods"`
+			} `json:"models"`
+			Next string `json:"nextPageToken"`
+		}
+		if err := g.get(ctx, key, "/v1beta/models?pageSize=1000&pageToken="+url.QueryEscape(page), &got); err != nil {
+			return nil, err
+		}
+		for _, m := range got.Models {
+			id := strings.TrimPrefix(m.Name, "models/")
+			if seen[id] || !chats.MatchString(id) || others.MatchString(id) || !slices.Contains(m.Methods, "generateContent") {
+				continue
+			}
+			seen[id] = true
+			name := m.DisplayName
+			if name == "" {
+				name = id
+			}
+			out = append(out, Model{ID: id, Name: name})
+		}
+		if page = got.Next; page == "" {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (g *Gemini) get(ctx context.Context, key, path string, into any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.base+path, nil)
 	if err != nil {
 		return err
 	}
@@ -74,7 +135,13 @@ func (g *Gemini) Connect(key string) error {
 	if res.StatusCode != http.StatusOK {
 		return errors.New(plain(res.StatusCode, read(res.Body)))
 	}
-	return g.keys.Set(key)
+	if into == nil {
+		return nil
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(into); err != nil {
+		return errors.New("Google 的回答读不懂，稍后再试")
+	}
+	return nil
 }
 
 // Disconnect 删掉密钥。

@@ -1,4 +1,4 @@
-module my-workspace
+module moon-workspace
 
 go 1.27.3
 

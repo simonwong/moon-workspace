@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "my-workspace",
+      "name": "moon-workspace",
       "dependencies": {
         "@tanstack/ai": "1.15.0",
         "@tanstack/ai-client": "1.6.0",

@@ -143,4 +143,17 @@ func TestUpgradesOldFilesInPlace(t *testing.T) {
 	want(t, bodies(t, again), "meta/seq=1", `tasks/x1={"say":"旧的"}`)
 	mustSave(t, again, rev, []Row{{"memories", "x2", `{"text":"新的"}`}}, nil)
 	want(t, bodies(t, again), "meta/seq=1", `tasks/x1={"say":"旧的"}`, `memories/x2={"text":"新的"}`)
+	// 升级前的整个文件另存了一份
+	kept, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: filepath.Join(filepath.Dir(path), "backups", "升级前 v1.db")}).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kept.Close()
+	var v, n int
+	if err := kept.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 1 {
+		t.Fatal(v, err)
+	}
+	if err := kept.QueryRow("SELECT count(*) FROM tasks").Scan(&n); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
 }

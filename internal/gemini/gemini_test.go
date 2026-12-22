@@ -179,3 +179,31 @@ func TestConnect(t *testing.T) {
 		t.Error("没删掉", err)
 	}
 }
+
+func TestModels(t *testing.T) {
+	g, _, _ := setup(t, "good", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1beta/models" || r.Header.Get("x-goog-api-key") != "good" {
+			w.WriteHeader(400)
+			return
+		}
+		if r.URL.Query().Get("pageToken") == "" {
+			io.WriteString(w, `{"nextPageToken":"a b&c","models":[
+				{"name":"models/gemini-helium","displayName":"Gemini Helium","supportedGenerationMethods":["generateContent"]},
+				{"name":"models/gemini-2.5-flash-lite","supportedGenerationMethods":["generateContent"]},
+				{"name":"models/gemini-3.1-flash-lite-image","supportedGenerationMethods":["generateContent"]},
+				{"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]},
+				{"name":"models/gemma-4","supportedGenerationMethods":["generateContent"]},
+				{"name":"models/gemini-old","supportedGenerationMethods":["countTokens"]}]}`)
+			return
+		}
+		if r.URL.Query().Get("pageToken") != "a b&c" {
+			w.WriteHeader(400)
+			return
+		}
+		io.WriteString(w, `{"models":[{"name":"models/gemini-helium","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-3.8-flash","supportedGenerationMethods":["generateContent"]}]}`)
+	})
+	got, err := g.Models()
+	if err != nil || len(got) != 2 || got[0] != (Model{"gemini-helium", "Gemini Helium"}) || got[1] != (Model{"gemini-3.8-flash", "gemini-3.8-flash"}) {
+		t.Fatal(got, err)
+	}
+}

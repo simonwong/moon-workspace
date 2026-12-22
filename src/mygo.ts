@@ -4,10 +4,24 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
+/** Backup 是一份备份。 */
+export interface Backup {
+  name: string;
+  at: string;
+  /** Daily 表示是每天自动留的；否则是换掉数据前留的 */
+  daily: boolean;
+}
+
 /** Key 指一行。 */
 export interface Key {
   table: string;
   id: string;
+}
+
+/** Model 是一个能用来对话的型号。 */
+export interface Model {
+  id: string;
+  name: string;
 }
 
 /** Row 是一行。Body 是 JSON。 */
@@ -31,14 +45,44 @@ export interface Snapshot {
   rows: Row[];
 }
 
+/** Sync 是同步的情况。 */
+export interface Sync {
+  /** State 是 none（没有 iCloud 云盘）、off、ok、newer（别的 Mac 更新）、split（两边都改过）或 failed */
+  state: string;
+  /** From 是另一边的名字，newer 和 split 时有 */
+  from: string;
+  /** At 是另一边的时间；ok 时是上次写进 iCloud 的时间 */
+  at: string;
+  /** Why 是没同步成的原因 */
+  why: string;
+}
+
 // ---- Services ----
 
 /** Service 绑定给前端。 */
 export const Service = {
-  /** Load 读出全部数据。新数据库的 rev 是 0。 */
+  /** Backups 列出现有的备份，新的在前。 */
+  backups: bind<[], Backup[]>("Service.Backups", () => []),
+  /**
+   * Load 读出全部数据。新数据库的 rev 是 0。
+   * 新 Mac 上先等 iCloud 里的那份，免得从空白开始；已有数据的不久等，之后再对。
+   */
   load: bind<[], Snapshot>("Service.Load", () => []),
+  /** Model 是选了哪个模型，没选过是空的。 */
+  model: bind<[], string>("Service.Model", () => []),
+  /** Restore 换成某一份备份。现在的数据先留一份。 */
+  restore: bind<[string], void>("Service.Restore", (name: string) => [name]),
   /** Save 写入一次改动，要么全部写入，要么一行也不写。 */
   save: bind<[number, Row[], Key[]], Saved>("Service.Save", (rev: number, put: Row[], del: Key[]) => [rev, put, del]),
+  /** SetModel 记住选的模型。 */
+  setModel: bind<[string], void>("Service.SetModel", (id: string) => [id]),
+  /** SetSync 开关同步。关掉只是不再读写，iCloud 里的文件留着。 */
+  setSync: bind<[boolean], Sync>("Service.SetSync", (on: boolean) => [on]),
+  /**
+   * Sync 和 iCloud 对一次。keep 是 ""（只看，别的 Mac 更新时不换）、"newer"（只有别的 Mac 改过就换成它的）、
+   * "theirs"（用另一边的）或 "mine"（留这台的）。换掉的那份都会先进备份。换过以后要重新 Load。
+   */
+  sync: bind<[string], Sync>("Service.Sync", (keep: string) => [keep]),
 } as const;
 
 /** Gemini 绑定给前端。密钥只进不出。 */
@@ -49,6 +93,8 @@ export const Gemini = {
   connected: bind<[], boolean>("Gemini.Connected", () => []),
   /** Disconnect 删掉密钥。 */
   disconnect: bind<[], void>("Gemini.Disconnect", () => []),
+  /** Models 列出这个密钥能用来对话的型号，按 Google 给的先后。 */
+  models: bind<[], Model[]>("Gemini.Models", () => []),
 } as const;
 
 // ---- Events ----
@@ -57,4 +103,6 @@ export const Gemini = {
 export const events = {
   /** Command 是从菜单栏选的命令，前端照着打开对话或换页。 */
   command: event<string>("command"),
+  /** Synced 在后台和 iCloud 对过以后发出。 */
+  synced: event<Sync>("synced"),
 } as const;

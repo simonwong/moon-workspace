@@ -1,0 +1,405 @@
+package workbench
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// 数据库一直在本机，iCloud 里放的是整份快照：每台 Mac 只写自己那一个文件，只读别人的。
+// 所以不会有两台同时写一个文件，SQLite 也不会在写到一半时被同步走。
+// 谁新谁旧看 clock，不看时间；两边都改过就停下来问，不替人决定。
+
+// Cloud 说明快照放在哪、这台 Mac 是谁。
+type Cloud struct {
+	// Root 是 iCloud 云盘。不存在说明没有开；空的表示不同步
+	Root string
+	// Folder 是云盘里放快照的文件夹
+	Folder string
+	// Device 是这台 Mac 固定不变的编号，Name 是给人看的名字
+	Device, Name string
+	// Wait 是改完以后等多久再写进 iCloud
+	Wait time.Duration
+	// Notify 在后台同步完以后调用
+	Notify func(Sync)
+}
+
+// Sync 是同步的情况。
+type Sync struct {
+	// State 是 none（没有 iCloud 云盘）、off、ok、newer（别的 Mac 更新）、split（两边都改过）或 failed
+	State string `json:"state"`
+	// From 是另一边的名字，newer 和 split 时有
+	From string `json:"from"`
+	// At 是另一边的时间；ok 时是上次写进 iCloud 的时间
+	At string `json:"at"`
+	// Why 是没同步成的原因
+	Why string `json:"why"`
+}
+
+// clock 记着每台 Mac 改到了第几次。
+type clock map[string]int64
+
+// covers 说明 o 里的改动 c 都有。
+func (c clock) covers(o clock) bool {
+	for k, n := range o {
+		if c[k] < n {
+			return false
+		}
+	}
+	return true
+}
+
+func join(all ...clock) clock {
+	out := clock{}
+	for _, c := range all {
+		for k, n := range c {
+			out[k] = max(out[k], n)
+		}
+	}
+	return out
+}
+
+// paper 是写到文件里的一整份数据，快照和备份都用它。
+type paper struct {
+	Format int       `json:"format"`
+	Schema int       `json:"schema"`
+	Device string    `json:"device,omitempty"`
+	Name   string    `json:"name,omitempty"`
+	At     time.Time `json:"at"`
+	Clock  clock     `json:"clock,omitempty"`
+	Sum    string    `json:"sum"`
+	Rows   []Row     `json:"rows"`
+}
+
+const paperFormat = 1
+
+// sum 认的是内容。停在哪个空间不算改动，不然两台 Mac 各自切一下空间就要问人了。
+func sum(rows []Row) string {
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	for _, r := range rows {
+		if r.Table == "meta" && r.ID == "activeSpaceId" {
+			continue
+		}
+		_ = enc.Encode(r)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func readPaper(path string) (paper, error) {
+	var p paper
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return p, err
+	}
+	if err := json.Unmarshal(b, &p); err != nil {
+		return p, fmt.Errorf("%s 不完整", filepath.Base(path))
+	}
+	if p.Format > paperFormat || p.Schema > schemaVersion {
+		return p, errors.New("数据来自更新的版本，请先更新 Moon Workspace")
+	}
+	if p.Sum != sum(p.Rows) || len(p.Rows) == 0 {
+		return p, fmt.Errorf("%s 不完整", filepath.Base(path))
+	}
+	return p, nil
+}
+
+// writePaper 先写旁边再改名，看到的不是旧的就是新的，没有半份。
+func writePaper(path string, p paper) error {
+	b, err := json.MarshalIndent(p, "", " ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".writing-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(b); err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func (c Cloud) devices() string { return filepath.Join(c.Folder, "devices") }
+func (c Cloud) own() string     { return filepath.Join(c.devices(), c.Device+".json") }
+
+// read 读出每台 Mac 的快照。自己的坏了就当没有，会重写；别人的读不出就停下，免得漏看它的改动。
+func (c Cloud) read() (map[string]paper, error) {
+	out := map[string]paper{}
+	found, err := os.ReadDir(c.devices())
+	if errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range found {
+		name := f.Name()
+		// 旧系统把没下载的文件换成 .名字.icloud
+		if strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".icloud") {
+			real := strings.TrimSuffix(strings.TrimPrefix(name, "."), ".icloud")
+			_ = exec.Command("/usr/bin/brctl", "download", filepath.Join(c.devices(), real)).Start()
+			return nil, errors.New("iCloud 还在下载，稍后再试")
+		}
+		if strings.HasPrefix(name, ".") || filepath.Ext(name) != ".json" {
+			continue
+		}
+		p, err := readPaper(filepath.Join(c.devices(), name))
+		if err != nil {
+			if name == c.Device+".json" && !errors.Is(err, fs.ErrPermission) {
+				continue
+			}
+			return nil, err
+		}
+		out[strings.TrimSuffix(name, ".json")] = p
+	}
+	return out, nil
+}
+
+// within 限定时间：文件没下载完或系统在等人点允许时，读写会一直停着。
+func within[T any](d time.Duration, do func() (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		v, err := do()
+		done <- result{v, err}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	select {
+	case r := <-done:
+		return r.v, r.err
+	case <-ctx.Done():
+		var none T
+		return none, errors.New("iCloud 没有回应，稍后再试")
+	}
+}
+
+func failed(err error) Sync {
+	if errors.Is(err, fs.ErrPermission) {
+		return Sync{State: "failed", Why: "没有权限。到“系统设置 → 隐私与安全性 → 文件与文件夹”里允许 iCloud 云盘"}
+	}
+	return Sync{State: "failed", Why: err.Error()}
+}
+
+// memo 是这台 Mac 自己记的同步进度，存在库里，不进快照。
+type memo struct {
+	Off   bool      `json:"off,omitempty"`
+	Clock clock     `json:"clock,omitempty"`
+	Sum   string    `json:"sum,omitempty"`
+	At    time.Time `json:"at,omitzero"`
+}
+
+const memoKey = "sync"
+
+// sync 对一次。keep 是 ""（只看）、"theirs"（换成另一边的）或 "mine"（留这台的）。
+func (s *Service) sync(keep string, wait time.Duration) Sync {
+	c := s.cloud
+	if c.Root == "" {
+		return Sync{State: "none"}
+	}
+	s.passing.Lock()
+	defer s.passing.Unlock()
+
+	m, err := s.memo()
+	if err != nil {
+		return failed(err)
+	}
+	if m.Off {
+		return Sync{State: "off"}
+	}
+	if _, err := os.Stat(c.Root); errors.Is(err, fs.ErrNotExist) {
+		return Sync{State: "none"}
+	}
+	all, err := within(wait, c.read)
+	if err != nil {
+		return failed(err)
+	}
+	own, out, err := s.settle(all, keep)
+	if err != nil {
+		return failed(err)
+	}
+	if own != nil {
+		if _, err := within(wait, func() (int, error) { return 0, writePaper(c.own(), *own) }); err != nil {
+			return failed(err)
+		}
+	}
+	return out
+}
+
+// settle 比较本机和各份快照，决定要不要换数据、要不要重写自己那份（own 不为空就写）。
+func (s *Service) settle(all map[string]paper, keep string) (own *paper, out Sync, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, err := s.store()
+	if err != nil {
+		return nil, out, err
+	}
+	rev, rows, err := db.load()
+	if err != nil {
+		return nil, out, err
+	}
+	var m memo
+	if err := db.local(memoKey, &m); err != nil {
+		return nil, out, err
+	}
+	me, now, mine := s.cloud.Device, s.now().UTC(), sum(rows)
+	if m.Clock == nil {
+		m.Clock = clock{}
+	}
+	empty := rev == 0
+
+	// 内容一样就只是进度没对上，合起来就行
+	var news []paper
+	for _, p := range all {
+		if m.Clock.covers(p.Clock) {
+			continue
+		}
+		if !empty && p.Sum == mine {
+			m.Clock, m.Sum = join(m.Clock, p.Clock), mine
+			continue
+		}
+		news = append(news, p)
+	}
+	news = drop(news, m.Clock)
+	dirty := !empty && mine != m.Sum
+
+	if len(news) > 0 {
+		theirs := latest(news)
+		clocks := []clock{m.Clock}
+		for _, p := range news {
+			clocks = append(clocks, p.Clock)
+		}
+		fresh := !dirty && theirs.Clock.covers(join(clocks...))
+		seen := Sync{State: "split", From: theirs.Name, At: theirs.At.Format(time.RFC3339)}
+		if theirs.Device == me {
+			seen.From = "iCloud"
+		}
+		if fresh {
+			seen.State = "newer"
+		}
+		switch {
+		case keep == "theirs" || keep == "newer" && fresh:
+			if !empty {
+				if err := s.keepsake(rows); err != nil {
+					return nil, out, err
+				}
+			}
+			for _, p := range news {
+				if p.Sum != theirs.Sum {
+					if err := s.keepsake(p.Rows); err != nil {
+						return nil, out, err
+					}
+				}
+			}
+			m.Clock = join(clocks...)
+			if !fresh {
+				m.Clock[me]++
+			}
+			m.Sum, m.At = theirs.Sum, now
+			if err := db.replace(rev, theirs.Rows, m); err != nil {
+				return nil, out, err
+			}
+			rows, mine = theirs.Rows, theirs.Sum
+		case keep == "mine" && !empty:
+			for _, p := range news {
+				if err := s.keepsake(p.Rows); err != nil {
+					return nil, out, err
+				}
+			}
+			m.Clock = join(clocks...)
+			m.Clock[me]++
+			m.Sum, m.At = mine, now
+		default:
+			// 没定下来以前什么都不写：自己的改动还在本机，另一边的也没动
+			return nil, seen, db.setLocal(memoKey, m)
+		}
+	} else if empty {
+		return nil, Sync{State: "ok"}, nil
+	} else if dirty {
+		m.Clock[me]++
+		m.Sum, m.At = mine, now
+	}
+
+	// 先记进度再写文件：写到一半断了，下次看自己那份旧了会补写
+	if err := db.setLocal(memoKey, m); err != nil {
+		return nil, out, err
+	}
+	out = Sync{State: "ok", At: m.At.Format(time.RFC3339)}
+	if p, ok := all[me]; !ok || !p.Clock.covers(m.Clock) || p.Sum != mine {
+		own = &paper{Format: paperFormat, Schema: schemaVersion, Device: me, Name: s.cloud.Name, At: m.At, Clock: m.Clock, Sum: mine, Rows: rows}
+	}
+	return own, out, nil
+}
+
+// drop 去掉已经有了的。
+func drop(news []paper, c clock) []paper {
+	out := news[:0]
+	for _, p := range news {
+		if !c.covers(p.Clock) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// latest 挑包含其他几份的那一份；互相都不包含时挑时间最晚的。
+func latest(news []paper) paper {
+	best := news[0]
+	for _, p := range news[1:] {
+		if p.Clock.covers(best.Clock) || !best.Clock.covers(p.Clock) && p.At.After(best.At) {
+			best = p
+		}
+	}
+	return best
+}
+
+func (s *Service) memo() (m memo, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, err := s.store()
+	if err != nil {
+		return m, err
+	}
+	return m, db.local(memoKey, &m)
+}
+
+// later 等一会儿再写进 iCloud，连着改只写一次。调用时要拿着 s.mu。
+func (s *Service) later() {
+	if s.cloud.Root == "" {
+		return
+	}
+	if s.timer != nil {
+		s.timer.Stop()
+	}
+	s.timer = time.AfterFunc(s.cloud.Wait, func() {
+		got := s.sync("", cloudWait)
+		if s.cloud.Notify != nil {
+			s.cloud.Notify(got)
+		}
+	})
+}
+
+const cloudWait = 20 * time.Second
