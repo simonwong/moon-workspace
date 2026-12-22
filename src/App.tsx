@@ -1,0 +1,310 @@
+import { Archive, ChevronLeft, Ellipsis, KeyRound, Layers, LayoutGrid } from "lucide-react";
+import { isMyGo } from "mygo-runtime";
+import { useEffect, useRef, useState } from "react";
+import { useAssistant } from "./ai/useAssistant";
+import { listen } from "./domain/listen";
+import { type Op, type Workbench, apply, applyFor, ask, digest, memoriesOf } from "./domain/model";
+import type { Bench, Trouble } from "./domain/store";
+import { spacesOf, threadOf } from "./domain/view";
+import { events } from "./mygo";
+import { Chat } from "./ui/Chat";
+import { Connect } from "./ui/Connect";
+import { Context, Ring } from "./ui/Context";
+import { Button, IconButton, Menu, type MenuItem } from "./ui/controls";
+import { pulse } from "./ui/DotField";
+import { useSlideIn } from "./ui/motion";
+import { Seek } from "./ui/Seek";
+import { Segmented } from "./ui/Segmented";
+import { AllView } from "./views/AllView";
+import { HomeView } from "./views/HomeView";
+import { ListView } from "./views/ListView";
+import { ProjectView } from "./views/ProjectView";
+import { type Notice, type Open, NoticeActions, NoticeLine, TroubleLine } from "./views/shared";
+import { SpacesView } from "./views/SpacesView";
+import { TaskView } from "./views/TaskView";
+
+/** 做完了几件，多一件就让点阵呼吸一次 */
+const finished = (wb: Workbench) => Object.values(wb.tasks).filter((t) => t.state === "done").length;
+
+interface Route { page: "home" | "all" | "ended" | "spaces" | "project" | "task"; id?: string }
+
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const timer = setInterval(tick, 60_000);
+    window.addEventListener("focus", tick);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", tick);
+    };
+  }, []);
+  return now;
+}
+
+export function App({ bench, trouble }: { bench: Bench; trouble: Trouble | null }) {
+  const now = useNow();
+  const [wb, show] = useState(bench.initial);
+  // AI 答到一半，工作台可能已经变了；改动总是落在最新的上面
+  const box = useRef(wb);
+  const setWb = (w: Workbench) => {
+    if (finished(w) > finished(box.current)) pulse();
+    box.current = w;
+    show(w);
+  };
+  const [stack, setStack] = useState<Route[]>([{ page: "home" }]);
+  const [last, setLast] = useState<Notice | null>(null);
+  /** 顶栏的搜索，null 是收着。写了字，页面就换成结果；清空或收起，回到原来那页 */
+  const [query, setQuery] = useState<string | null>(null);
+  const [chat, setChat] = useState(false);
+  /** 对话面板里换成了什么 */
+  const [sheet, setSheet] = useState<"key" | "context" | null>(null);
+  /** 这次打开以后问过的最后一句 */
+  const [asked, setAsked] = useState("");
+  const [news, setNews] = useState(false);
+  const chatOpen = useRef(chat);
+  chatOpen.current = chat;
+  const ai = useAssistant(box, setWb, () => setNews(!chatOpen.current));
+  const openChat = (on: boolean) => {
+    setChat(on);
+    setNews(false);
+    if (!on) setSheet(null);
+  };
+
+  const closeSheet = () => {
+    if (sheet === "context") setLast(null);
+    setSheet(null);
+  };
+
+  useEffect(() => bench.save(wb), [bench, wb]);
+
+  // 撤销可能让正在看的项目或任务消失，退到还在的那一页
+  const exists = (r: Route) => !r.id || !!(r.page === "project" ? wb.projects[r.id] : wb.tasks[r.id]);
+  const route = stack.filter(exists).at(-1) ?? { page: "home" as const };
+  const project = route.page === "project" ? wb.projects[route.id!] : undefined;
+  const task = route.page === "task" ? wb.tasks[route.id!] : undefined;
+  const spaces = spacesOf(wb);
+  const space = wb.spaces[project?.spaceId ?? task?.spaceId ?? wb.activeSpaceId] ?? spaces[0]!;
+
+  const main = useRef<HTMLElement>(null);
+  useSlideIn(main, spaces.indexOf(space));
+
+  // 对话里的回应跟着对话走，换页不清
+  const turn = () => {
+    setLast((n) => (n?.spoken ? n : null));
+    setQuery(null);
+    window.scrollTo(0, 0);
+  };
+  const go = (r: Route) => {
+    setStack(r.page === "home" ? [r] : [...stack.filter((x) => exists(x) && !(x.page === r.page && x.id === r.id)), r]);
+    turn();
+  };
+  const back = () => {
+    const kept = stack.filter(exists).slice(0, -1);
+    setStack(kept.length ? kept : [{ page: "home" }]);
+    turn();
+  };
+  const open: Open = (page, id) => go({ page, id });
+
+  /** 做不成就返回原因 */
+  const runOn = (from: Workbench, op: Op, { asTask, spoken }: Pick<Notice, "asTask" | "spoken"> = {}): string | undefined => {
+    const r = apply(from, op, new Date().toISOString());
+    if (r.refused) {
+      if (!spoken) setLast({ tell: r.tell, refused: true });
+      return r.tell;
+    }
+    setLast({ tell: r.tell, undo: op.do !== "undo", asTask, spoken });
+    setWb(r.wb);
+    // 眼前的任务结束了，回到它的项目
+    const here = task && r.wb.tasks[task.id];
+    if (here && op.do !== "undo" && "id" in op && op.id === here.id && ["done", "dropped", "declined"].includes(here.state)) {
+      const kept = stack.filter((x) => x.id !== here.id);
+      setStack(here.projectId && !kept.some((x) => x.id === here.projectId) ? [...kept, { page: "project", id: here.projectId }] : kept);
+      window.scrollTo(0, 0);
+    }
+  };
+  const run = (op: Op) => void runOn(wb, op);
+  const undo = () => void runOn(wb, { do: "undo" }, { spoken: last?.spoken });
+
+  const submit = (text: string) => {
+    const heard = listen(wb, text, new Date(), route.id);
+    // 新建空间本机就听得懂，其余的接了 AI 就交给它
+    if (ai.connected && heard.op.do !== "space") {
+      const q = ask(wb, space.id, text.trim(), new Date().toISOString());
+      setWb(q.wb);
+      setLast(null);
+      setAsked(q.id);
+      void ai.start(q.id, space.id, route.id);
+      if (query !== null || route.page === "ended") go({ page: "home" });
+      return;
+    }
+    const why = runOn(wb, heard.op, { asTask: heard.asTask, spoken: true });
+    if (why !== undefined) return why;
+    if (heard.op.do === "space" || query !== null || route.page === "ended") go({ page: "home" });
+  };
+
+  /** 没答上的那句，照本机的固定说法处理 */
+  const takeDown = (id: string) => {
+    const { op } = listen(wb, wb.entries.find((e) => e.id === id)!.text, new Date(), route.id);
+    const r = applyFor(wb, id, ["text" in op ? { ...op, text: undefined } as Op : op], new Date().toISOString());
+    ai.forget();
+    if (!r.refused) setWb(r.wb);
+  };
+
+  /** 菜单栏和快捷键走同一条路 */
+  const command = (name: string) => {
+    if (name === "chat") {
+      openChat(true);
+      document.getElementById("composer")?.focus();
+    } else if (name === "settings") {
+      setChat(true);
+      setSheet("key");
+    } else if (name === "search") {
+      openChat(false);
+      setQuery((q) => q ?? "");
+    } else {
+      openChat(false);
+      go({ page: name as Route["page"] });
+    }
+  };
+  useEffect(() => (isMyGo() ? events.command.on(command) : undefined));
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      const typing = e.target instanceof HTMLElement && e.target.matches("input, textarea") && (e.target as HTMLInputElement).value !== "";
+      const key = e.key.toLowerCase();
+      if (mod && (key === "f" || key === "k")) {
+        e.preventDefault();
+        command("search");
+      } else if (mod && key === "n") {
+        e.preventDefault();
+        command("chat");
+      } else if (mod && !e.shiftKey && key === "z" && !typing) {
+        e.preventDefault();
+        undo();
+      } else if (/^[1-9]$/.test(e.key) && !mod && !e.altKey && !(e.target instanceof HTMLElement && e.target.matches("input, textarea, [role^=menuitem]"))) {
+        // 不用鼠标也能回答：数字对应第几个按钮
+        const answers = document.querySelectorAll<HTMLButtonElement>(":is(.words, .project-head, .task) > .answers > .btn:not([data-tone=ghost]), .project-bar > .answers > .btn:not([data-tone=ghost])");
+        answers[Number(e.key) - 1]?.click();
+      } else if (e.key === "Escape" && !e.isComposing) {
+        if (sheet) closeSheet();
+        else if (chat) {
+          openChat(false);
+          document.getElementById("chat-button")?.focus();
+        } else if (route.page !== "home") back();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const answer = { onUndo: undo, onAsTask: (op: Op) => void runOn(apply(wb, { do: "undo" }, new Date().toISOString()).wb, op, { spoken: last?.spoken }) };
+  const notice = last && !last.spoken && <NoticeLine notice={last} {...answer} />;
+  const menu: MenuItem[] = [
+    { label: "全部项目", icon: LayoutGrid, onSelect: () => go({ page: "all" }) },
+    { label: "已结束", icon: Archive, onSelect: () => go({ page: "ended" }) },
+    { label: "管理空间", icon: Layers, onSelect: () => go({ page: "spaces" }) },
+    ...(ai.connected === null ? [] : [{ label: "Gemini 密钥", icon: KeyRound, onSelect: () => command("settings") }]),
+  ];
+  const thread = threadOf(wb, space.id);
+  const latest = thread.at(-1);
+  const talk = ai.live?.id === latest?.id ? ai.live?.talk : undefined;
+  // 没答上：什么都没改过的可以重来
+  const stuck = latest && !latest.tell && !latest.undone && (talk ? talk.state === "failed" : !latest.reply);
+  const chatActions = stuck ? (
+    <>
+      {ai.connected && <Button tone="ghost" onClick={() => { setAsked(latest.id); void ai.start(latest.id, space.id, route.id); }}>重试</Button>}
+      <Button tone="ghost" onClick={() => takeDown(latest.id)}>直接记下</Button>
+    </>
+  ) : last?.spoken && (last.undo || last.asTask) ? <NoticeActions notice={last} {...answer} />
+    : latest && latest.id === asked && !talk && wb.changes.at(-1)?.entries.includes(latest.id) ? <NoticeActions notice={{ tell: "", undo: true }} {...answer} onUndo={() => void runOn(wb, { do: "undo" }, { spoken: true })} />
+    : undefined;
+  const meter = chat ? ai.meter(wb, space, route.id, now) : null;
+  /** 看上下文时做的事，回应也留在那里 */
+  const keep = (op: Op) => runOn(wb, op, { spoken: true });
+  const shared = { wb, now, notice, run, open };
+
+  return (
+    <div className="app">
+      <header className="bar">
+        {route.page !== "home" && <div className="back"><IconButton label="返回" icon={ChevronLeft} onClick={back} /></div>}
+        <Segmented
+          nav
+          label="空间"
+          items={spaces}
+          value={space.id}
+          onPick={(id) => {
+            setWb({ ...wb, activeSpaceId: id });
+            go({ page: route.page === "all" ? "all" : "home" });
+          }}
+        />
+        <div className="tools">
+          <Seek
+            open={query !== null}
+            query={query ?? ""}
+            onOpen={() => command("search")}
+            onQuery={(q) => {
+              if (q.trim() && !query?.trim()) window.scrollTo(0, 0);
+              setQuery(q);
+            }}
+            onClose={() => setQuery(null)}
+          />
+          <Menu items={menu}>
+            {(toggle, on) => <IconButton label="更多" icon={Ellipsis} aria-haspopup="menu" aria-expanded={on} onClick={toggle} />}
+          </Menu>
+        </div>
+      </header>
+
+      <main ref={main}>
+        {query?.trim() ? <ListView key="search" kind="search" query={query} wb={wb} space={space} now={now} notice={notice} open={open} />
+          : project ? <ProjectView key={project.id} p={project} {...shared} />
+          : task ? <TaskView key={task.id} t={task} {...shared} />
+          : route.page === "all" ? <AllView space={space} {...shared} />
+          : route.page === "spaces" ? <SpacesView wb={wb} notice={notice} run={run} />
+          : route.page === "ended" ? <ListView key="ended" kind="ended" wb={wb} space={space} now={now} notice={notice} open={open} />
+          : <HomeView space={space} {...shared} onAll={() => go({ page: "all" })} />}
+      </main>
+
+      <Chat
+        open={chat}
+        onOpen={openChat}
+        thread={thread}
+        now={now}
+        placeholder={project ? `说说 ${project.name} 的进展` : task ? "说说这个任务的进展" : ai.connected ? "问先做什么，或者说说进展" : "说说进展，或者刚想到的事"}
+        actions={chatActions}
+        live={ai.live ?? undefined}
+        busy={ai.busy}
+        news={news}
+        hint={ai.connected === false && (
+          <div className="chat-hint">
+            <span>没接 AI，只听得懂固定说法</span>
+            <Button tone="ghost" onClick={() => setSheet("key")}>接入 Gemini</Button>
+          </div>
+        )}
+        sheet={sheet === "key" ? <Connect connected={!!ai.connected} onConnect={ai.connect} onDisconnect={ai.disconnect} onClose={closeSheet} />
+          : sheet === "context" && meter ? (
+            <Context
+              key={space.id}
+              meter={meter}
+              memories={memoriesOf(wb, space.id)}
+              digest={wb.digests[space.id]}
+              squeezing={ai.squeezing}
+              undo={last?.spoken && last.undo ? { tell: last.tell, run: undo } : undefined}
+              onBack={closeSheet}
+              onSqueeze={() => ai.squeeze(space.id)}
+              onRestore={() => setWb(digest(wb, space.id, null))}
+              onRemember={(text) => keep({ do: "remember", spaceId: space.id, text })}
+              onEdit={(id, text) => keep({ do: "edit-memory", id, text })}
+              onForget={(id) => keep({ do: "forget", id })}
+            />
+          ) : undefined}
+        meter={meter && <Ring meter={meter} onOpen={() => { setLast(null); setSheet("context"); }} />}
+        onDecide={ai.decide}
+        onStop={ai.stop}
+        onSubmit={submit}
+      />
+      {trouble && <TroubleLine trouble={trouble} onRetry={bench.retry} />}
+    </div>
+  );
+}

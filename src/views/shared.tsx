@@ -1,0 +1,85 @@
+import { Check, Info, TriangleAlert } from "lucide-react";
+import type { Op, Workbench } from "../domain/model";
+import type { Trouble } from "../domain/store";
+import { type Answer, entriesOf } from "../domain/view";
+import { Button } from "../ui/controls";
+
+export type Run = (op: Op) => void;
+export type Open = (page: "project" | "task", id: string) => void;
+
+export interface Notice {
+  tell: string;
+  /** 没做成的，没有可撤销的 */
+  refused?: boolean;
+  undo?: boolean;
+  asTask?: Op;
+  /** 在对话里说的，就在对话里回，页面上不再提示 */
+  spoken?: boolean;
+}
+
+export function Orb({ id, density, current = false, linked = false, className }: { id: string; density: number; current?: boolean; linked?: boolean; className?: string }) {
+  return (
+    <span className={`orb ${className ?? ""}`} data-orb={id} data-density={current ? 1 : density} data-current={current} data-linked={linked} aria-hidden="true" />
+  );
+}
+
+export function NoticeActions({ notice, onUndo, onAsTask }: { notice: Notice; onUndo: () => void; onAsTask: (op: Op) => void }) {
+  const { asTask } = notice;
+  return (
+    <>
+      {notice.undo && <Button tone="ghost" onClick={onUndo}>撤销</Button>}
+      {asTask && <Button tone="ghost" onClick={() => onAsTask(asTask)}>改为任务</Button>}
+    </>
+  );
+}
+
+export function NoticeLine({ notice, ...actions }: { notice: Notice; onUndo: () => void; onAsTask: (op: Op) => void }) {
+  return (
+    <div key={notice.tell} className="notice" role="status">
+      {notice.refused ? <Info size={16} /> : <Check size={16} />}
+      <span>{notice.tell}</span>
+      <NoticeActions notice={notice} {...actions} />
+    </div>
+  );
+}
+
+/** 没存上。一直留着，直到存上或重新载入 */
+export function TroubleLine({ trouble, onRetry }: { trouble: Trouble; onRetry: () => void }) {
+  const stale = trouble === "conflict";
+  return (
+    <div className="trouble" role="alert">
+      <TriangleAlert size={16} />
+      <span>{stale ? "数据在别处改过，刚才的改动没有保存" : `没有保存：${trouble.why}`}</span>
+      <Button onClick={stale ? () => location.reload() : onRetry}>{stale ? "重新载入" : "重试"}</Button>
+    </div>
+  );
+}
+
+/** 可以直接点的回答。第一个是倾向的 */
+export function Answers({ answers, run, primary = false }: { answers: Answer[]; run: Run; primary?: boolean }) {
+  return (
+    <>
+      {answers.map((a, i) => (
+        <Button key={a.label} tone={a.quiet ? "ghost" : primary && i === 0 ? "primary" : "secondary"} onClick={() => run(a.op)}>
+          {a.label}
+        </Button>
+      ))}
+    </>
+  );
+}
+
+export function Entries({ wb, id }: { wb: Workbench; id: string }) {
+  return (
+    <ul className="entries" aria-label="原话">
+      {entriesOf(wb, id).map((e) => {
+        const d = new Date(e.at);
+        return (
+          <li key={e.id}>
+            <time dateTime={e.at}>{`${d.getMonth() + 1} 月 ${d.getDate()} 日`}</time>
+            <span>{e.text}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

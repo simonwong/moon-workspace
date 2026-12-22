@@ -1,0 +1,600 @@
+import { addDays, type When, toDay } from "./dates";
+import { type Draft, type Kind, type Move, type Owner, firstStage, stageOf } from "./lifecycle";
+
+/** 空间 > 领域（可不填）> 项目 > 任务。原话单独一张表，只往后加。用词见 GLOSSARY.md */
+export interface Space {
+  id: string;
+  name: string;
+  /** 排第几 */
+  pos: number;
+  /** 首页除了最前面那件，最多再放几件 */
+  max: number;
+  /** 独立任务多少天没动静就收起；null 表示从不 */
+  foldAfterDays: number | null;
+  /** 下一步空出来时要不要提议 */
+  advice: boolean;
+  /** 项目和独立任务的先后。没排过的接在后面 */
+  order: string[];
+}
+export interface Area { id: string; spaceId: string; name: string }
+export interface Visit { stage: string; at: string; note?: string }
+/** 从仓库导入的提交次数，只到 until 那天；键是那周的周一 */
+export interface Commits { until: string; weeks: Record<string, number> }
+export interface Project {
+  id: string; spaceId: string; areaId?: string; name: string; kind: Kind;
+  goal?: string;
+  /** 出现什么情况就停 */
+  stop?: string;
+  /** 活动状态由手上的任务算出来，不另存 */
+  stage: string;
+  /** 从哪天开始算回访 */
+  since: string;
+  visits: Visit[];
+  paused?: boolean;
+  /** 你确认过还在推进的时间 */
+  seen?: string;
+  aliases?: string[];
+  commits?: Commits;
+}
+/** open 在项目里就是下一步，每个项目最多一个 */
+export type TaskState = "candidate" | "proposed" | "open" | "waiting" | "done" | "declined" | "dropped";
+export interface Task {
+  id: string; spaceId: string; projectId?: string;
+  say: string; done?: string; owner: Owner; state: TaskState;
+  why?: string; fires?: string; when?: When;
+  wait?: { on: string; until: string };
+  /** 提议来自候选任务，没采纳就放回去 */
+  pooled?: boolean;
+  aliases?: string[];
+  at: string; closedAt?: string; seen?: string;
+}
+export interface Entry {
+  id: string; at: string; text: string; on?: string; undone?: boolean;
+  /** 工作台因为这句话改了什么，和当时在哪个空间。导入的原话没有 */
+  tell?: string;
+  spaceId?: string;
+  /** 接了 AI 时，它怎么回答的 */
+  reply?: string;
+}
+
+/** 以后聊天一直用得上的一句话。各空间记各自的 */
+export interface Memory { id: string; spaceId: string; text: string; at: string }
+/** 更早的对话压成的摘要，发给 AI 时代替原文。原话都还在，去掉摘要就回到原样，所以不算一步改动 */
+export interface Digest {
+  text: string;
+  /** 压到哪一句为止，含这句 */
+  upto: string;
+  /** 一共压了几句 */
+  count: number;
+}
+
+export type Tables = { spaces: Space; areas: Area; projects: Project; tasks: Task; memories: Memory };
+type Name = keyof Tables;
+type Before = { [K in Name]: { table: K; id: string; was: Tables[K] | null } }[Name];
+export interface Change { at: string; before: Before[]; entries: string[] }
+export interface Workbench {
+  version: 4;
+  activeSpaceId: string;
+  spaces: Record<string, Space>;
+  areas: Record<string, Area>;
+  projects: Record<string, Project>;
+  tasks: Record<string, Task>;
+  memories: Record<string, Memory>;
+  /** 按空间 */
+  digests: Record<string, Digest>;
+  entries: Entry[];
+  changes: Change[];
+  seq: number;
+}
+export type Activity = "doing" | "waiting" | "deciding" | "paused" | "ended";
+
+/** 能撤销多少步。再往前的丢掉，免得越存越大 */
+export const MAX_CHANGES = 500;
+/** 一个空间最多记多少条。每次对话都会带上，太多了就没有重点 */
+export const MAX_MEMORIES = 40;
+
+export const empty = (): Workbench => ({
+  version: 4, activeSpaceId: "", spaces: {}, areas: {}, projects: {}, tasks: {}, memories: {}, digests: {}, entries: [], changes: [], seq: 0,
+});
+
+type TaskInput = Draft & { when?: When; aliases?: string[] };
+export type Op =
+  | { do: "space"; name: string; text?: string; advice?: boolean; max?: number; foldAfterDays?: number | null }
+  | { do: "edit-space"; id: string; patch: Partial<Pick<Space, "name" | "max" | "foldAfterDays" | "advice">> }
+  | { do: "space-up" | "remove-space"; id: string }
+  | { do: "merge-space"; id: string; into: string }
+  | { do: "area"; spaceId: string; name: string; projectId?: string }
+  | { do: "rename-area"; id: string; name: string }
+  | { do: "drop-area"; id: string }
+  | { do: "project"; spaceId: string; areaId?: string; name: string; kind: Kind; stage?: string; text?: string; first?: TaskInput }
+  | { do: "edit-project"; id: string; patch: Partial<Pick<Project, "name" | "goal" | "stop" | "areaId">>; text?: string }
+  | { do: "task"; spaceId: string; projectId?: string; draft: TaskInput; text?: string; /** true 放进候选，false 直接成为下一步；不填就看下一步空不空 */ later?: boolean }
+  | { do: "edit-task"; id: string; patch: Partial<Pick<Task, "say" | "done" | "owner">> }
+  | { do: "assign"; id: string; projectId?: string }
+  | { do: "note"; on?: string; text: string }
+  | { do: "accept" | "decline" | "arrived"; id: string }
+  | { do: "defer" | "drop-task"; id: string; text?: string }
+  | { do: "finish"; id: string; text?: string }
+  | { do: "wait"; id: string; on: string; days: number; text?: string }
+  | { do: "happen"; id: string; on: string; text?: string }
+  | { do: "set-stage"; id: string; stage: string }
+  | { do: "pause" | "resume" | "keep" | "reopen"; id: string; text?: string }
+  | { do: "end"; id: string; how: "completed" | "dropped"; text?: string }
+  | { do: "move-space"; id: string; spaceId: string; text?: string }
+  | { do: "rank"; id: string; where: "first" | "last" }
+  | { do: "remember"; spaceId: string; text: string }
+  | { do: "edit-memory"; id: string; text: string }
+  | { do: "forget"; id: string }
+  | { do: "undo" };
+
+export interface Result { wb: Workbench; tell: string; refused?: true }
+
+export const isLive = (t: Task) => ["candidate", "proposed", "open", "waiting"].includes(t.state);
+export const tasksOf = (wb: Workbench, projectId: string) => Object.values(wb.tasks).filter((t) => t.projectId === projectId);
+export const nextOf = (wb: Workbench, projectId: string) => tasksOf(wb, projectId).find((t) => t.state === "open");
+export const isEnded = (p: Project) => !!stageOf(p.kind, p.stage).end;
+
+export function activityOf(wb: Workbench, p: Project): Activity {
+  if (isEnded(p)) return "ended";
+  if (p.paused) return "paused";
+  const mine = tasksOf(wb, p.id);
+  if (mine.some((t) => t.state === "open")) return "doing";
+  if (mine.some((t) => t.state === "waiting") || stageOf(p.kind, p.stage).waits) return "waiting";
+  return "deciding";
+}
+
+/** 先记下的在前。撤销会打乱表里的次序，所以不能靠表 */
+export const byAge = (a: { id: string; at?: string }, b: { id: string; at?: string }) =>
+  (a.at ?? "").localeCompare(b.at ?? "") || Number(a.id.slice(1)) - Number(b.id.slice(1));
+
+export const memoriesOf = (wb: Workbench, spaceId: string) => Object.values(wb.memories).filter((m) => m.spaceId === spaceId).sort(byAge);
+
+/** 原话说的那件事现在在哪个空间 */
+export const spaceOf = (wb: Workbench, e: Entry) => (e.on ? (wb.projects[e.on] ?? wb.tasks[e.on])?.spaceId : undefined);
+
+const ranks = (wb: Workbench, spaceId: string) => {
+  const order = wb.spaces[spaceId]?.order ?? [];
+  return (id: string) => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
+};
+/** 一个空间里还没结束的项目和独立任务，按先后 */
+export function orderedIn(wb: Workbench, spaceId: string): string[] {
+  const rank = ranks(wb, spaceId);
+  return [
+    ...Object.values(wb.projects).filter((p) => p.spaceId === spaceId && !isEnded(p)).sort(byAge),
+    ...Object.values(wb.tasks).filter((t) => t.spaceId === spaceId && !t.projectId && isLive(t)).sort(byAge),
+  ]
+    .map((x) => x.id)
+    .sort((a, b) => rank(a) - rank(b));
+}
+
+/** 所有改动都经过这里。做不成就原样退回，并说明原因 */
+export function apply(wb: Workbench, op: Op, now: string): Result {
+  if (op.do === "undo") return undo(wb);
+  const next: Workbench = {
+    ...wb, spaces: { ...wb.spaces }, areas: { ...wb.areas }, projects: { ...wb.projects }, tasks: { ...wb.tasks }, memories: { ...wb.memories }, entries: [...wb.entries],
+  };
+  const before: Before[] = [];
+  const said: string[] = [];
+  const newId = () => `x${++next.seq}`;
+  const put = <K extends Name>(table: K, id: string, row: Tables[K] | null) => {
+    const rows = next[table] as Record<string, Tables[K]>;
+    if (!before.some((b) => b.table === table && b.id === id)) before.push({ table, id, was: rows[id] ?? null } as Before);
+    if (row) rows[id] = row;
+    else delete rows[id];
+  };
+  const say = (text: string | undefined, on?: string) => {
+    if (!text) return;
+    const e: Entry = { id: newId(), at: now, text, on };
+    next.entries.push(e);
+    said.push(e.id);
+  };
+  const no = (tell: string): Result => ({ wb, tell, refused: true });
+  const ok = (tell: string): Result => {
+    for (const e of next.entries) if (said.includes(e.id)) Object.assign(e, { tell, spaceId: spaceOf(next, e) ?? next.activeSpaceId });
+    return { wb: { ...next, changes: [...wb.changes, { at: now, before, entries: said }].slice(-MAX_CHANGES) }, tell };
+  };
+  const setTask = (id: string, patch: Partial<Task>) => put("tasks", id, { ...next.tasks[id]!, ...patch });
+  const setProject = (id: string, patch: Partial<Project>) => put("projects", id, { ...next.projects[id]!, ...patch });
+
+  const newTask = (spaceId: string, projectId: string | undefined, d: TaskInput, state: TaskState): Task => {
+    const name = projectId ? next.projects[projectId]!.name : "";
+    const t: Task = { id: newId(), spaceId, projectId, ...d, say: d.say.replaceAll("{name}", name), owner: d.owner ?? "me", state, at: now };
+    put("tasks", t.id, t);
+    return t;
+  };
+  const close = (id: string, state: "done" | "declined" | "dropped") => setTask(id, { state, closedAt: now, wait: undefined, pooled: undefined });
+  /** 收回提议：来自候选的放回候选，其余作废 */
+  const withdraw = (projectId: string, as: "declined" | "dropped" = "dropped") => {
+    for (const t of tasksOf(next, projectId))
+      if (t.state === "proposed") t.pooled ? setTask(t.id, { state: "candidate", pooled: undefined }) : close(t.id, as);
+  };
+  /** 成为下一步。原来的下一步退为候选，所以永远只有一个 */
+  const makeNext = (id: string) => {
+    const { projectId } = next.tasks[id]!;
+    if (projectId) {
+      const old = nextOf(next, projectId);
+      if (old && old.id !== id) setTask(old.id, { state: "candidate" });
+      setTask(id, { state: "open", pooled: undefined, wait: undefined, seen: now });
+      withdraw(projectId);
+      if (next.projects[projectId]!.paused) setProject(projectId, { paused: undefined });
+    } else setTask(id, { state: "open", wait: undefined, seen: now });
+  };
+  /** 下一步空着才提议，最多一个。候选任务比固定的那条具体，先用候选 */
+  const propose = (projectId: string, d?: Draft) => {
+    const p = next.projects[projectId]!;
+    if (isEnded(p)) return;
+    const mine = tasksOf(next, projectId);
+    const busy = p.paused || !next.spaces[p.spaceId]!.advice || mine.some((t) => t.state === "open" || t.state === "proposed");
+    if (d) return void newTask(p.spaceId, projectId, d, busy ? "candidate" : "proposed");
+    if (busy || stageOf(p.kind, p.stage).waits?.hold) return;
+    const pooled = mine.filter((t) => t.state === "candidate").sort(byAge)[0];
+    if (pooled) return setTask(pooled.id, { state: "proposed", pooled: true });
+    const fixed = stageOf(p.kind, p.stage).propose;
+    if (fixed && activityOf(next, p) === "deciding") newTask(p.spaceId, projectId, fixed, "proposed");
+  };
+  const enter = (id: string, stage: string, m?: Move, urgent = false) => {
+    const p = next.projects[id]!;
+    withdraw(id);
+    setProject(id, { stage, since: now, visits: p.stage === stage ? p.visits : [...p.visits, { stage, at: now }] });
+    if (isEnded(next.projects[id]!)) {
+      for (const t of tasksOf(next, id)) if (isLive(t)) close(t.id, "dropped");
+      setProject(id, { paused: undefined });
+      return;
+    }
+    // 你说了要先修，修的事就直接排成下一步
+    if (urgent && m?.propose) makeNext(newTask(p.spaceId, id, m.propose, "candidate").id);
+    else propose(id, m?.propose);
+  };
+  const after = (id: string) => {
+    const p = next.projects[id]!;
+    const s = stageOf(p.kind, p.stage);
+    if (s.end) return `${p.name} 已${s.name}`;
+    return s.waits ? `${p.name} 进入「${s.name}」，${s.waits.days} 天后回访` : `${p.name} 进入「${s.name}」`;
+  };
+
+  switch (op.do) {
+    case "space": {
+      if (Object.values(next.spaces).some((s) => s.name === op.name)) return no("已经有同名的空间");
+      const id = newId();
+      const pos = Math.max(-1, ...Object.values(next.spaces).map((s) => s.pos)) + 1;
+      put("spaces", id, { id, name: op.name, pos, max: op.max ?? 3, foldAfterDays: op.foldAfterDays === undefined ? 30 : op.foldAfterDays, advice: op.advice ?? true, order: [] });
+      next.activeSpaceId = id;
+      say(op.text);
+      return ok(`已新建空间「${op.name}」`);
+    }
+    case "edit-space": {
+      const s = next.spaces[op.id];
+      if (!s) return no("没有这个空间");
+      put("spaces", s.id, { ...s, ...op.patch });
+      return ok(`已更新空间「${op.patch.name ?? s.name}」`);
+    }
+    case "space-up": {
+      const all = Object.values(next.spaces).sort((a, b) => a.pos - b.pos);
+      const i = all.findIndex((s) => s.id === op.id);
+      if (i < 1) return no("已经在最前面");
+      const [a, b] = [all[i - 1]!, all[i]!];
+      put("spaces", a.id, { ...a, pos: b.pos });
+      put("spaces", b.id, { ...b, pos: a.pos });
+      return ok(`「${b.name}」已前移`);
+    }
+    case "merge-space": case "remove-space": {
+      const from = next.spaces[op.id];
+      const into = op.do === "merge-space" ? next.spaces[op.into] : undefined;
+      if (!from || from === into || (op.do === "merge-space" && !into)) return no("没有这个空间");
+      if (Object.keys(next.spaces).length < 2) return no("至少留一个空间");
+      for (const table of ["areas", "projects", "tasks", "memories"] as const)
+        for (const row of Object.values(next[table]))
+          if (row.spaceId === from.id) put(table, row.id, into ? ({ ...row, spaceId: into.id } as never) : null);
+      if (into) put("spaces", into.id, { ...into, order: [...into.order, ...from.order] });
+      put("spaces", from.id, null);
+      // 两边的先后接不上了，重新压
+      next.digests = Object.fromEntries(Object.entries(wb.digests).filter(([id]) => id !== from.id && id !== into?.id));
+      if (next.activeSpaceId === from.id) next.activeSpaceId = into?.id ?? Object.keys(next.spaces)[0]!;
+      return ok(into ? `「${from.name}」已合并到「${into.name}」` : `已删除空间「${from.name}」，原话仍保留`);
+    }
+    case "area": {
+      if (!next.spaces[op.spaceId]) return no("没有这个空间");
+      if (Object.values(next.areas).some((a) => a.spaceId === op.spaceId && a.name === op.name)) return no("已经有同名的领域");
+      const id = newId();
+      put("areas", id, { id, spaceId: op.spaceId, name: op.name });
+      if (op.projectId && next.projects[op.projectId]?.spaceId === op.spaceId) setProject(op.projectId, { areaId: id });
+      return ok(`已新建领域「${op.name}」`);
+    }
+    case "rename-area": {
+      const a = next.areas[op.id];
+      if (!a) return no("没有这个领域");
+      put("areas", a.id, { ...a, name: op.name });
+      return ok(`领域已改名为「${op.name}」`);
+    }
+    case "drop-area": {
+      const a = next.areas[op.id];
+      if (!a) return no("没有这个领域");
+      for (const p of Object.values(next.projects)) if (p.areaId === a.id) setProject(p.id, { areaId: undefined });
+      put("areas", a.id, null);
+      return ok(`已解散领域「${a.name}」，项目仍保留`);
+    }
+    case "project": {
+      if (!next.spaces[op.spaceId]) return no("没有这个空间");
+      if (op.areaId && next.areas[op.areaId]?.spaceId !== op.spaceId) return no("领域不在这个空间里");
+      const stage = op.stage ?? firstStage(op.kind);
+      if (stageOf(op.kind, stage).end) return no("新项目不能从结束开始");
+      const p: Project = { id: newId(), spaceId: op.spaceId, areaId: op.areaId, name: op.name, kind: op.kind, stage, since: now, visits: [{ stage, at: now }] };
+      put("projects", p.id, p);
+      say(op.text, p.id);
+      if (op.first) newTask(p.spaceId, p.id, op.first, "open");
+      else propose(p.id);
+      return ok(`已新建项目「${p.name}」`);
+    }
+    case "edit-project": {
+      const p = next.projects[op.id];
+      if (!p) return no("没有这个项目");
+      if (op.patch.areaId && next.areas[op.patch.areaId]?.spaceId !== p.spaceId) return no("领域不在这个空间里");
+      say(op.text, p.id);
+      setProject(p.id, op.patch);
+      return ok(`已更新「${op.patch.name ?? p.name}」`);
+    }
+    case "task": {
+      const p = op.projectId ? next.projects[op.projectId] : undefined;
+      if (op.projectId && !p) return no("没有这个项目");
+      if (p && isEnded(p)) return no(`「${p.name}」已结束，不能再加任务`);
+      if (!next.spaces[op.spaceId] || (p && p.spaceId !== op.spaceId)) return no("空间对不上");
+      const later = op.later ?? (!!p && !!nextOf(next, p.id));
+      const t = newTask(op.spaceId, op.projectId, op.draft, "candidate");
+      say(op.text, t.id);
+      if (!later) makeNext(t.id);
+      return ok(later ? "已加入候选任务" : p ? `已设为「${p.name}」的下一步` : "已记为独立任务");
+    }
+    case "edit-task": {
+      if (!next.tasks[op.id]) return no("没有这个任务");
+      setTask(op.id, op.patch);
+      return ok("已更新任务");
+    }
+    case "assign": {
+      const t = next.tasks[op.id];
+      const p = op.projectId ? next.projects[op.projectId] : undefined;
+      if (!t || !isLive(t)) return no("这个任务已经结束");
+      if (t.projectId === op.projectId) return no("不用移动");
+      if (op.projectId && (!p || isEnded(p) || p.spaceId !== t.spaceId)) return no("不能放进这个项目");
+      const wasNext = t.state === "open";
+      const state: TaskState = t.state === "waiting" ? "waiting" : p && nextOf(next, p.id) ? "candidate" : t.state === "proposed" ? "candidate" : t.state;
+      setTask(t.id, { projectId: op.projectId, state, pooled: undefined });
+      if (p && state === "open") makeNext(t.id);
+      if (t.projectId && wasNext) propose(t.projectId);
+      return ok(p ? `已归入「${p.name}」` : "已改为独立任务");
+    }
+    case "note": {
+      if (op.on && !next.projects[op.on] && !next.tasks[op.on]) return no("没有这个对象");
+      say(op.text, op.on);
+      return ok("已记录");
+    }
+    case "accept": {
+      const t = next.tasks[op.id];
+      if (!t || (t.state !== "proposed" && t.state !== "candidate")) return no("这个任务已经不能采纳");
+      makeNext(t.id);
+      return ok(t.projectId ? `已设为「${next.projects[t.projectId]!.name}」的下一步` : "已开始这个任务");
+    }
+    case "decline": {
+      const t = next.tasks[op.id];
+      if (t?.state !== "proposed") return no("这条提议已经失效");
+      withdraw(t.projectId!, "declined");
+      return ok(t.pooled ? "已放回候选任务" : "已跳过这条提议");
+    }
+    case "defer": {
+      const t = next.tasks[op.id];
+      if (t?.state !== "open") return no("这个任务不在进行");
+      say(op.text, t.id);
+      setTask(t.id, { state: "candidate" });
+      return ok("已放回候选任务");
+    }
+    case "drop-task": {
+      const t = next.tasks[op.id];
+      if (!t || !isLive(t)) return no("这个任务已经结束");
+      say(op.text, t.id);
+      close(t.id, "dropped");
+      if (t.projectId && t.state !== "candidate") propose(t.projectId);
+      return ok("已放弃这个任务");
+    }
+    case "wait": {
+      const t = next.tasks[op.id];
+      if (!t || !isLive(t)) return no("这个任务已经结束");
+      say(op.text, t.id);
+      setTask(t.id, { state: "waiting", pooled: undefined, wait: { on: op.on, until: addDays(toDay(new Date(now)), op.days) } });
+      if (t.projectId && t.state === "open") propose(t.projectId);
+      return ok(`等待${/^[\x21-\x7e]/.test(op.on) ? " " : ""}${op.on}，${op.days} 天后回访`);
+    }
+    case "arrived": {
+      const t = next.tasks[op.id];
+      if (t?.state !== "waiting") return no("这个任务不在等待");
+      if (t.projectId && nextOf(next, t.projectId)) setTask(t.id, { state: "candidate", wait: undefined });
+      else makeNext(t.id);
+      return ok("等待结束，可以继续");
+    }
+    case "finish": {
+      const t = next.tasks[op.id];
+      if (!t || !isLive(t)) return no("这个任务已经结束");
+      say(op.text, t.id);
+      close(t.id, "done");
+      const p = t.projectId ? next.projects[t.projectId]! : undefined;
+      if (!p) return ok("任务已完成");
+      const m = stageOf(p.kind, p.stage).moves.find((x) => x.on === t.fires);
+      if (m) { enter(p.id, m.to, m); return ok(after(p.id)); }
+      propose(p.id);
+      return ok("任务已完成");
+    }
+    case "happen": {
+      const p = next.projects[op.id];
+      if (!p) return no("没有这个项目");
+      const m = stageOf(p.kind, p.stage).moves.find((x) => x.on === op.on);
+      if (!m) return no(`「${p.name}」当前阶段没有这个事件`);
+      say(op.text, p.id);
+      if (p.paused) setProject(p.id, { paused: undefined });
+      // 提交上架这类任务，说到结果就等于做完了
+      for (const t of tasksOf(next, p.id)) if (t.state === "open" && t.fires === m.on) close(t.id, "done");
+      enter(p.id, m.to, m, m.on === "broken");
+      return ok(after(p.id));
+    }
+    case "set-stage": {
+      const p = next.projects[op.id];
+      if (!p || isEnded(p) || p.stage === op.stage) return no("不用更正");
+      if (stageOf(p.kind, op.stage).end) return no("结束项目请用完结或终止");
+      enter(p.id, op.stage);
+      return ok(`阶段已更正为「${stageOf(p.kind, op.stage).name}」`);
+    }
+    case "pause": {
+      const p = next.projects[op.id];
+      if (!p || isEnded(p) || p.paused) return no("项目不在进行");
+      say(op.text, p.id);
+      withdraw(p.id);
+      setProject(p.id, { paused: true });
+      return ok(`「${p.name}」已暂停`);
+    }
+    case "resume": {
+      const p = next.projects[op.id];
+      if (!p?.paused) return no("项目没有暂停");
+      say(op.text, p.id);
+      setProject(p.id, { paused: undefined, seen: now });
+      propose(p.id);
+      return ok(`「${p.name}」已恢复`);
+    }
+    case "keep": {
+      if (next.projects[op.id]) setProject(op.id, { seen: now });
+      else if (next.tasks[op.id]) setTask(op.id, { seen: now });
+      else return no("没有这个对象");
+      return ok("继续推进");
+    }
+    case "reopen": {
+      const p = next.projects[op.id];
+      if (p) {
+        if (!isEnded(p)) return no("项目没有结束");
+        enter(p.id, firstStage(p.kind));
+        return ok(`「${p.name}」已重新开始`);
+      }
+      const t = next.tasks[op.id];
+      if (!t || isLive(t)) return no("任务没有结束");
+      const on = t.projectId ? next.projects[t.projectId]! : undefined;
+      if (on && isEnded(on)) return no(`「${on.name}」已结束`);
+      setTask(t.id, { state: "candidate", closedAt: undefined });
+      if (!on || !nextOf(next, on.id)) makeNext(t.id);
+      return ok("任务已恢复");
+    }
+    case "end": {
+      const p = next.projects[op.id];
+      if (!p || isEnded(p)) return no("项目已经结束");
+      say(op.text, p.id);
+      enter(p.id, op.how);
+      return ok(after(p.id));
+    }
+    case "move-space": {
+      const to = next.spaces[op.spaceId];
+      const p = next.projects[op.id];
+      const t = next.tasks[op.id];
+      if (!to || (p ?? t)?.spaceId === to.id || (!p && (!t || t.projectId))) return no("不能移到这个空间");
+      say(op.text, op.id);
+      if (p) {
+        setProject(p.id, { spaceId: to.id, areaId: undefined });
+        for (const x of tasksOf(next, p.id)) setTask(x.id, { spaceId: to.id });
+      } else setTask(op.id, { spaceId: to.id });
+      return ok(`已移到「${to.name}」`);
+    }
+    case "rank": {
+      const spaceId = (next.projects[op.id] ?? next.tasks[op.id])?.spaceId;
+      const all = spaceId ? orderedIn(next, spaceId) : [];
+      if (!all.includes(op.id)) return no("这个任务跟着它的项目排");
+      const rest = all.filter((x) => x !== op.id);
+      put("spaces", spaceId!, { ...next.spaces[spaceId!]!, order: op.where === "first" ? [op.id, ...rest] : [...rest, op.id] });
+      return ok(op.where === "first" ? "已排到最前" : "已排到最后");
+    }
+    case "remember": {
+      const text = op.text.trim();
+      const mine = memoriesOf(next, op.spaceId);
+      if (!next.spaces[op.spaceId]) return no("没有这个空间");
+      if (!text) return no("没有要记的内容");
+      if (mine.some((m) => m.text === text)) return no("已经记着了");
+      if (mine.length >= MAX_MEMORIES) return no(`记忆最多 ${MAX_MEMORIES} 条，先删掉用不上的`);
+      const id = newId();
+      put("memories", id, { id, spaceId: op.spaceId, text, at: now });
+      return ok("已记住");
+    }
+    case "edit-memory": {
+      const m = next.memories[op.id];
+      const text = op.text.trim();
+      if (!m) return no("没有这条记忆");
+      if (!text) return no("没有要记的内容");
+      if (memoriesOf(next, m.spaceId).some((x) => x.id !== m.id && x.text === text)) return no("已经记着了");
+      put("memories", m.id, { ...m, text });
+      return ok("记忆已更新");
+    }
+    case "forget": {
+      if (!next.memories[op.id]) return no("没有这条记忆");
+      put("memories", op.id, null);
+      return ok("已删除这条记忆");
+    }
+  }
+}
+
+/** 对话里问 AI 的一句。先记下原话，答不答得上来都不会丢；没改东西，所以不算一步 */
+export function ask(wb: Workbench, spaceId: string, text: string, now: string): { wb: Workbench; id: string } {
+  const e: Entry = { id: `x${wb.seq + 1}`, at: now, text, spaceId };
+  return { wb: { ...wb, seq: wb.seq + 1, entries: [...wb.entries, e] }, id: e.id };
+}
+
+const setEntry = (wb: Workbench, id: string, patch: Partial<Entry>): Workbench => ({
+  ...wb, entries: wb.entries.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+});
+export const answer = (wb: Workbench, id: string, reply: string) => setEntry(wb, id, { reply });
+
+/** 换上新的摘要；null 是去掉，回到原文 */
+export function digest(wb: Workbench, spaceId: string, d: Digest | null): Workbench {
+  const { [spaceId]: _, ...rest } = wb.digests;
+  return { ...wb, digests: d ? { ...rest, [spaceId]: d } : rest };
+}
+
+/** 因为一句话做的几处改动，算一步，一起撤销。有一处做不成就都不做 */
+export function applyFor(wb: Workbench, entryId: string, ops: Op[], now: string, summary?: string): Result {
+  let cur: Workbench = { ...wb, changes: [] };
+  const tells: string[] = [];
+  let on: string | undefined;
+  for (const op of ops) {
+    // 这句话已经记过了，不用再记一遍
+    if (op.do === "note") {
+      if (!op.on || !(cur.projects[op.on] ?? cur.tasks[op.on])) return { wb, tell: "没有这个对象", refused: true };
+      on ??= op.on;
+      tells.push(`已记到「${cur.projects[op.on]?.name ?? cur.tasks[op.on]!.say}」`);
+      continue;
+    }
+    const r = apply(cur, op, now);
+    if (r.refused) return { ...r, wb };
+    const made = r.wb.changes.at(-1)!.before.find((b) => (b.table === "projects" || b.table === "tasks") && !b.was)?.id;
+    const about = "id" in op && (cur.projects[op.id] ?? cur.tasks[op.id]) ? op.id : made;
+    on ??= about;
+    tells.push(r.tell);
+    cur = r.wb;
+  }
+  const last = wb.changes.at(-1);
+  const same = last?.entries.includes(entryId) ? last : undefined;
+  const before: Before[] = [...(same?.before ?? [])];
+  for (const b of cur.changes.flatMap((c) => c.before)) if (!before.some((x) => x.table === b.table && x.id === b.id)) before.push(b);
+  const was = wb.entries.find((e) => e.id === entryId);
+  const did = summary ?? tells.join("；");
+  const tell = [was?.undone ? undefined : was?.tell, did].filter(Boolean).join("\n");
+  const next = { ...cur, changes: [...(same ? wb.changes.slice(0, -1) : wb.changes), { at: now, before, entries: [entryId] }].slice(-MAX_CHANGES) };
+  const x = on ? next.projects[on] ?? next.tasks[on] : undefined;
+  return { wb: setEntry(next, entryId, { tell, on: was?.on ?? on, spaceId: x?.spaceId ?? was?.spaceId, undone: undefined }), tell: did };
+}
+
+/** 退回上一步。结构回到原样，说过的话留着，只标成已撤销 */
+function undo(wb: Workbench): Result {
+  const last = wb.changes.at(-1);
+  if (!last) return { wb, tell: "没有可以撤销的改动", refused: true };
+  const next: Workbench = {
+    ...wb, spaces: { ...wb.spaces }, areas: { ...wb.areas }, projects: { ...wb.projects }, tasks: { ...wb.tasks }, memories: { ...wb.memories }, changes: wb.changes.slice(0, -1),
+  };
+  for (const b of last.before) {
+    const rows = next[b.table] as Record<string, unknown>;
+    if (b.was) rows[b.id] = b.was;
+    else delete rows[b.id];
+  }
+  next.entries = wb.entries.map((e) => (last.entries.includes(e.id) ? { ...e, undone: true } : e));
+  if (!next.spaces[next.activeSpaceId]) next.activeSpaceId = Object.values(next.spaces).sort((a, b) => a.pos - b.pos)[0]?.id ?? "";
+  return { wb: next, tell: "已撤销" };
+}

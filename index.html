@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>工作台</title>
+    <script>
+      // 外观跟着系统走。换的时候整页一起变，不让文字比背景慢半拍
+      (() => {
+        const root = document.documentElement;
+        const dark = matchMedia("(prefers-color-scheme: dark)");
+        const apply = () => {
+          root.dataset.still = "true";
+          root.dataset.theme = dark.matches ? "dark" : "light";
+          getComputedStyle(root).color;
+          setTimeout(() => delete root.dataset.still, 50);
+        };
+        apply();
+        dark.addEventListener("change", apply);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>

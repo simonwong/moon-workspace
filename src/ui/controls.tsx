@@ -1,0 +1,157 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { Check, ChevronsUpDown, type LucideIcon } from "lucide-react";
+import { EASE, isStill } from "./motion";
+
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  tone?: "primary" | "secondary" | "ghost";
+}
+
+export function Button({ tone = "secondary", ...rest }: ButtonProps) {
+  return <button type="button" className="btn" data-tone={tone} {...rest} />;
+}
+
+interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  icon: LucideIcon;
+}
+
+export function IconButton({ label, icon: Icon, ...rest }: IconButtonProps) {
+  return (
+    <button type="button" className="icon-btn" aria-label={label} title={label} {...rest}>
+      <Icon size={16} />
+    </button>
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  icon?: LucideIcon;
+  risk?: boolean;
+  /** 几选一时，现在选的是不是它 */
+  on?: boolean;
+  onSelect: () => void;
+}
+
+const ITEM = "[role^=menuitem]";
+const GROW_MS = 220;
+const SHRINK_MS = 140;
+
+/** 从按钮那一块长成整张菜单，或者缩回去 */
+function morph(anchor: HTMLElement, menu: HTMLElement, back: boolean): Animation {
+  const a = anchor.getBoundingClientRect();
+  const m = menu.getBoundingClientRect();
+  const out = menu.dataset.up ? m.bottom - a.bottom : a.top - m.top;
+  const height = a.height + out * 2;
+  const radius = Math.min(parseFloat(getComputedStyle(anchor.querySelector("button")!).borderRadius) + out, height / 2);
+  const small = { width: `${a.width + out * 2}px`, height: `${height}px`, borderRadius: `${radius}px` };
+  const full = { width: `${m.width}px`, height: `${m.height}px`, borderRadius: getComputedStyle(menu).borderRadius };
+  return menu.animate(back ? [full, small] : [small, full], { duration: back ? SHRINK_MS : GROW_MS, easing: EASE, fill: back ? "forwards" : "none" });
+}
+
+export function Menu({
+  items,
+  up,
+  children,
+}: {
+  items: MenuItem[];
+  up?: boolean;
+  children: (toggle: () => void, open: boolean) => ReactNode;
+}) {
+  const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
+  const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const open = phase === "open";
+  const shut = () => setPhase(isStill() ? "closed" : "closing");
+
+  useLayoutEffect(() => {
+    if (phase === "closed" || isStill()) return;
+    const a = morph(root.current!, menu.current!, phase === "closing");
+    if (phase === "closing") a.onfinish = () => setPhase("closed");
+    return () => a.cancel();
+  }, [phase]);
+
+  useEffect(() => {
+    if (!open) return;
+    const first = menu.current?.querySelector<HTMLElement>("[aria-checked=true]") ?? menu.current?.querySelector<HTMLElement>(ITEM);
+    first?.focus({ preventScroll: true });
+    const away = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) shut();
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+
+  const close = () => {
+    shut();
+    root.current?.querySelector<HTMLElement>("button")?.focus();
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!open) return;
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const all = [...(menu.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])];
+    const i = all.indexOf(document.activeElement as HTMLElement);
+    all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+  };
+
+  return (
+    <div className="menu-anchor" ref={root} data-open={open || undefined} onKeyDown={onKeyDown}>
+      {children(() => (open ? shut() : setPhase("open")), open)}
+      {phase !== "closed" && (
+        <div className="menu" ref={menu} role="menu" data-up={up} data-closing={phase === "closing" || undefined} inert={phase === "closing"}>
+          <div className="menu-list" role="none">
+            {items.map(({ label, icon: Icon, risk, on, onSelect }, i) => (
+              <button
+                key={label}
+                type="button"
+                role={on === undefined ? "menuitem" : "menuitemradio"}
+                aria-checked={on}
+                data-risk={risk}
+                style={{ "--i": up ? items.length - 1 - i : i } as CSSProperties}
+                onClick={(e) => {
+                  // 菜单盖在按钮上，连点两下的第二下不算选
+                  if (e.detail > 1) return;
+                  // 用键盘选的，焦点还给按钮；用鼠标点的不还，免得留一圈焦点框
+                  if (e.detail === 0) close();
+                  else shut();
+                  onSelect();
+                }}
+              >
+                {Icon && <Icon size={16} />}
+                <span>{label}</span>
+                {on && <Check size={16} />}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 几选一，选项多或不常改时用；两三个常用的用 Segmented */
+export function Select<T extends string | number>({ label, items, value, up, onPick }: {
+  label: string;
+  items: readonly (readonly [value: T, name: string])[];
+  value: T;
+  up?: boolean;
+  onPick: (value: T) => void;
+}) {
+  const name = items.find(([v]) => v === value)?.[1] ?? "";
+  return (
+    <Menu up={up} items={items.map(([v, text]) => ({ label: text, on: v === value, onSelect: () => v !== value && onPick(v) }))}>
+      {(toggle, open) => (
+        <button type="button" className="select" aria-label={`${label}：${name}`} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+          {name}
+          <ChevronsUpDown size={14} />
+        </button>
+      )}
+    </Menu>
+  );
+}

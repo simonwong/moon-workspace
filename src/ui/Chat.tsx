@@ -1,0 +1,210 @@
+import { ArrowUp, Check, Info, MessageCircle, Square, Undo2, X } from "lucide-react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { addDays, dayText, toDay } from "../domain/dates";
+import type { Talk } from "../ai/talk";
+import type { Entry } from "../domain/model";
+import { Button } from "./controls";
+import { EASE, isStill } from "./motion";
+
+const GAP = 60 * 60_000;
+const GROW_MS = 220;
+
+function stamp(at: string, now: Date): string {
+  const d = new Date(at);
+  const day = toDay(d);
+  const name = day === toDay(now) ? "今天" : day === addDays(toDay(now), -1) ? "昨天" : dayText(day);
+  return `${name} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+interface Props {
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  thread: Entry[];
+  now: Date;
+  placeholder: string;
+  /** 最后一句还能做什么：撤销、改为任务 */
+  actions?: ReactNode;
+  /** 正在回答哪一句 */
+  live?: { id: string; talk: Talk };
+  /** 正在回答：发送换成停止，字先留着 */
+  busy?: boolean;
+  /** 收起的时候有了新的回答 */
+  news?: boolean;
+  /** 没接 AI 时的提示 */
+  hint?: ReactNode;
+  /** 换掉整个面板的内容：填密钥、看上下文 */
+  sheet?: ReactNode;
+  /** 说下一句会带上多少，接了 AI 才有 */
+  meter?: ReactNode;
+  onDecide: (yes: boolean) => void;
+  onStop: () => void;
+  /** 没听成就返回原因，字留在输入框里 */
+  onSubmit: (text: string) => string | undefined;
+}
+
+/** 一句话的回应：AI 说了什么、要不要点头、工作台改了什么 */
+function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDecide: (yes: boolean) => void }) {
+  const reply = talk ? talk.text : entry.reply;
+  return (
+    <>
+      {reply && <div className="reply">{reply}</div>}
+      {(entry.tell || entry.undone) && (
+        <small>
+          {entry.undone ? <Undo2 size={16} /> : <Check size={16} />}
+          <span>{entry.undone ? "已撤销" : entry.tell}</span>
+        </small>
+      )}
+      {talk?.state === "asking" && (
+        <>
+          <ul className="changes">
+            {talk.changes.map((c, i) => <li key={i} style={{ "--i": i } as CSSProperties}>{c}</li>)}
+          </ul>
+          <div className="decide">
+            <Button tone="primary" onClick={() => onDecide(true)}>采纳</Button>
+            <Button tone="ghost" onClick={() => onDecide(false)}>不用</Button>
+          </div>
+        </>
+      )}
+      {talk?.state === "running" && <span className="thinking" role="status" aria-label="正在回答"><i /><i /><i /></span>}
+      {talk?.state === "failed" && <small role="alert"><Info size={16} /><span>{talk.why}</span></small>}
+      {!talk && !entry.tell && !entry.undone && !entry.reply && <small><Info size={16} /><span>没有回答</span></small>}
+    </>
+  );
+}
+
+/**
+ * 右下角常驻的按钮，点开在它上方展开对话。只占内容需要的高度，不挤动页面；
+ * 点外面就收起。面板一直在页面里，没发出去的字不会丢。
+ */
+export function Chat({ open, onOpen, thread, now, placeholder, actions, live, busy, news, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
+  const [text, setText] = useState("");
+  const [refused, setRefused] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+  const height = useRef(0);
+
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [text, !!sheet]);
+
+  // 多了一句，面板从原来的高度长过去
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+    const from = height.current;
+    height.current = el.offsetHeight;
+    if (!open || !from || from === height.current || isStill()) return;
+    el.animate([{ height: `${from}px` }, { height: `${height.current}px` }], { duration: GROW_MS, easing: EASE });
+  }, [thread.length, thread.at(-1)?.undone, !!actions, refused, open, live?.talk.state, !!sheet]);
+
+  // 回答一段段长出来时跟到最下面；自己往上翻了就不拽回来
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 64) el.scrollTop = el.scrollHeight;
+    if (panel.current) height.current = panel.current.offsetHeight;
+  }, [live?.talk.text]);
+
+  useEffect(() => {
+    if (!open) return;
+    input.current?.focus();
+    const away = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) onOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open, !!sheet]);
+
+  const send = () => {
+    if (!text.trim() || busy) return;
+    const why = onSubmit(text);
+    setRefused(why ?? "");
+    if (why === undefined) setText("");
+  };
+
+  return (
+    <div className="chat" ref={root}>
+      <div className="chat-panel" id="chat-panel" ref={panel} role="dialog" aria-label="对话" data-open={open} inert={!open}>
+        {sheet || <>
+        {(thread.length > 0 || refused) && (
+          <div className="thread" ref={list} role="log">
+            {thread.map((e, i) => {
+              const before = thread[i - 1];
+              return (
+                <div key={e.id} className="turn" data-undone={e.undone}>
+                  {(!before || Date.parse(e.at) - Date.parse(before.at) > GAP) && <time dateTime={e.at}>{stamp(e.at, now)}</time>}
+                  <p>{e.text}</p>
+                  <Response entry={e} talk={live?.id === e.id ? live.talk : undefined} onDecide={onDecide} />
+                </div>
+              );
+            })}
+            {/* 点完按钮就没了，光标回到输入框，接着说 */}
+            {actions && <div className="chat-actions" onClick={() => input.current?.focus()}>{actions}</div>}
+            {refused && <small role="alert"><Info size={16} /><span>{refused}</span></small>}
+          </div>
+        )}
+        {hint}
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
+          <textarea
+            ref={input}
+            id="composer"
+            rows={1}
+            value={text}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            onChange={(e) => {
+              setText(e.target.value);
+              setRefused("");
+            }}
+            onCompositionStart={() => (composing.current = true)}
+            onCompositionEnd={() => (composing.current = false)}
+            onKeyDown={(e) => {
+              // 中文输入法选词时的回车不能当成发送
+              if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          {meter}
+          {busy ? (
+            <button type="button" key="stop" className="send" aria-label="停止" title="停止" onClick={onStop}>
+              <Square size={12} fill="currentColor" />
+            </button>
+          ) : (
+            <button type="submit" key="send" className="send" aria-label="发送" disabled={!text.trim()}>
+              <ArrowUp size={16} />
+            </button>
+          )}
+        </form>
+        </>}
+      </div>
+      <button
+        type="button"
+        id="chat-button"
+        className="chat-btn"
+        aria-label={open ? "关闭对话" : news ? "对话，有新的回答" : "对话"}
+        data-news={!open && news}
+        title={open ? "关闭" : "对话 ⌘N"}
+        aria-expanded={open}
+        aria-controls="chat-panel"
+        onClick={() => onOpen(!open)}
+      >
+        {open ? <X key="x" size={20} /> : <MessageCircle key="chat" size={20} />}
+      </button>
+    </div>
+  );
+}
