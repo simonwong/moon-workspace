@@ -1148,6 +1148,16 @@ time {
   padding: 0 var(--space-2);
 }
 
+.settings .figure {
+  position: relative;
+  height: 112px;
+  margin: var(--space-4) 0 var(--space-10);
+}
+
+.settings .figure > span {
+  position: absolute;
+}
+
 .settings .aside {
   margin-top: var(--space-4);
   font-size: var(--text-sm);
