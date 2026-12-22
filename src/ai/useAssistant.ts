@@ -23,6 +23,8 @@ const load = async () => {
 export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) => void, onSettle: (live: Live) => void) {
   /** null 表示还不知道，或者这里接不了（浏览器里预览） */
   const [connected, setConnected] = useState<boolean | null>(null);
+  /** 密钥会不会同步到其他 Mac */
+  const [shared, setShared] = useState(false);
   const [live, setLive] = useState<Live | null>(null);
   const [kit, setKit] = useState<Awaited<ReturnType<typeof load>> | null>(null);
   /** 实际的 token 数是估计的几倍 */
@@ -40,7 +42,15 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
     if (!isMyGo()) return;
     void Gemini.connected().then(setConnected, () => setConnected(false));
     void Service.model().then(setModel, () => {});
+    void Gemini.shared().then(setShared, () => {});
   }, []);
+  useEffect(() => {
+    if (!shared) return;
+    // 密钥可能是别的 Mac 刚填的，或者刚移除的
+    const look = () => void Gemini.connected().then(setConnected, () => {});
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [shared]);
   useEffect(() => {
     if (connected) void load().then(setKit);
   }, [connected]);
@@ -133,6 +143,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
       };
     },
     model,
+    shared,
     pickModel: async (id: string) => {
       await Service.setModel(id);
       setModel(id);

@@ -138,7 +138,7 @@
 - `src/ai/compress.ts`：把更早的对话压成摘要。
 - `src/domain/listen.ts`：本机规则。没接 AI 或选“直接记下”时用。
 - `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。开发版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。
-- 装到这台电脑：`bun run install:mac`。
+- 装到这台电脑：`bun run install:mac`。有 `signing/moon.provisionprofile` 时密钥才会同步，用 `scripts/profile.sh` 取得。
 - 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `GOFLAGS=-tags=e2e` 编译，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
 
 ## 参考

@@ -46,7 +46,7 @@ export function SettingsView({ ai, sync, now, place }: Props) {
       <DotField />
       <ul className="spaces settings">
         <GeminiPart ai={ai} />
-        <SyncPart sync={sync} now={now} />
+        <SyncPart sync={sync} now={now} shared={ai.shared} />
         <BackupPart sync={sync} now={now} place={place} />
       </ul>
     </section>
@@ -100,7 +100,7 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
       menu={connected && (
         <Menu items={[
           { label: "更换密钥", icon: KeyRound, onSelect: () => setChanging(true) },
-          { label: "移除密钥", icon: Trash2, risk: true, onSelect: () => void connect.go(ai.disconnect).then(() => setChanging(false)) },
+          { label: ai.shared ? "从所有 Mac 移除密钥" : "移除密钥", icon: Trash2, risk: true, onSelect: () => void connect.go(ai.disconnect).then(() => setChanging(false)) },
         ]}>
           {(toggle, open) => <IconButton label="Gemini 的更多操作" icon={Ellipsis} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />}
         </Menu>
@@ -175,7 +175,7 @@ function syncText(s: Sync | null, now: Date): string {
   }
 }
 
-function SyncPart({ sync, now }: { sync: Props["sync"]; now: Date }) {
+function SyncPart({ sync, now, shared }: { sync: Props["sync"]; now: Date; shared: boolean }) {
   const { state: s } = sync;
   const act = useDoing();
   const on = s?.state === "ok" || s?.state === "newer" ? 1 : s?.state === "split" || s?.state === "failed" ? 0.5 : 0.06;
@@ -202,7 +202,7 @@ function SyncPart({ sync, now }: { sync: Props["sync"]; now: Date }) {
           <div className="answers"><Button tone="ghost" disabled={act.busy} onClick={() => void act.go(sync.look)}>重试</Button></div>
         </>
       )}
-      {s?.state !== "split" && <p className="aside">{s?.state === "none" ? s.why || "在“系统设置”里登录 iCloud 并打开云盘后，会自动开始。" : "存在 iCloud 云盘的 Moon Workspace 文件夹。密钥不同步。"}</p>}
+      {s?.state !== "split" && <p className="aside">{s?.state === "none" ? s.why || "在“系统设置”里登录 iCloud 并打开云盘后，会自动开始。" : `存在 iCloud 云盘的 Moon Workspace 文件夹。密钥${shared ? "由 iCloud 钥匙串同步" : "不同步"}。`}</p>}
     </Part>
   );
 }

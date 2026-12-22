@@ -1,0 +1,14 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+A1 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2700; TargetAttributes = {A5 = {ProvisioningStyle = Automatic;};};}; buildConfigurationList = A2; compatibilityVersion = "Xcode 14.0"; mainGroup = A3; targets = (A5); };
+A3 = {isa = PBXGroup; children = (A4, AA); sourceTree = "<group>"; };
+A4 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P.swift; sourceTree = "<group>"; };
+AA = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Profile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+A5 = {isa = PBXNativeTarget; buildConfigurationList = A6; buildPhases = (A7); buildRules = (); dependencies = (); name = Profile; productName = Profile; productReference = AA; productType = "com.apple.product-type.application"; };
+A7 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A8); runOnlyForDeploymentPostprocessing = 0; };
+A8 = {isa = PBXBuildFile; fileRef = A4; };
+A2 = {isa = XCConfigurationList; buildConfigurations = (A9); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+A9 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; }; };
+A6 = {isa = XCConfigurationList; buildConfigurations = (AB); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+AB = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Profile; PRODUCT_BUNDLE_IDENTIFIER = app.moonunder.workspace; DEVELOPMENT_TEAM = YOURTEAMID; CODE_SIGN_STYLE = Automatic; CODE_SIGN_IDENTITY = "Apple Development"; CODE_SIGN_ENTITLEMENTS = keychain.entitlements; GENERATE_INFOPLIST_FILE = YES; SWIFT_VERSION = 5.0; }; };
+}; rootObject = A1; }

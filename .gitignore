@@ -15,3 +15,6 @@ mygo_windows_*.syso
 .env
 .env.*
 /secrets/
+
+# 描述文件，里面有设备编号
+*.provisionprofile

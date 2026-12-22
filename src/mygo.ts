@@ -95,6 +95,8 @@ export const Gemini = {
   disconnect: bind<[], void>("Gemini.Disconnect", () => []),
   /** Models 列出这个密钥能用来对话的型号，按 Google 给的先后。 */
   models: bind<[], Model[]>("Gemini.Models", () => []),
+  /** Shared 说明密钥会不会同步到其他 Mac。 */
+  shared: bind<[], boolean>("Gemini.Shared", () => []),
 } as const;
 
 // ---- Events ----

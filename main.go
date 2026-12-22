@@ -11,18 +11,20 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/netproxy"
 	"moon-workspace/internal/gemini"
 	"moon-workspace/internal/workbench"
+	"moon-workspace/modules/cloudkey"
 )
 
 // 试东西时换成假的，见 e2e.go
 var (
 	google             = gemini.Google
-	keys   gemini.Keys = keychain{}
+	keys   gemini.Keys = &gemini.Synced{Cloud: cloudKeychain{}, Local: keychain{}}
 )
 
 func main() {
@@ -180,7 +182,38 @@ func transport() *http.Transport {
 	return t
 }
 
-// keychain 把密钥存进系统的钥匙串。
+// cloudKeychain 把密钥存进 iCloud 钥匙串。要带描述文件打包才有权限，见 scripts/profile.sh。
+type cloudKeychain struct{}
+
+const service = "app.moonunder.workspace"
+
+var openCloud = sync.OnceValues(cloudkey.NewKeychain)
+
+func (cloudKeychain) do(f func(cloudkey.Keychain) error) error {
+	k, err := openCloud()
+	if err == nil {
+		err = f(k)
+	}
+	switch {
+	case errors.Is(err, cloudkey.ErrNotFound):
+		return gemini.ErrNoKey
+	case errors.Is(err, cloudkey.ErrNotAllowed), errors.Is(err, errors.ErrUnsupported):
+		return gemini.ErrNoCloud
+	}
+	return err
+}
+func (c cloudKeychain) Get() (key string, err error) {
+	err = c.do(func(k cloudkey.Keychain) (err error) { key, err = k.Get(service, geminiKey); return })
+	return key, err
+}
+func (c cloudKeychain) Set(key string) error {
+	return c.do(func(k cloudkey.Keychain) error { return k.Set(service, geminiKey, key) })
+}
+func (c cloudKeychain) Delete() error {
+	return c.do(func(k cloudkey.Keychain) error { return k.Delete(service, geminiKey) })
+}
+
+// keychain 把密钥存进这台 Mac 的钥匙串，不同步。
 type keychain struct{}
 
 const geminiKey = "gemini-api-key"
