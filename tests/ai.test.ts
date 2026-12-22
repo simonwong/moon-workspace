@@ -209,7 +209,7 @@ function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean) {
   let conv!: Conversation;
   const end = new Promise<Extract<Talk, { state: "done" | "failed" }>>((resolve) => {
     conv = new Conversation({
-      adapter: adapter(server.url.href), threadId: q.id, text,
+      adapter: adapter(undefined, server.url.href), threadId: q.id, text,
       system: brief(wb, wb.spaces[b.mine]!, undefined, now), history: historyOf(wb, b.mine, q.id),
       change(c) { const r = plan(wb, b.mine, q.id, c, NOW); if (r.ok) wb = r.wb; return r.ok ? { ok: true, tell: r.tell } : r; },
       preview(c) { const r = plan(wb, b.mine, q.id, c, NOW); return r.ok ? r.says : null; },
@@ -263,7 +263,7 @@ describe("和 Gemini 说话", () => {
     const wb = digest(chatter(b.wb, b.mine, 10), b.mine, { text: "旧摘要", upto: saidIn(b.wb, b.mine).at(-1)?.id ?? b.wb.entries.at(-1)!.id, count: 3 });
     const old = foldable(wb, b.mine);
     turns = [[{ text: "定了先补" }, { text: "邮箱" }]];
-    const d = await compress(wb, b.mine, adapter(server.url.href));
+    const d = await compress(wb, b.mine, adapter(undefined, server.url.href));
     expect(d).toEqual({ text: "定了先补邮箱", upto: old.at(-1)!.id, count: 3 + old.length });
     const sent = JSON.stringify(got[0]!.contents);
     expect(sent).toContain("旧摘要");
@@ -272,16 +272,16 @@ describe("和 Gemini 说话", () => {
     expect(sent).not.toContain("机密");
     expect(got[0]!.body.tools ?? []).toEqual([]);
     // 都压过了，就不再去问
-    expect(await compress(digest(wb, b.mine, d), b.mine, adapter(server.url.href))).toBeNull();
+    expect(await compress(digest(wb, b.mine, d), b.mine, adapter(undefined, server.url.href))).toBeNull();
     expect(got.length).toBe(1);
   });
   test("压缩没成：说明原因，不会当成压好了", async () => {
     const b = bench();
     const wb = chatter(b.wb, b.mine, 10);
     turns = [{ status: 429, body: { error: { code: 429, message: "稍后再试" } } }];
-    await expect(compress(wb, b.mine, adapter(server.url.href))).rejects.toThrow("稍后再试");
+    await expect(compress(wb, b.mine, adapter(undefined, server.url.href))).rejects.toThrow("稍后再试");
     turns = [[{ text: "" }]];
-    await expect(compress(wb, b.mine, adapter(server.url.href))).rejects.toThrow("没有压出摘要");
+    await expect(compress(wb, b.mine, adapter(undefined, server.url.href))).rejects.toThrow("没有压出摘要");
   });
   const two = [{ do: "finish", id: "剪头发" }, { do: "add_task", project: "甲应用", say: "截三张图" }];
   test("改几处：先列出来，点头才生效", async () => {

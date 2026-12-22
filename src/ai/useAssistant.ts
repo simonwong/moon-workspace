@@ -1,7 +1,7 @@
 import { isMyGo } from "mygo-runtime";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { type Space, type Workbench, answer, digest } from "../domain/model";
-import { Gemini } from "../mygo";
+import { Gemini, Service } from "../mygo";
 import type { Change } from "./changes";
 import type { Load } from "./context";
 import type { Conversation, Talk } from "./talk";
@@ -28,12 +28,18 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
   /** 实际的 token 数是估计的几倍 */
   const [scale, setScale] = useState(1);
   const [squeezing, setSqueezing] = useState(false);
+  /** 选了哪个型号，空的就用默认的 */
+  const [model, setModel] = useState("");
+  const using = useRef(model);
+  using.current = model;
   const talking = useRef<Conversation | null>(null);
   const pressing = useRef(false);
   const ratio = useRef(1);
 
   useEffect(() => {
-    if (isMyGo()) void Gemini.connected().then(setConnected, () => setConnected(false));
+    if (!isMyGo()) return;
+    void Gemini.connected().then(setConnected, () => setConnected(false));
+    void Service.model().then(setModel, () => {});
   }, []);
   useEffect(() => {
     if (connected) void load().then(setKit);
@@ -46,7 +52,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
     setSqueezing(true);
     const { compress, adapter, plain } = await load();
     try {
-      const d = await compress(box.current, spaceId, adapter());
+      const d = await compress(box.current, spaceId, adapter(using.current || undefined));
       if (d && box.current.spaces[spaceId]) commit(digest(box.current, spaceId, d));
     } catch (e) {
       return plain(e instanceof Error ? e : new Error(String(e)));
@@ -73,7 +79,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
     };
     const conv: Conversation = new Conversation(
       {
-        adapter: adapter(),
+        adapter: adapter(using.current || undefined),
         threadId: id,
         text,
         system,
@@ -125,6 +131,11 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
         limit: kit.LIMIT,
         foldable: kit.foldable(wb, space.id).length,
       };
+    },
+    model,
+    pickModel: async (id: string) => {
+      await Service.setModel(id);
+      setModel(id);
     },
     connect: async (key: string) => {
       await Gemini.connect(key);

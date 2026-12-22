@@ -136,14 +136,16 @@ export function Menu({
 }
 
 /** 几选一，选项多或不常改时用；两三个常用的用 Segmented */
-export function Select<T extends string | number>({ label, items, value, up, onPick }: {
+export function Select<T extends string | number>({ label, items, value, up, placeholder = "", onPick }: {
   label: string;
   items: readonly (readonly [value: T, name: string])[];
   value: T;
   up?: boolean;
+  /** 还没选时写什么 */
+  placeholder?: string;
   onPick: (value: T) => void;
 }) {
-  const name = items.find(([v]) => v === value)?.[1] ?? "";
+  const name = items.find(([v]) => v === value)?.[1] ?? placeholder;
   return (
     <Menu up={up} items={items.map(([v, text]) => ({ label: text, on: v === value, onSelect: () => v !== value && onPick(v) }))}>
       {(toggle, open) => (

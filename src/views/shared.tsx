@@ -55,6 +55,17 @@ export function TroubleLine({ trouble, onRetry }: { trouble: Trouble; onRetry: (
   );
 }
 
+/** 两台 Mac 都改过。不定下来就不再同步，所以一直留着 */
+export function SplitLine({ from, onOpen }: { from: string; onOpen: () => void }) {
+  return (
+    <div className="trouble" role="alert">
+      <TriangleAlert size={16} />
+      <span>{`同步停了：这台和 ${from} 都改过`}</span>
+      <Button onClick={onOpen}>选一份</Button>
+    </div>
+  );
+}
+
 /** 可以直接点的回答。第一个是倾向的 */
 export function Answers({ answers, run, primary = false }: { answers: Answer[]; run: Run; primary?: boolean }) {
   return (

@@ -1,4 +1,4 @@
-import { Archive, ChevronLeft, Ellipsis, KeyRound, Layers, LayoutGrid } from "lucide-react";
+import { Archive, ChevronLeft, Ellipsis, Layers, LayoutGrid, Settings } from "lucide-react";
 import { isMyGo } from "mygo-runtime";
 import { useEffect, useRef, useState } from "react";
 import { useAssistant } from "./ai/useAssistant";
@@ -7,8 +7,8 @@ import { type Op, type Workbench, apply, applyFor, ask, digest, memoriesOf } fro
 import type { Bench, Trouble } from "./domain/store";
 import { spacesOf, threadOf } from "./domain/view";
 import { events } from "./mygo";
+import { useSync } from "./sync";
 import { Chat } from "./ui/Chat";
-import { Connect } from "./ui/Connect";
 import { Context, Ring } from "./ui/Context";
 import { Button, IconButton, Menu, type MenuItem } from "./ui/controls";
 import { pulse } from "./ui/DotField";
@@ -19,14 +19,18 @@ import { AllView } from "./views/AllView";
 import { HomeView } from "./views/HomeView";
 import { ListView } from "./views/ListView";
 import { ProjectView } from "./views/ProjectView";
-import { type Notice, type Open, NoticeActions, NoticeLine, TroubleLine } from "./views/shared";
+import { type Notice, type Open, NoticeActions, NoticeLine, SplitLine, TroubleLine } from "./views/shared";
+import { SettingsView } from "./views/SettingsView";
 import { SpacesView } from "./views/SpacesView";
 import { TaskView } from "./views/TaskView";
 
 /** 做完了几件，多一件就让点阵呼吸一次 */
 const finished = (wb: Workbench) => Object.values(wb.tasks).filter((t) => t.state === "done").length;
 
-interface Route { page: "home" | "all" | "ended" | "spaces" | "project" | "task"; id?: string }
+interface Route { page: "home" | "all" | "ended" | "spaces" | "settings" | "project" | "task"; id?: string }
+
+/** 换了一份数据以后还要记得的：人在哪页，刚恢复过哪份 */
+export interface Place { stack: Route[]; restored?: string }
 
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -42,7 +46,7 @@ function useNow(): Date {
   return now;
 }
 
-export function App({ bench, trouble }: { bench: Bench; trouble: Trouble | null }) {
+export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: Trouble | null; place: Place; reopen: () => Promise<void> }) {
   const now = useNow();
   const [wb, show] = useState(bench.initial);
   // AI 答到一半，工作台可能已经变了；改动总是落在最新的上面
@@ -52,19 +56,21 @@ export function App({ bench, trouble }: { bench: Bench; trouble: Trouble | null 
     box.current = w;
     show(w);
   };
-  const [stack, setStack] = useState<Route[]>([{ page: "home" }]);
+  const [stack, setStack] = useState<Route[]>(place.stack);
+  useEffect(() => void (place.stack = stack), [place, stack]);
   const [last, setLast] = useState<Notice | null>(null);
   /** 顶栏的搜索，null 是收着。写了字，页面就换成结果；清空或收起，回到原来那页 */
   const [query, setQuery] = useState<string | null>(null);
   const [chat, setChat] = useState(false);
   /** 对话面板里换成了什么 */
-  const [sheet, setSheet] = useState<"key" | "context" | null>(null);
+  const [sheet, setSheet] = useState<"context" | null>(null);
   /** 这次打开以后问过的最后一句 */
   const [asked, setAsked] = useState("");
   const [news, setNews] = useState(false);
   const chatOpen = useRef(chat);
   chatOpen.current = chat;
   const ai = useAssistant(box, setWb, () => setNews(!chatOpen.current));
+  const sync = useSync(bench, reopen, ai.busy || ai.squeezing || !!ai.live);
   const openChat = (on: boolean) => {
     setChat(on);
     setNews(false);
@@ -157,8 +163,8 @@ export function App({ bench, trouble }: { bench: Bench; trouble: Trouble | null 
       openChat(true);
       document.getElementById("composer")?.focus();
     } else if (name === "settings") {
-      setChat(true);
-      setSheet("key");
+      openChat(false);
+      go({ page: "settings" });
     } else if (name === "search") {
       openChat(false);
       setQuery((q) => q ?? "");
@@ -205,7 +211,7 @@ export function App({ bench, trouble }: { bench: Bench; trouble: Trouble | null 
     { label: "全部项目", icon: LayoutGrid, onSelect: () => go({ page: "all" }) },
     { label: "已结束", icon: Archive, onSelect: () => go({ page: "ended" }) },
     { label: "管理空间", icon: Layers, onSelect: () => go({ page: "spaces" }) },
-    ...(ai.connected === null ? [] : [{ label: "Gemini 密钥", icon: KeyRound, onSelect: () => command("settings") }]),
+    ...(isMyGo() ? [{ label: "设置", icon: Settings, onSelect: () => command("settings") }] : []),
   ];
   const thread = threadOf(wb, space.id);
   const latest = thread.at(-1);
@@ -262,6 +268,7 @@ export function App({ bench, trouble }: { bench: Bench; trouble: Trouble | null 
           : task ? <TaskView key={task.id} t={task} {...shared} />
           : route.page === "all" ? <AllView space={space} {...shared} />
           : route.page === "spaces" ? <SpacesView wb={wb} notice={notice} run={run} />
+          : route.page === "settings" ? <SettingsView ai={ai} sync={sync} now={now} place={place} />
           : route.page === "ended" ? <ListView key="ended" kind="ended" wb={wb} space={space} now={now} notice={notice} open={open} />
           : <HomeView space={space} {...shared} onAll={() => go({ page: "all" })} />}
       </main>
@@ -279,11 +286,10 @@ export function App({ bench, trouble }: { bench: Bench; trouble: Trouble | null 
         hint={ai.connected === false && (
           <div className="chat-hint">
             <span>没接 AI，只听得懂固定说法</span>
-            <Button tone="ghost" onClick={() => setSheet("key")}>接入 Gemini</Button>
+            <Button tone="ghost" onClick={() => command("settings")}>接入 Gemini</Button>
           </div>
         )}
-        sheet={sheet === "key" ? <Connect connected={!!ai.connected} onConnect={ai.connect} onDisconnect={ai.disconnect} onClose={closeSheet} />
-          : sheet === "context" && meter ? (
+        sheet={sheet === "context" && meter ? (
             <Context
               key={space.id}
               meter={meter}
@@ -304,7 +310,8 @@ export function App({ bench, trouble }: { bench: Bench; trouble: Trouble | null 
         onStop={ai.stop}
         onSubmit={submit}
       />
-      {trouble && <TroubleLine trouble={trouble} onRetry={bench.retry} />}
+      {trouble ? <TroubleLine trouble={trouble} onRetry={bench.retry} />
+        : sync.state?.state === "split" && route.page !== "settings" && <SplitLine from={sync.state.from} onOpen={() => command("settings")} />}
     </div>
   );
 }

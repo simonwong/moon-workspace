@@ -1148,6 +1148,28 @@ time {
   padding: 0 var(--space-2);
 }
 
+.settings .aside {
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.settings .aside[role="alert"] {
+  color: var(--risk);
+}
+
+.settings .answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* 幽灵按钮的字和上面的文字左对齐 */
+.settings .answers > .btn[data-tone="ghost"]:first-child {
+  margin-left: calc(var(--space-3) * -1);
+}
+
 .new-space + .aside {
   margin-top: var(--space-4);
   font-size: var(--text-sm);
@@ -1399,52 +1421,6 @@ time {
   justify-content: space-between;
   padding: var(--space-1) 0 0 var(--space-3);
   color: var(--fg-secondary);
-}
-
-.connect {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-2);
-}
-
-.connect h2 {
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.connect p {
-  color: var(--fg-secondary);
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
-
-.connect p[role="alert"] {
-  color: var(--risk);
-}
-
-.connect input {
-  height: var(--control-lg);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-canvas);
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  user-select: text;
-}
-
-.connect-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-/* 幽灵按钮的字和上面的文字左对齐 */
-.connect-foot > .btn {
-  margin-left: calc(var(--space-3) * -1);
-}
-
-.connect-foot > span {
-  display: flex;
-  gap: var(--space-1);
 }
 
 /* 和上面那句的文字左对齐 */

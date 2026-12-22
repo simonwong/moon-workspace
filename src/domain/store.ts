@@ -10,6 +10,8 @@ export interface Bench {
   save(wb: Workbench): void;
   /** 没存上时再试一次 */
   retry(): void;
+  /** 等改动都存完。存不上就报错。换数据以前先等它，免得丢掉刚改的 */
+  settled(): Promise<void>;
 }
 /** conflict：别处改过数据，不会再写，只能重新载入 */
 export type Trouble = { why: string } | "conflict";
@@ -42,8 +44,9 @@ export async function openWith(db: Backend, first: () => Workbench, report: (t: 
   let want = initial;
   let busy = false;
   let stale = false;
-  const push = async () => {
-    if (busy || stale) return;
+  let doing: Promise<void> = Promise.resolve();
+  const push = () => (busy || stale ? doing : (doing = write()));
+  const write = async () => {
     busy = true;
     try {
       // 存的时候又改了，存完接着存最新的
@@ -65,7 +68,15 @@ export async function openWith(db: Backend, first: () => Workbench, report: (t: 
       busy = false;
     }
   };
-  return { initial, save: (wb) => { want = wb; void push(); }, retry: () => void push() };
+  return {
+    initial,
+    save: (wb) => { want = wb; void push(); },
+    retry: () => void push(),
+    settled: async () => {
+      await push();
+      if (want !== saved) throw new Error("有改动还没存上");
+    },
+  };
 }
 
 function inBrowser(report: (t: Trouble | null) => void): Bench {
@@ -78,7 +89,7 @@ function inBrowser(report: (t: Trouble | null) => void): Bench {
       report({ why: reason(e) });
     }
   };
-  return { initial: want, save: (wb) => { want = wb; push(); }, retry: push };
+  return { initial: want, save: (wb) => { want = wb; push(); }, retry: push, settled: async () => {} };
 }
 
 const KEY = "workbench.v4";

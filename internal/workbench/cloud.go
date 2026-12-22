@@ -35,7 +35,7 @@ type Cloud struct {
 
 // Sync 是同步的情况。
 type Sync struct {
-	// State 是 none（没有 iCloud 云盘）、off、ok、newer（别的 Mac 更新）、split（两边都改过）或 failed
+	// State 是 none（没有 iCloud 云盘，或者开发版）、off、ok、newer（别的 Mac 更新）、split（两边都改过）或 failed
 	State string `json:"state"`
 	// From 是另一边的名字，newer 和 split 时有
 	From string `json:"from"`
@@ -218,7 +218,7 @@ const memoKey = "sync"
 func (s *Service) sync(keep string, wait time.Duration) Sync {
 	c := s.cloud
 	if c.Root == "" {
-		return Sync{State: "none"}
+		return Sync{State: "none", Why: "开发版不同步，免得动到真的数据。"}
 	}
 	s.passing.Lock()
 	defer s.passing.Unlock()

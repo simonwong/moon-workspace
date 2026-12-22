@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/app.css";
-import { App } from "./App";
+import { App, type Place } from "./App";
 import { isMyGo, onPreferences, preferences, type ThemePreferences } from "mygo-runtime";
 import { type Bench, type Trouble, open } from "./domain/store";
 import { Button } from "./ui/controls";
@@ -12,7 +12,17 @@ function Root() {
   const [bench, setBench] = useState<Bench | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
-  const start = () => open(setTrouble).then(setBench, (e) => setFailed(e instanceof Error ? e.message : String(e)));
+  /** 换了一份数据，工作台从头来过，人还留在原来那页 */
+  const [round, setRound] = useState(0);
+  const place = useRef<Place>({ stack: [{ page: "home" }] });
+  const start = () => open(setTrouble).then((b) => {
+    setTrouble(null);
+    setBench(b);
+    setRound((n) => n + 1);
+  }, (e) => {
+    setBench(null);
+    setFailed(e instanceof Error ? e.message : String(e));
+  });
   // StrictMode 会把 effect 跑两遍，数据库只开一次
   const begun = useRef(false);
   useEffect(() => {
@@ -21,7 +31,7 @@ function Root() {
     void start();
   }, []);
 
-  if (bench) return <App bench={bench} trouble={trouble} />;
+  if (bench) return <App key={round} bench={bench} trouble={trouble} place={place.current} reopen={start} />;
   if (failed === null) return null;
   return (
     <main className="failed" role="alert">

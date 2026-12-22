@@ -1,6 +1,6 @@
 import { ArrowUp, Check, Info, MessageCircle, Square, Undo2, X } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { addDays, dayText, toDay } from "../domain/dates";
+import { stamp } from "../domain/dates";
 import type { Talk } from "../ai/talk";
 import type { Entry } from "../domain/model";
 import { Button } from "./controls";
@@ -8,13 +8,6 @@ import { EASE, isStill } from "./motion";
 
 const GAP = 60 * 60_000;
 const GROW_MS = 220;
-
-function stamp(at: string, now: Date): string {
-  const d = new Date(at);
-  const day = toDay(d);
-  const name = day === toDay(now) ? "今天" : day === addDays(toDay(now), -1) ? "昨天" : dayText(day);
-  return `${name} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
 
 interface Props {
   open: boolean;
@@ -32,7 +25,7 @@ interface Props {
   news?: boolean;
   /** 没接 AI 时的提示 */
   hint?: ReactNode;
-  /** 换掉整个面板的内容：填密钥、看上下文 */
+  /** 换掉整个面板的内容：看上下文 */
   sheet?: ReactNode;
   /** 说下一句会带上多少，接了 AI 才有 */
   meter?: ReactNode;

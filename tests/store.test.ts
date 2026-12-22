@@ -79,3 +79,15 @@ test("别处改过就停下，不盖掉那边的", async () => {
   expect(told as Trouble | null).toBe("conflict");
   expect(texts(m.stored()).at(-1)).toBe("先存的");
 });
+
+test("换数据以前等得到都存完，存不上就说", async () => {
+  const m = memory();
+  const b = await openWith(m.backend, seed, () => {});
+  let wb = b.initial;
+  for (const t of ["一", "二"]) b.save((wb = say(wb, t)));
+  await b.settled();
+  expect(texts(m.stored()).slice(-2)).toEqual(["一", "二"]);
+  m.db.broken = "磁盘满了";
+  b.save((wb = say(wb, "三")));
+  expect(b.settled()).rejects.toThrow("还没存上");
+});
