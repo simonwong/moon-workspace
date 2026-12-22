@@ -54,7 +54,7 @@
 - 没答上就写明原因，给“重试”和“直接记下”。直接记下走本机规则，不联网。
 - 面板收起时有了新回答，按钮右上角出现一个蓝点，点开就消失。
 - 发送键左边的小圆环是上下文用了多少，点开在同一个面板里看详情。
-- 没接 AI 时，输入框上面一行说明，旁边是“接入 Gemini”。密钥在同一个面板里填，菜单栏的“设置…”（⌘,）也到这里。
+- 没接 AI 时，输入框上面一行说明，旁边是“接入 Gemini”。它打开设置页，密钥在那里填。
 
 ### 上下文和记忆
 
@@ -98,7 +98,7 @@
 
 ## 键盘
 
-数字 1 到 9 点当前页面第几个按钮（淡色的不算），正在打字时不起作用。⌘N 对话，⌘F（或 ⌘K）搜索（Esc 收起），⌘Z 撤销，⌘, 填密钥。Esc 先收起对话，再返回。
+数字 1 到 9 点当前页面第几个按钮（淡色的不算），正在打字时不起作用。⌘N 对话，⌘F（或 ⌘K）搜索（Esc 收起），⌘Z 撤销，⌘, 设置。Esc 先收起对话，再返回。
 
 菜单栏里也有这些命令：“文件”下是对话，“前往”下是各页面和搜索，应用菜单里是设置（`main.go` 的 `menu`）。界面上加了全局命令，菜单栏也要加。
 
@@ -130,13 +130,15 @@
 
 ## 替换点
 
-- `src/domain/store.ts`：存取只经过这里。窗口里存进 `~/Library/Application Support/my-workspace/workbench.db`，浏览器预览（`bun run dev:web`）仍用 localStorage。试东西时用 `WORKBENCH_DB=某个文件 bun run dev`，不碰正式数据。
+- `src/domain/store.ts`：存取只经过这里。窗口里存进 `~/Library/Application Support/Moon Workspace/workbench.db`，开发版（`bun run dev`）用旁边的 `Moon Workspace Dev`，两边互不影响；浏览器预览（`bun run dev:web`）仍用 localStorage。试东西时用 `WORKBENCH_DB=某个文件 bun run dev`，不碰正式数据。
 - 没有保存时，页面底部一直留着原因和重试（`TroubleLine`）；数据打不开时整页只说明原因，不拿空白数据顶上。
-- `src/ai/gemini.ts`：用哪个模型只写在这里。换一家时，再改 `internal/gemini`（转发到哪、怎么带密钥）。原因见 [adr/0004](adr/0004-chat-in-page-key-in-go.md)。
+- `src/ai/model.ts`：没选过时用的模型；选过的存在本机数据库里，不同步。换一家时改 `src/ai/gemini.ts` 和 `internal/gemini`（转发到哪、怎么带密钥）。原因见 [adr/0004](adr/0004-chat-in-page-key-in-go.md)。
 - `src/ai/changes.ts`：AI 能做的改动都列在这里，每一种落到 `model.ts` 的一个操作，规则由那边把关。
 - `src/ai/context.ts`：每次发给模型的内容，只有当前空间的。上限 `LIMIT` 和留几句原文 `KEEP` 也在这里，原因见 [adr/0005](adr/0005-own-context-limit.md)。
 - `src/ai/compress.ts`：把更早的对话压成摘要。
 - `src/domain/listen.ts`：本机规则。没接 AI 或选“直接记下”时用。
+- `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。开发版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。
+- 装到这台电脑：`bun run install:mac`。
 - 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `GOFLAGS=-tags=e2e` 编译，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
 
 ## 参考
