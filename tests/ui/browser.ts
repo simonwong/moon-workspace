@@ -1,0 +1,118 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Glob, spawn } from "bun";
+
+/** 开一个看不见的 Chromium，用 CDP 操作。每次都是新的用户文件夹，互不影响 */
+const SHOTS = join(import.meta.dir, "shots");
+
+function chromium(): string {
+  if (process.env.CHROMIUM) return process.env.CHROMIUM;
+  const root = join(process.env.HOME!, "Library/Caches/ms-playwright");
+  const found = [...new Glob("chromium_headless_shell-*/*/{chrome-headless-shell,headless_shell}").scanSync(root)].sort().at(-1);
+  if (!found) throw new Error("没有找到无界面的 Chromium：运行 bunx playwright install chromium-headless-shell，或用 CHROMIUM 指定");
+  return join(root, found);
+}
+
+export type Page = Awaited<ReturnType<typeof browser>>;
+
+export async function browser(url: string, { dark = false, data, still = false }: { dark?: boolean; data?: unknown; still?: boolean } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "moon-ui-"));
+  const proc = spawn([chromium(), "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--hide-scrollbars", "about:blank"], { stdout: "ignore", stderr: "pipe" });
+  let said = "";
+  const text = new TextDecoder();
+  for await (const part of proc.stderr) {
+    said += text.decode(part);
+    if (said.includes("DevTools listening")) break;
+  }
+  const port = said.match(/127\.0\.0\.1:(\d+)/)?.[1];
+  if (!port) throw new Error(`浏览器没有打开：${said}`);
+  let tab: { webSocketDebuggerUrl: string } | undefined;
+  while (!tab) tab = ((await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as { type: string; webSocketDebuggerUrl: string }[]).find((t) => t.type === "page");
+  const ws = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+
+  /** 页面自己报的错，跑完要是空的 */
+  const errors: string[] = [];
+  const waiting = new Map<number, (r: any) => void>();
+  ws.onmessage = (m) => {
+    const d = JSON.parse(String(m.data));
+    if (d.id) waiting.get(d.id)?.(d.result ?? d);
+    else if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
+    else if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") errors.push(d.params.args.map((a: any) => a.value ?? a.description).join(" "));
+    else if (d.method === "Log.entryAdded" && d.params.entry.level === "error") errors.push(d.params.entry.text);
+  };
+  let n = 0;
+  const send = (method: string, params: object = {}) => new Promise<any>((r) => { waiting.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })); });
+  const ev = async <T = any>(expression: string): Promise<T> => {
+    const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.exception?.description}\n${expression}`);
+    return r.result?.value;
+  };
+  /** 等到成立，最多两秒 */
+  const until = async (expression: string) => {
+    for (let i = 0; i < 40; i++) {
+      if (await ev(`!!(${expression})`)) return true;
+      await Bun.sleep(50);
+    }
+    return false;
+  };
+  const size = (width: number, height: number) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  const button = (name: string) => `[...document.querySelectorAll("button,a.btn")].filter((b) => b.checkVisibility({ visibilityProperty: true })).find((b) => (b.getAttribute("aria-label") || b.textContent).trim().includes(${JSON.stringify(name)}))`;
+
+  const page = {
+    errors, send, ev, until, size,
+    async at(x: number, y: number) {
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      await Bun.sleep(260);
+    },
+    /** 用真的鼠标点。按钮被盖住就点不到，和人一样 */
+    async click(name: string) {
+      if (!(await until(button(name)))) throw new Error(`没有「${name}」这个按钮`);
+      const [x, y] = await ev<[number, number]>(`(() => { const e = ${button(name)}; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+      await page.at(x, y);
+    },
+    has: (name: string) => ev<boolean>(`!!${button(name)}`),
+    async key(key: string, code: number, modifiers = 0) {
+      const text = key === "Enter" ? "\r" : undefined;
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, modifiers, ...(type === "keyDown" && text ? { text } : {}) });
+      await Bun.sleep(260);
+    },
+    enter: () => page.key("Enter", 13),
+    esc: () => page.key("Escape", 27),
+    cmd: (k: string) => page.key(k, k.toUpperCase().charCodeAt(0), 4),
+    async type(t: string) {
+      await send("Input.insertText", { text: t });
+      await Bun.sleep(60);
+    },
+    async say(t: string) {
+      await page.type(t);
+      await page.enter();
+    },
+    async open() {
+      await send("Page.navigate", { url });
+      await until("document.querySelector('#root > *')");
+      await Bun.sleep(300);
+    },
+    async shot(name: string, full = false) {
+      await Bun.sleep(500);
+      const clip = full ? { x: 0, y: 0, ...(await ev<{ width: number; height: number }>("({ width: innerWidth, height: document.documentElement.scrollHeight })")), scale: 1 } : undefined;
+      const r = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: full, clip });
+      await Bun.write(join(SHOTS, `${name}.png`), Buffer.from(r.data, "base64"));
+    },
+    async quit() {
+      ws.close();
+      proc.kill();
+      await proc.exited;
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+
+  await Promise.all(["Page.enable", "Runtime.enable", "Log.enable"].map((m) => send(m)));
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: still ? "reduce" : "no-preference" }] });
+  // 只放第一次，重开以后要看到的是自己存的
+  if (data) await send("Page.addScriptToEvaluateOnNewDocument", { source: `if (!localStorage.getItem("workbench.v4")) localStorage.setItem("workbench.v4", ${JSON.stringify(JSON.stringify(data))})` });
+  await size(1280, 860);
+  await page.open();
+  return page;
+}
