@@ -6,7 +6,7 @@ import { Button } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { type Open, type Run, Answers, Orb } from "./shared";
 
-export function HomeView({ wb, space, now, notice, run, open, onAll }: { wb: Workbench; space: Space; now: Date; notice: ReactNode; run: Run; open: Open; onAll: () => void }) {
+export function HomeView({ wb, space, now, notice, run, open, onAll, onSay }: { wb: Workbench; space: Space; now: Date; notice: ReactNode; run: Run; open: Open; onAll: () => void; onSay: () => void }) {
   const { hero, rest, hidden } = homeOf(wb, space, now);
   const go = (l: Line) => (l.task && !l.ask ? open("task", l.task.id) : l.project ? open("project", l.project.id) : open("task", l.id));
   const density = (l: Line) => (l.ask ? 0.5 : l.project ? DENSITY[activityOf(wb, l.project)] : 0.12);
@@ -19,9 +19,11 @@ export function HomeView({ wb, space, now, notice, run, open, onAll }: { wb: Wor
         <div className="words" data-clear="80" data-up>
           {notice}
           <h1>现在没有要做的。</h1>
-          <p className="hero-note">在下面说一件，或者去看全部项目。</p>
+          <div className="answers">
+            <Button tone="primary" onClick={onSay}>说一件</Button>
+            <Button onClick={onAll}>全部项目</Button>
+          </div>
         </div>
-        <div className="plan-foot"><Button onClick={onAll}>全部项目</Button></div>
       </section>
     );
 

@@ -27,6 +27,9 @@ import { TaskView } from "./views/TaskView";
 /** 做完了几件，多一件就让点阵呼吸一次 */
 const finished = (wb: Workbench) => Object.values(wb.tasks).filter((t) => t.state === "done").length;
 
+/** 正在输入框里写字 */
+const writing = (e: EventTarget | null) => (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) && e.value !== "";
+
 interface Route { page: "home" | "all" | "ended" | "spaces" | "settings" | "project" | "task"; id?: string }
 
 /** 换了一份数据以后还要记得的：人在哪页，刚恢复过哪份 */
@@ -152,7 +155,8 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     }
   };
   const run = (op: Op) => void runOn(wb, op);
-  const undo = () => void runOn(wb, { do: "undo" }, { spoken: last?.spoken });
+  /** 对话收着时，结果写在页面上，不然撤销了也看不出来 */
+  const undo = () => void runOn(wb, { do: "undo" }, { spoken: chat && last?.spoken });
 
   const submit = (text: string) => {
     const heard = listen(wb, text, new Date(), route.id);
@@ -181,7 +185,11 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
 
   /** 菜单栏和快捷键走同一条路 */
   const command = (name: string) => {
-    if (name === "chat") {
+    if (name === "undo") {
+      // 正在打字就撤销打字，不然撤销上一处改动
+      if (writing(document.activeElement)) document.execCommand("undo");
+      else undo();
+    } else if (name === "chat") {
       openChat(true);
       document.getElementById("composer")?.focus();
     } else if (name === "settings") {
@@ -200,7 +208,6 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      const typing = e.target instanceof HTMLElement && e.target.matches("input, textarea") && (e.target as HTMLInputElement).value !== "";
       const key = e.key.toLowerCase();
       if (mod && (key === "f" || key === "k")) {
         e.preventDefault();
@@ -208,7 +215,8 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
       } else if (mod && key === "n") {
         e.preventDefault();
         command("chat");
-      } else if (mod && !e.shiftKey && key === "z" && !typing) {
+      } else if (!isMyGo() && mod && !e.shiftKey && key === "z" && !writing(e.target)) {
+        // 窗口里归菜单的“撤销”管，两边都管会撤两次
         e.preventDefault();
         undo();
       } else if (/^[1-9]$/.test(e.key) && !mod && !e.altKey && !(e.target instanceof HTMLElement && e.target.matches("input, textarea, [role^=menuitem]"))) {
@@ -300,7 +308,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
           : route.page === "spaces" ? <SpacesView wb={wb} notice={notice} run={run} />
           : route.page === "settings" ? <SettingsView ai={ai} sync={sync} now={now} place={place} />
           : route.page === "ended" ? <ListView key="ended" kind="ended" wb={wb} space={space} now={now} notice={notice} open={open} />
-          : <HomeView space={space} {...shared} onAll={() => go({ page: "all" })} />}
+          : <HomeView space={space} {...shared} onAll={() => go({ page: "all" })} onSay={() => command("chat")} />}
       </main>
 
       <Chat

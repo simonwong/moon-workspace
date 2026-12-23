@@ -134,7 +134,7 @@ func compare(a, b string) int {
 	return 0
 }
 
-// Restore 换成某一份备份。现在的数据先留一份。
+// Restore 换成某一份备份。现在的数据先留一份；库坏了读不出来，就整个挪到备份旁边。
 func (s *Service) Restore(name string) error {
 	if !daily.MatchString(name) && !before.MatchString(name) {
 		return fmt.Errorf("没有 %q 这份备份", name)
@@ -145,14 +145,17 @@ func (s *Service) Restore(name string) error {
 	if err != nil {
 		return err
 	}
-	db, err := s.store()
+	rev, rows, err := s.read()
+	if broken(err) {
+		if err := s.setAside(); err != nil {
+			return err
+		}
+		rev, rows, err = s.read()
+	}
 	if err != nil {
 		return err
 	}
-	rev, rows, err := db.load()
-	if err != nil {
-		return err
-	}
+	db := s.open
 	if err := s.keepsake(rows); err != nil {
 		return err
 	}

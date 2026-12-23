@@ -72,7 +72,9 @@ export const Service = {
   load: bind<[], Snapshot>("Service.Load", () => []),
   /** Model 是选了哪个模型，没选过是空的。 */
   model: bind<[], string>("Service.Model", () => []),
-  /** Restore 换成某一份备份。现在的数据先留一份。 */
+  /** Rescue 在数据打不开时列出能恢复的备份。恢复了也没用的情况（被占用、版本太新等）一份也不列。 */
+  rescue: bind<[], Backup[]>("Service.Rescue", () => []),
+  /** Restore 换成某一份备份。现在的数据先留一份；库坏了读不出来，就整个挪到备份旁边。 */
   restore: bind<[string], void>("Service.Restore", (name: string) => [name]),
   /** Save 写入一次改动，要么全部写入，要么一行也不写。 */
   save: bind<[number, Row[], Key[]], Saved>("Service.Save", (rev: number, put: Row[], del: Key[]) => [rev, put, del]),
@@ -103,8 +105,12 @@ export const Gemini = {
   shared: bind<[], boolean>("Gemini.Shared", () => []),
 } as const;
 
-/** Desk 管窗口外面的事：窗口收着时，用通知和 Dock 图标叫你。 */
+/** Desk 管窗口外面的事：窗口收着时用通知和 Dock 图标叫你，页面出了事把它找回来。 */
 export const Desk = {
+  /** Report 把页面里的错误写进日志。 */
+  report: bind<[string], void>("Desk.Report", (what: string) => [what]),
+  /** ShowBackups 在访达里打开备份所在的文件夹。 */
+  showBackups: bind<[], void>("Desk.ShowBackups", () => []),
   /** Tell 发一条系统通知，新的换掉旧的。第一次系统会问要不要允许；不允许就只剩 Dock 角标。 */
   tell: bind<[string, string], void>("Desk.Tell", (title: string, body: string) => [title, body]),
   /** Wait 在 Dock 图标上标出有清单等着点头。 */
@@ -115,8 +121,8 @@ export const Desk = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
-  /** Command 是从菜单栏选的命令，前端照着打开对话或换页。 */
-  command: event<string>("command"),
   /** Synced 在后台和 iCloud 对过以后发出。 */
   synced: event<Sync>("synced"),
+  /** Command 是从菜单栏选的命令，前端照着打开对话或换页。 */
+  command: event<string>("command"),
 } as const;

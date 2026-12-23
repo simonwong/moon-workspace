@@ -22,7 +22,12 @@ export default defineConfig(({ command }) => ({
   out: production ? "build/production" : "build/test",
   macos: {
     ...(production && profile ? { provisioningProfile: profile, entitlements: "signing/keychain.entitlements" } : {}),
-    // 第一次读写 iCloud 云盘时，系统弹窗里写的用途
-    infoPlist: { NSFileProviderDomainUsageDescription: "把工作台的数据同步到你的 iCloud 云盘。" },
+    infoPlist: {
+      // 应用只有中文：系统加进菜单的“听写”“表情”这些也跟着用中文
+      CFBundleDevelopmentRegion: "zh-Hans",
+      CFBundleLocalizations: ["zh-Hans"],
+      // 第一次读写 iCloud 云盘时，系统弹窗里写的用途
+      NSFileProviderDomainUsageDescription: "把工作台的数据同步到你的 iCloud 云盘。",
+    },
   },
 }));

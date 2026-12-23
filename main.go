@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/netproxy"
 	"moon-workspace/internal/edition"
 	"moon-workspace/internal/gemini"
@@ -36,11 +38,14 @@ var (
 		w.Show()
 		mygo.App.Focus()
 	}
+	// reveal 在访达里打开一个文件夹
+	reveal = mygo.Shell.OpenPath
 	// notify 发系统通知，会等到用户答复要不要允许
 	notify = func(o mygo.NotificationOptions) error { return mygo.NewNotification(o).Show() }
 )
 
 func main() {
+	keepLog()
 	here := where()
 	svc := workbench.NewService(here.Database)
 	workbench.MoveFrom(svc, here.Old)
@@ -59,7 +64,7 @@ func main() {
 	if !here.Production {
 		url = "/?edition=test"
 	}
-	desk := &Desk{}
+	desk := &Desk{data: filepath.Dir(here.Database)}
 	mygo.Bind(desk)
 	// 点 Dock 图标，或者点通知。要在 Run 以前登记
 	mygo.App.OnActivate(func(visible bool) {
@@ -78,8 +83,10 @@ func main() {
 		}
 	})
 
+	// 菜单和系统给的按钮也用中文
+	mygo.App.SetLanguages("zh-Hans")
 	mygo.App.WhenReady(func() {
-		mygo.App.SetMenu(menu(desk))
+		mygo.App.SetMenu(menu(desk, !here.Production))
 		desk.win = open(mygo.WindowOptions{
 			Title:           "Moon Workspace",
 			Width:           1280,
@@ -99,6 +106,7 @@ func main() {
 				desk.hide()
 			}
 		})
+		desk.win.Page().OnRenderProcessGone(desk.revive)
 		desk.win.OnLeaveFullScreen(func() {
 			if desk.leaving {
 				desk.leaving = false
@@ -109,93 +117,6 @@ func main() {
 
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
-	}
-}
-
-// Command 是从菜单栏选的命令，前端照着打开对话或换页。
-var Command = mygo.NewEvent[string]("command")
-
-// menu 是菜单栏。界面上的命令这里都有一份，快捷键也从这里看得到。
-func menu(desk *Desk) *mygo.Menu {
-	item := func(label, key, name string) *mygo.MenuItem {
-		return &mygo.MenuItem{Label: label, Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) {
-			desk.show()
-			Command.Broadcast(name)
-		}}
-	}
-	return mygo.NewMenu([]*mygo.MenuItem{
-		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout},
-			mygo.Separator(),
-			item("设置…", "CmdOrCtrl+,", "settings"),
-			mygo.Separator(),
-			{Role: mygo.RoleServices},
-			mygo.Separator(),
-			{Role: mygo.RoleHide},
-			{Role: mygo.RoleHideOthers},
-			{Role: mygo.RoleUnhide},
-			mygo.Separator(),
-			{Role: mygo.RoleQuit},
-		}},
-		{Label: "文件", Submenu: []*mygo.MenuItem{
-			item("对话", "CmdOrCtrl+N", "chat"),
-			mygo.Separator(),
-			{Role: mygo.RoleClose},
-		}},
-		{Role: mygo.RoleEditMenu},
-		{Role: mygo.RoleViewMenu},
-		{Label: "前往", Submenu: []*mygo.MenuItem{
-			item("首页", "", "home"),
-			item("全部项目", "", "all"),
-			item("已结束", "", "ended"),
-			item("管理空间", "", "spaces"),
-			mygo.Separator(),
-			item("搜索", "CmdOrCtrl+F", "search"),
-		}},
-		{Role: mygo.RoleWindowMenu},
-	})
-}
-
-// Desk 管窗口外面的事：窗口收着时，用通知和 Dock 图标叫你。
-type Desk struct {
-	win *mygo.Window
-	// leaving 说明正在退出全屏，退完就收起来
-	leaving bool
-}
-
-// hide 收起窗口。全屏时直接藏会留下一块黑屏，要先退出全屏。
-func (d *Desk) hide() {
-	if d.win.IsFullScreen() {
-		d.leaving = true
-		d.win.SetFullScreen(false)
-		return
-	}
-	d.win.Hide()
-}
-
-func (d *Desk) show() {
-	if d.win == nil {
-		return // 还没开窗口，开了自然看得见
-	}
-	d.leaving = false
-	raise(d.win)
-}
-
-// Tell 发一条系统通知，新的换掉旧的。第一次系统会问要不要允许；不允许就只剩 Dock 角标。
-func (d *Desk) Tell(title, body string) {
-	go func() {
-		if err := notify(mygo.NotificationOptions{ID: "talk", Title: title, Body: body}); err != nil {
-			log.Printf("通知没有发出：%v", err)
-		}
-	}()
-}
-
-// Wait 在 Dock 图标上标出有清单等着点头。
-func (d *Desk) Wait(on bool) {
-	if on {
-		mygo.App.Dock.SetBadge("1")
-	} else {
-		mygo.App.Dock.SetBadge("")
 	}
 }
 

@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/app.css";
+import { z } from "zod";
 import { App, type Place } from "./App";
 import { isMyGo, onPreferences, preferences, type ThemePreferences } from "mygo-runtime";
 import { type Bench, type Trouble, open } from "./domain/store";
-import { Button } from "./ui/controls";
+import { report, watchErrors } from "./report";
+import { Catch, Failed } from "./ui/Failed";
 
 /** 数据读到了才进工作台。读不到就说明原因，绝不拿空白数据顶上 */
 function Root() {
@@ -20,6 +22,7 @@ function Root() {
     setBench(b);
     setRound((n) => n + 1);
   }, (e) => {
+    report(e, "打开数据");
     setBench(null);
     setFailed(e instanceof Error ? e.message : String(e));
   });
@@ -32,15 +35,24 @@ function Root() {
   }, []);
 
   if (bench) return <App key={round} bench={bench} trouble={trouble} place={place.current} reopen={start} />;
-  if (failed === null) return null;
-  return (
-    <main className="failed" role="alert">
-      <h1>数据没有打开</h1>
-      <p>{failed}</p>
-      <Button tone="primary" onClick={() => void start()}>重试</Button>
-    </main>
-  );
+  if (failed === null) return <Opening />;
+  return <Failed title="数据没有打开" why={failed} again="重试" rescue onAgain={() => void start()} />;
 }
+
+/** 平时一闪就开，不必说；慢了才说在等什么。新 Mac 会先等 iCloud 里的那份 */
+function Opening() {
+  const [slow, setSlow] = useState(0);
+  useEffect(() => {
+    const timers = [600, 3000].map((ms, i) => setTimeout(() => setSlow(i + 1), ms));
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  return <main className="failed" role="status">{slow > 0 && <p>{slow > 1 ? "正在从 iCloud 读取…" : "正在打开…"}</p>}</main>;
+}
+
+watchErrors();
+
+// zod 会临时生成代码来加速，内容安全策略不许，也用不着
+z.config({ jitless: true });
 
 // CSS 自己问不到“减弱透明度”，由窗口告诉它
 if (isMyGo()) {
@@ -53,7 +65,9 @@ const rootEl = document.getElementById("root");
 if (rootEl) {
   createRoot(rootEl).render(
     <React.StrictMode>
-      <Root />
+      <Catch>
+        <Root />
+      </Catch>
     </React.StrictMode>
   );
 }

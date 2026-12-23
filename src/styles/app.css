@@ -504,6 +504,8 @@ ul {
   position: relative;
   min-height: 100vh;
   overflow: hidden;
+  /* 很长的英文和网址在哪都能断开，不压到旁边的字 */
+  overflow-wrap: anywhere;
   padding: 136px 6.25vw 104px;
 }
 
@@ -576,6 +578,11 @@ ul {
   white-space: nowrap;
 }
 
+.notice span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .notice svg {
   flex: none;
   margin-right: var(--space-2);
@@ -591,6 +598,8 @@ ul {
   position: absolute;
   bottom: calc(100% + var(--space-2));
   left: 0;
+  width: max-content;
+  max-width: min(640px, 87.5vw);
 }
 
 .answers {
@@ -925,6 +934,10 @@ time {
   min-height: 48px;
 }
 
+.area > .aside {
+  line-height: 48px;
+}
+
 .area h2,
 .area header .editable-input {
   font-size: var(--text-lg);
@@ -1039,7 +1052,7 @@ time {
 
 .month {
   display: grid;
-  grid-template-columns: var(--label) minmax(0, 1fr);
+  grid-template-columns: var(--label-lg) minmax(0, 1fr);
 }
 
 .month + .month {
@@ -1767,6 +1780,16 @@ time {
   width: min(640px, calc(100vw - 48px));
   min-height: 100vh;
   margin: 0 auto;
+  /* 没有顶栏，空的地方都能拖窗口 */
+  --app-region: drag;
+}
+
+.failed :is(p, .answers) {
+  --app-region: no-drag;
+}
+
+.failed .answers {
+  margin: 0;
 }
 
 .failed p {

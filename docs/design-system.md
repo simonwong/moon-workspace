@@ -120,6 +120,10 @@
 - 动画不能挡操作：没放完也能点，再点一次就从当时的样子接着走。
 - 系统开了“减弱动态效果”就直接到位，点阵也不回应指针。
 
+## 菜单栏
+
+界面上的命令菜单里都有一份，全是中文。“撤销”在打字时撤销打字，不在打字时撤销上一处改动。生产版的“显示”菜单只有缩放和全屏，重新载入和开发者工具只给测试版。
+
 ## 键盘
 
 数字 1 到 9 点当前页面第几个按钮（淡色的不算），正在打字时不起作用。⌘N 对话，⌘F（或 ⌘K）搜索（Esc 收起），⌘Z 撤销，⌘, 设置。Esc 先收起对话，再返回。
@@ -163,7 +167,13 @@
 | 测试版 | `bun run install:test` | `Moon Workspace Test` | 不同步，密钥另填 |
 | 开发时的窗口 | `bun run dev` | `Moon Workspace Dev` | 不同步，密钥另填 |
 
-- 没有保存时，页面底部一直留着原因和重试（`TroubleLine`）；数据打不开时整页只说明原因，不拿空白数据顶上。
+- 没有保存时，页面底部一直留着原因和重试（`TroubleLine`）。
+- 打不开的时候不留一片白（`src/ui/Failed.tsx`）：写原因，给能做的事，不拿空白数据顶上。
+  - 数据文件坏了：主按钮是恢复到最近那份备份。坏的文件挪到备份旁边，不删；iCloud 里的那份更新时会接着问留哪份。被占用、版本太新时库是好的，不劝恢复。
+  - 页面自己出错：重新载入。网页进程没了：自动重新载入，一分钟里最多三次（`desk.go`）。
+  - 打开超过 0.6 秒才说正在打开，超过 3 秒说在等 iCloud。
+- 出了错看日志：菜单“帮助 → 显示日志”。`app.log` 记启动、Go 和页面里的错误，满 1 MB 换一份；`crash.log` 是 Go 崩溃的。都只在这台 Mac 上。
+- `vite.config.ts` 里的内容安全策略：打包的页面只能跑自己的脚本，只能连 Gemini 的转发和 Go。要连别处，先改这里。
 - `src/ai/model.ts`：没选过时用的模型；选过的存在本机数据库里，不同步。换一家时改 `src/ai/gemini.ts` 和 `internal/gemini`（转发到哪、怎么带密钥）。原因见 [adr/0004](adr/0004-chat-in-page-key-in-go.md)。
 - `src/ai/changes.ts`：AI 能做的改动都列在这里，每一种落到 `model.ts` 的一个操作，规则由那边把关。
 - `src/ai/context.ts`：每次发给模型的内容，只有当前空间的。上限 `LIMIT` 和留几句原文 `KEEP` 也在这里，原因见 [adr/0005](adr/0005-own-context-limit.md)。
@@ -172,7 +182,8 @@
 - `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。测试版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。
 - 装到这台电脑：`bun run install:mac`。有 `signing/moon.provisionprofile` 时密钥才会同步，用 `scripts/profile.sh` 取得。
 - 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `bun run dev:quiet`，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
-- 界面测试一律在后台静默跑：`bun run dev:quiet` 开的窗口看不见、不进 Dock、不抢焦点，页面照常动、照常能截图（用 `MYGO_AUTOMATION` 连上去操作）。系统通知只写进日志，关窗用 `kill -USR1`。要亲眼看再加 `WORKBENCH_SHOW=1`。
+- 改完跑 `bun run check`，全在后台，不到一分钟。其中 `bun tests/ui/run.ts [pages|chat|trouble|speed]` 用无界面的浏览器查打包后的页面：示例、空的、名字很长、用了几年四套数据，大小两种窗口；截图在 `tests/ui/shots`。数据都是编的。
+- 要用真窗口试，也一律在后台静默：`bun run dev:quiet` 开的窗口看不见、不进 Dock、不抢焦点，页面照常动、照常能截图（用 `MYGO_AUTOMATION` 连上去操作）。系统通知只写进日志，关窗用 `kill -USR1`。要亲眼看再加 `WORKBENCH_SHOW=1`。
 
 ## 参考
 

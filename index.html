@@ -4,21 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Moon Workspace</title>
-    <script>
-      // 外观跟着系统走。换的时候整页一起变，不让文字比背景慢半拍
-      (() => {
-        const root = document.documentElement;
-        const dark = matchMedia("(prefers-color-scheme: dark)");
-        const apply = () => {
-          root.dataset.still = "true";
-          root.dataset.theme = dark.matches ? "dark" : "light";
-          getComputedStyle(root).color;
-          setTimeout(() => delete root.dataset.still, 50);
-        };
-        apply();
-        dark.addEventListener("change", apply);
-      })();
-    </script>
+    <script src="/appearance.js"></script>
   </head>
   <body>
     <div id="root"></div>

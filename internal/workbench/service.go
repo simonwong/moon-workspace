@@ -80,7 +80,7 @@ func (s *Service) store() (*store, error) {
 		}
 		db, err := openStore(s.path)
 		if err != nil {
-			return nil, fmt.Errorf("打不开 %s：%w", s.path, err)
+			return nil, s.explain("打不开", err)
 		}
 		s.open = db
 	}
@@ -111,7 +111,7 @@ func (s *Service) load() (Snapshot, error) {
 	}
 	rev, rows, err := db.load()
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("读不出 %s：%w", s.path, err)
+		return Snapshot{}, s.explain("读不出", err)
 	}
 	if err := s.today(rev, rows); err != nil {
 		log.Print(err)

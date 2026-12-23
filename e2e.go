@@ -23,6 +23,7 @@ func init() {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 		open = quietly
 		raise = (*mygo.Window).ShowInactive
+		reveal = func(path string) error { log.Printf("访达：%s", path); return nil }
 		notify = func(o mygo.NotificationOptions) error { log.Printf("通知：%s %q", o.Title, o.Body); return nil }
 	}
 }

@@ -1,0 +1,103 @@
+package main
+
+import (
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/egoist/mygo"
+)
+
+// Desk 管窗口外面的事：窗口收着时用通知和 Dock 图标叫你，页面出了事把它找回来。
+type Desk struct {
+	win *mygo.Window
+	// leaving 说明正在退出全屏，退完就收起来
+	leaving bool
+	// data 是数据库所在的文件夹
+	data string
+	// revived 是最近几次页面没了、重新载入的时间
+	revived []time.Time
+}
+
+// hide 收起窗口。全屏时直接藏会留下一块黑屏，要先退出全屏。
+func (d *Desk) hide() {
+	if d.win.IsFullScreen() {
+		d.leaving = true
+		d.win.SetFullScreen(false)
+		return
+	}
+	d.win.Hide()
+}
+
+func (d *Desk) show() {
+	if d.win == nil {
+		return // 还没开窗口，开了自然看得见
+	}
+	d.leaving = false
+	raise(d.win)
+}
+
+// revive 在页面的进程没了以后重新载入，不然窗口一直是白的。数据每次改动都已存进库里，不会丢。
+// 一分钟里没了三次就不再试，免得一直转。
+func (d *Desk) revive(why string) {
+	log.Printf("页面的进程没了：%s", why)
+	now := time.Now()
+	recent := d.revived[:0]
+	for _, t := range d.revived {
+		if now.Sub(t) < time.Minute {
+			recent = append(recent, t)
+		}
+	}
+	d.revived = append(recent, now)
+	if len(d.revived) > 3 {
+		log.Print("一分钟里没了好几次，不再重新载入")
+		return
+	}
+	d.win.Page().Reload()
+}
+
+// Tell 发一条系统通知，新的换掉旧的。第一次系统会问要不要允许；不允许就只剩 Dock 角标。
+func (d *Desk) Tell(title, body string) {
+	go func() {
+		if err := notify(mygo.NotificationOptions{ID: "talk", Title: title, Body: body}); err != nil {
+			log.Printf("通知没有发出：%v", err)
+		}
+	}()
+}
+
+// Wait 在 Dock 图标上标出有清单等着点头。
+func (d *Desk) Wait(on bool) {
+	if on {
+		mygo.App.Dock.SetBadge("1")
+	} else {
+		mygo.App.Dock.SetBadge("")
+	}
+}
+
+// Report 把页面里的错误写进日志。
+func (d *Desk) Report(what string) {
+	if r := []rune(what); len(r) > 4000 {
+		what = string(r[:4000]) + "…"
+	}
+	log.Printf("页面出错：%s", what)
+}
+
+// ShowBackups 在访达里打开备份所在的文件夹。
+func (d *Desk) ShowBackups() error {
+	dir := filepath.Join(d.data, "backups")
+	if _, err := os.Stat(dir); err != nil {
+		dir = d.data
+	}
+	return reveal(dir)
+}
+
+func (d *Desk) logs() {
+	dir, err := mygo.App.Path(mygo.PathLogs)
+	if err == nil {
+		err = reveal(dir)
+	}
+	if err != nil {
+		log.Print(err)
+	}
+}

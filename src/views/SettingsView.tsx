@@ -1,10 +1,10 @@
-import { Ellipsis, KeyRound, Trash2 } from "lucide-react";
+import { Ellipsis, FolderOpen, KeyRound, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Place } from "../App";
 import type { useAssistant } from "../ai/useAssistant";
 import { MODEL } from "../ai/model";
 import { addDays, stamp, toDay } from "../domain/dates";
-import { type Backup, Gemini, type Model, Service, type Sync } from "../mygo";
+import { type Backup, Desk, Gemini, type Model, Service, type Sync } from "../mygo";
 import type { useSync } from "../sync";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
 import { type Shape, Icon, calendar, cloud, gemini } from "../ui/icons";
@@ -228,7 +228,11 @@ function BackupPart({ sync, now, place }: { sync: Props["sync"]; now: Date; plac
   const kept = new Set(all?.filter((b) => b.daily).map((b) => toDay(new Date(b.at))));
   const month = Array.from({ length: 30 }, (_, i) => kept.has(addDays(toDay(now), i - 29)));
   return (
-    <Part as={all && month.map(Number).join("")} shape={() => calendar(month)} name="备份" state="每天一份，留 30 份">
+    <Part as={all && month.map(Number).join("")} shape={() => calendar(month)} name="备份" state="每天一份，留 30 份" menu={
+      <Menu items={[{ label: "在访达中显示", icon: FolderOpen, onSelect: () => void act.go(Desk.showBackups) }]}>
+        {(toggle, open) => <IconButton label="备份的更多操作" icon={Ellipsis} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />}
+      </Menu>
+    }>
       <div className="setting">
         <span>恢复到</span>
         {all?.length ? (
