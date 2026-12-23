@@ -218,7 +218,7 @@ ul {
   overflow: hidden;
   width: var(--control);
   border-radius: var(--radius-full);
-  transition: width var(--settle) var(--spring);
+  transition: width var(--rise) var(--ease-out);
   --app-region: no-drag;
 }
 
@@ -411,10 +411,10 @@ ul {
   padding: var(--space-1);
 }
 
-/* 各行依次落下 */
+/* 各行依次落下。第五行以后一起到，再长的菜单也不用等 */
 .menu-list > *,
 .changes li {
-  animation: drop var(--rise) calc(30ms + var(--i) * var(--stagger)) var(--ease-out) backwards;
+  animation: drop var(--fade) calc(30ms + min(var(--i), 4) * var(--stagger)) var(--ease-out) backwards;
 }
 
 .menu[data-up="true"] .menu-list > * {
@@ -452,9 +452,9 @@ ul {
   color: var(--fg-secondary);
 }
 
-.menu button svg:last-child:not(:first-child),
+/* 改好了：勾弹一下。菜单里的勾天天见，跟着那一行进来就够了 */
 .turn:last-child small svg.lucide-check {
-  animation: pop var(--settle) calc(80ms + var(--i, 0) * var(--stagger)) var(--spring-pop) backwards;
+  animation: pop var(--settle) var(--spring-pop);
 }
 
 .menu button:hover,
@@ -536,7 +536,7 @@ ul {
 @keyframes pop {
   from {
     opacity: 0;
-    scale: 0.4;
+    scale: 0.9;
   }
 }
 
@@ -544,18 +544,6 @@ ul {
   from {
     opacity: 0;
     scale: 0.96;
-  }
-}
-
-[data-still] * {
-  transition: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before {
-    animation: none !important;
-    transition: none !important;
   }
 }
 
@@ -1724,7 +1712,7 @@ textarea.editable-input {
 }
 
 .roll span {
-  animation: digit 480ms calc(var(--i) * 50ms) var(--spring-pop) backwards;
+  animation: digit var(--rise) calc(var(--i) * var(--stagger)) var(--ease-out) backwards;
 }
 
 .roll[data-up="true"] {
@@ -1749,16 +1737,12 @@ textarea.editable-input {
 }
 
 .field[data-press] {
-  animation: press 760ms cubic-bezier(0.33, 0, 0.2, 1);
+  animation: press var(--settle) var(--ease-out);
 }
 
 @keyframes press {
-  38% {
-    scale: 1 0.88;
-  }
-
-  72% {
-    scale: 1 1.02;
+  40% {
+    scale: 1 0.94;
   }
 }
 
@@ -1788,14 +1772,15 @@ textarea.editable-input {
   background: var(--part-chat);
 }
 
-/* 换了一类的点从没有长到满 */
+/* 换了一类的点依次淡进来 */
 .field i[data-was] {
-  animation: swap 340ms var(--wait) var(--spring) backwards;
+  animation: swap var(--fade) var(--wait) var(--ease-out) backwards;
 }
 
 @keyframes swap {
   from {
-    scale: 0;
+    opacity: 0;
+    scale: 0.9;
   }
 }
 
@@ -1993,4 +1978,32 @@ textarea.editable-input {
   .spaces {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* 系统开了“减弱动态效果”：不挪、不缩放，只留淡入和变色，看得出换了什么。放最后，盖住前面的同名动画 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    transition-property: opacity, color, background-color !important;
+  }
+
+  /* 打开时要立刻看得见，光标才进得去；收起时等淡完再藏 */
+  .chat-panel[data-open="false"] {
+    transition: opacity var(--fade) var(--ease-out), visibility 0s var(--fade) !important;
+  }
+
+  :active {
+    scale: none !important;
+  }
+
+  .field[data-press] {
+    animation: none;
+  }
+
+  @keyframes rise { from { opacity: 0; } }
+  @keyframes drop { from { opacity: 0; } }
+  @keyframes pop { from { opacity: 0; } }
+  @keyframes open { from { opacity: 0; } }
+  @keyframes digit { from { opacity: 0; } }
+  @keyframes swap { from { opacity: 0; } }
 }

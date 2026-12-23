@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
 import { Check, ChevronsUpDown, type LucideIcon } from "lucide-react";
-import { EASE, isStill } from "./motion";
+import { EASE, isInstant } from "./motion";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   tone?: "primary" | "secondary" | "ghost";
@@ -54,8 +54,10 @@ function roomFor(anchor: HTMLElement, rows: number, up: boolean): { up: boolean;
 const GROW_MS = 220;
 const SHRINK_MS = 140;
 
-/** 从按钮那一块长成整张菜单，或者缩回去 */
-function morph(anchor: HTMLElement, menu: HTMLElement, back: boolean): Animation {
+interface Box { width: string; height: string; borderRadius: string }
+
+/** 从按钮那一块长成整张菜单，或者缩回去。放到一半又点，就从 now 那样接着走 */
+function morph(anchor: HTMLElement, menu: HTMLElement, back: boolean, now: Box | null): Animation {
   const a = anchor.getBoundingClientRect();
   const m = menu.getBoundingClientRect();
   const out = menu.dataset.up ? m.bottom - a.bottom : a.top - m.top;
@@ -63,7 +65,7 @@ function morph(anchor: HTMLElement, menu: HTMLElement, back: boolean): Animation
   const radius = Math.min(parseFloat(getComputedStyle(anchor.querySelector("button")!).borderRadius) + out, height / 2);
   const small = { width: `${a.width + out * 2}px`, height: `${height}px`, borderRadius: `${radius}px` };
   const full = { width: `${m.width}px`, height: `${m.height}px`, borderRadius: getComputedStyle(menu).borderRadius };
-  return menu.animate(back ? [full, small] : [small, full], { duration: back ? SHRINK_MS : GROW_MS, easing: EASE, fill: back ? "forwards" : "none" });
+  return menu.animate([{ ...(now ?? (back ? full : small)) }, back ? small : full], { duration: back ? SHRINK_MS : GROW_MS, easing: EASE, fill: back ? "forwards" : "none" });
 }
 
 export function Menu({
@@ -80,13 +82,23 @@ export function Menu({
   const menu = useRef<HTMLDivElement>(null);
   const [{ up, most }, setRoom] = useState({ up: wanted, most: TALLEST });
   const open = phase === "open";
-  const shut = () => setPhase(isStill() ? "closed" : "closing");
+  const shut = () => setPhase(isInstant() ? "closed" : "closing");
+  const midway = useRef<Box | null>(null);
 
   useLayoutEffect(() => {
-    if (phase === "closed" || isStill()) return;
-    const a = morph(root.current!, menu.current!, phase === "closing");
+    const now = midway.current;
+    midway.current = null;
+    if (phase === "closed" || isInstant()) return;
+    const el = menu.current!;
+    const a = morph(root.current!, el, phase === "closing", now);
     if (phase === "closing") a.onfinish = () => setPhase("closed");
-    return () => a.cancel();
+    return () => {
+      if (a.playState === "running" && el.isConnected) {
+        const { width, height, borderRadius } = getComputedStyle(el);
+        midway.current = { width, height, borderRadius };
+      }
+      a.cancel();
+    };
   }, [phase]);
 
   useEffect(() => {

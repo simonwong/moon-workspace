@@ -29,6 +29,8 @@ export function inWindow(data: Workbench, { wait = 600, connected = false }: { w
   };
   const callWith = async (method, args) => { await sleep(${wait}); return answers[method]?.(...args); };
   globalThis.mygo = { call: (m, ...a) => callWith(m, a), callWith, on, once: on, preferences: { reduceTransparency: false }, windowActive: true, locale: "zh-CN", dir: "ltr" };
+  // 装作 Go 那边发来一件事，比如菜单栏里选了哪个命令
+  globalThis.fromGo = (name, ...a) => heard[name]?.forEach((f) => f(...a));
   const real = globalThis.fetch;
   globalThis.fetch = async (to, init) => {
     const url = String(to?.url ?? to);

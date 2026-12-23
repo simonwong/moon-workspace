@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { isStill, loop, spring } from "./motion";
+import { isInstant, loop, spring } from "./motion";
 
 /** 最快时拉长多少。拉长多少就薄多少，看着像同一团东西 */
 const STRETCH = 0.16;
@@ -100,7 +100,7 @@ function slider(el: HTMLElement) {
       if (left === toX && width === toW) return;
       [toX, toW] = [left, width];
       // 第一次出现时直接就位，之后才滑
-      if (!placed || isStill()) {
+      if (!placed || isInstant()) {
         placed = true;
         run.stop();
         [x, vx, w, vw] = [toX, 0, toW, 0];

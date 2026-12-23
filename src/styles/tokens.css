@@ -77,13 +77,13 @@
   --press: 120ms;
   --fade: 160ms;
   --rise: 220ms;
-  --move: 320ms;
+  --move: 260ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* 弹簧：展开的东西略过一点就停；勾这种小记号弹得明显。同一批里一个比一个晚 --stagger */
   --spring: var(--ease-out);
   --spring-pop: var(--ease-out);
-  --settle: 420ms;
+  --settle: 280ms;
   --stagger: 24ms;
 }
 

@@ -5,7 +5,7 @@ import type { Talk } from "../ai/talk";
 import type { Entry } from "../domain/model";
 import { Button } from "./controls";
 import { Eyes, type Mood } from "./Eyes";
-import { EASE, isStill } from "./motion";
+import { EASE, isInstant } from "./motion";
 
 const GAP = 60 * 60_000;
 const GROW_MS = 220;
@@ -91,7 +91,9 @@ export function Chat({ open, onOpen, thread, now, placeholder, actions, live, bu
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+  /** 面板此刻画出来有多高，正在长的时候也是 */
   const height = useRef(0);
+  const growing = useRef<Animation>(undefined);
 
   useLayoutEffect(() => {
     const el = input.current;
@@ -100,22 +102,27 @@ export function Chat({ open, onOpen, thread, now, placeholder, actions, live, bu
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
   }, [text, !!sheet]);
 
-  // 多了一句，面板从原来的高度长过去
+  useEffect(() => {
+    const seen = new ResizeObserver(() => void (height.current = panel.current!.offsetHeight));
+    seen.observe(panel.current!);
+    return () => seen.disconnect();
+  }, []);
+
+  // 多了一句，面板从眼前的高度长过去；还没长完又多一句，从半路接着长
   useLayoutEffect(() => {
     const el = panel.current;
     if (!el) return;
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
-    const from = height.current;
-    height.current = el.offsetHeight;
-    if (!open || !from || from === height.current || isStill()) return;
-    el.animate([{ height: `${from}px` }, { height: `${height.current}px` }], { duration: GROW_MS, easing: EASE });
+    growing.current?.cancel();
+    const [from, to] = [height.current, el.offsetHeight];
+    if (!open || !from || from === to || isInstant()) return;
+    growing.current = el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: GROW_MS, easing: EASE });
   }, [thread.length, thread.at(-1)?.undone, !!actions, refused, open, live?.talk.state, !!sheet]);
 
   // 回答一段段长出来时跟到最下面；自己往上翻了就不拽回来
   useLayoutEffect(() => {
     const el = list.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 64) el.scrollTop = el.scrollHeight;
-    if (panel.current) height.current = panel.current.offsetHeight;
   }, [live?.talk.text]);
 
   useEffect(() => {

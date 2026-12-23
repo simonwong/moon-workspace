@@ -12,7 +12,7 @@ import { Chat } from "./ui/Chat";
 import { Context, Ring } from "./ui/Context";
 import { Button, IconButton, Menu, type MenuItem } from "./ui/controls";
 import { pulse } from "./ui/DotField";
-import { useSlideIn } from "./ui/motion";
+import { atOnce, useSlideIn } from "./ui/motion";
 import { Seek } from "./ui/Seek";
 import { Segmented } from "./ui/Segmented";
 import { AllView } from "./views/AllView";
@@ -207,7 +207,10 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
       go({ page: name as Route["page"] });
     }
   };
-  useEffect(() => (isMyGo() ? events.command.on(command) : undefined));
+  // 只订阅一次：每画一次就重新订阅，做到一半又会收到同一条
+  const heard = useRef(command);
+  heard.current = command;
+  useEffect(() => (isMyGo() ? events.command.on((name) => atOnce(() => heard.current(name))) : undefined), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

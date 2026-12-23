@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { MOVE_MS, isStill, loop, spring } from "./motion";
+import { MOVE_MS, isInstant, isStill, loop, spring } from "./motion";
 
 /**
  * 点阵背景。位置都从页面上量：
@@ -434,7 +434,7 @@ function create(canvas: HTMLCanvasElement, root: HTMLElement) {
         target = key;
         const was = scene;
         morph = null;
-        if (animate && was && !still && !done && !document.hidden) {
+        if (animate && was && !isInstant() && !done && !document.hidden) {
           morph = { pairs: pair(was.orbs, to.orbs), to, at: performance.now() };
           live.wake();
         } else {

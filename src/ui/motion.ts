@@ -1,11 +1,45 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 
 /** 与 tokens.css 的 --move、--ease-out 同值 */
-export const MOVE_MS = 320;
+export const MOVE_MS = 260;
 export const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 const SHIFT = 16;
 
+/** 系统开了“减弱动态效果” */
 export const isStill = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** 眼前这一下是键盘按出来的 */
+let keyed = false;
+/** 该不该直接到位：键盘按出来的变化一天几百次，等动画只会显得慢 */
+export const isInstant = () => keyed || isStill();
+
+/** 键盘引出的变化，还没画出来就先放完。已经在放的不动，一直循环的也不动 */
+function settle() {
+  keyed = false;
+  for (const a of document.getAnimations()) {
+    if (Number(a.currentTime ?? 0) < 1 && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+  }
+}
+
+function onKey(e: KeyboardEvent) {
+  // 在输入框里打字、回车说一句，不算命令：气泡和面板照常长出来
+  const typing = e.target instanceof HTMLElement && e.target.matches("input, textarea");
+  if (typing && !e.metaKey && !e.ctrlKey && e.key !== "Escape") return;
+  // 按钮上的空格，松开才算按下
+  if (e.type === "keyup" && e.key !== " ") return;
+  keyed = true;
+  requestAnimationFrame(settle);
+}
+window.addEventListener("keydown", onKey, true);
+window.addEventListener("keyup", onKey, true);
+
+/** 菜单栏和它的快捷键不经过页面的键盘事件，在这里做，一样直接到位 */
+export function atOnce(change: () => void) {
+  keyed = true;
+  flushSync(change);
+  settle();
+}
 
 /**
  * 一步弹簧，按秒算，掉帧不改变手感。返回新的位置和速度。
@@ -53,10 +87,8 @@ export function useSlideIn(root: RefObject<HTMLElement | null>, at: number) {
   useLayoutEffect(() => {
     const from = last.current;
     last.current = at;
-    if (from === at || !root.current) return;
-    const still = isStill();
-    const x = still ? 0 : Math.sign(at - from) * SHIFT;
-    for (const el of root.current.querySelectorAll("[data-clear] > *, .plan-foot > *"))
-      el.animate([{ opacity: 0, transform: `translateX(${x}px)` }, { opacity: 1, transform: "none" }], { duration: MOVE_MS, easing: EASE });
+    if (from === at || !root.current || keyed) return;
+    const start: Keyframe = isStill() ? { opacity: 0 } : { opacity: 0, transform: `translateX(${Math.sign(at - from) * SHIFT}px)` };
+    for (const el of root.current.querySelectorAll("[data-clear] > *, .plan-foot > *")) el.animate([start, {}], { duration: MOVE_MS, easing: EASE });
   }, [at]);
 }

@@ -10,7 +10,7 @@ const PARTS = [["guide", "说明"], ["bench", "工作台"], ["memory", "记忆"]
 type Part = (typeof PARTS)[number][0];
 const COLS = 40;
 const DOTS = COLS * 8;
-const RIPPLE_MS = 220;
+const RIPPLE_MS = 120;
 
 const inK = (n: number) => `${(n / 1000).toFixed(1)}K`;
 export const usedOf = (m: Meter) => PARTS.reduce((s, [k]) => s + m.load[k], 0);
@@ -26,11 +26,11 @@ function ownersOf(m: Meter): (Part | null)[] {
   return out;
 }
 
-/** 数字变了的那一位弹进来：变大从下面来，变小从上面来。没变的不动 */
-function Roll({ text, up }: { text: string; up: boolean }) {
+/** 数字变了的那一位滑进来：变大从下面来，变小从上面来。没变的不动 */
+function Roll({ text, up, hidden }: { text: string; up: boolean; hidden: boolean }) {
   const all = [...text];
   return (
-    <span className="roll" data-up={up} aria-hidden="true">
+    <span className="roll" data-up={up} data-hidden={hidden || undefined} aria-hidden="true">
       {all.map((c, i) => <span key={`${all.length - i}${c}`} style={{ "--i": i } as CSSProperties}>{c}</span>)}
     </span>
   );
@@ -88,9 +88,9 @@ export function Context({ meter, memories, digest, squeezing, undo, onBack, onSq
   const [why, setWhy] = useState("");
   const [pressed, setPressed] = useState(0);
   const root = useRef<HTMLDivElement>(null);
-  const shown = hot ? meter.load[hot] : usedOf(meter);
-  const roll = useRef({ shown, up: true });
-  if (roll.current.shown !== shown) roll.current = { shown, up: shown > roll.current.shown };
+  const used = usedOf(meter);
+  const roll = useRef({ used, up: true });
+  if (roll.current.used !== used) roll.current = { used, up: used > roll.current.used };
 
   useEffect(() => root.current?.focus({ preventScroll: true }), []);
 
@@ -118,8 +118,9 @@ export function Context({ meter, memories, digest, squeezing, undo, onBack, onSq
       </header>
 
       <p className="tally">
-        <span className="sr">{`${hot ? PARTS.find(([k]) => k === hot)![1] : "一共"}约 ${inK(shown)}，上限 ${inK(meter.limit)}`}</span>
-        <strong><Roll text={inK(shown)} up={roll.current.up} /></strong>
+        <span className="sr">{`${hot ? PARTS.find(([k]) => k === hot)![1] : "一共"}约 ${inK(hot ? meter.load[hot] : used)}，上限 ${inK(meter.limit)}`}</span>
+        {/* 用量变了才滚；指着看各类占多少，来回划很快，直接换 */}
+        <strong className="stack"><Roll text={inK(used)} up={roll.current.up} hidden={!!hot} />{hot && <span aria-hidden="true">{inK(meter.load[hot])}</span>}</strong>
         <span aria-hidden="true">{hot ? PARTS.find(([k]) => k === hot)![1] : `共 ${meter.limit / 1000}K token，满了自动压缩`}</span>
       </p>
       <Field meter={meter} hot={hot} onHot={setHot} pressed={pressed} />
