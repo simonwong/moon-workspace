@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"sync"
@@ -17,6 +16,8 @@ type Snapshot struct {
 	// Rev 是第几次保存，存的时候带回来
 	Rev  int64 `json:"rev"`
 	Rows []Row `json:"rows"`
+	// Waiting 是还没有数据、又没读到 iCloud 的原因：那边可能有，不能就这么从头开始
+	Waiting string `json:"waiting"`
 }
 
 // Saved 是一次保存的结果。
@@ -34,8 +35,13 @@ type Service struct {
 	open *store
 	shut bool
 	now  func() time.Time
-	// kept 是今天那份备份，留过就不再看盘
-	kept string
+	// kept 是今天那份备份，留过就不再看盘；unkept 是今天没留成的原因
+	kept, unkept string
+	// swapped 说明刚换过一份数据，接下来那次 Load 不用再等 iCloud
+	swapped bool
+	// seen 是上次读到的各台 Mac 的快照，紧接着要换上时直接用，不再读一遍
+	seen   map[string]paper
+	seenAt time.Time
 
 	cloud Cloud
 	timer *time.Timer
@@ -73,6 +79,9 @@ func (s *Service) store() (*store, error) {
 		return nil, errors.New("正在退出")
 	}
 	if s.open == nil {
+		if _, err := os.Stat(s.path); errors.Is(err, os.ErrNotExist) && s.used() {
+			return nil, s.explain("打不开", errMissing)
+		}
 		if s.old != "" {
 			if err := move(s.old, s.path); err != nil {
 				return nil, fmt.Errorf("没有把 %s 搬过来：%w", s.old, err)
@@ -94,13 +103,40 @@ func (s *Service) Load() (Snapshot, error) {
 	if err != nil {
 		return got, err
 	}
+	s.mu.Lock()
+	swapped := s.swapped
+	s.swapped = false
+	s.mu.Unlock()
+	if swapped {
+		return got, nil
+	}
 	wait := 1500 * time.Millisecond
 	if got.Rev == 0 {
 		wait = cloudWait
 	}
-	s.sync("newer", wait)
-	return s.load()
+	state := s.sync("newer", wait)
+	got, err = s.load()
+	s.mu.Lock()
+	s.swapped = false
+	s.mu.Unlock()
+	if err == nil && got.Rev == 0 && state.State == "failed" {
+		got.Waiting = state.Why
+	}
+	return got, err
 }
+
+// Seeded 说明刚存进去的是自带的内容，还没人改过。iCloud 里要是有数据，直接换上，不算两边都改过。
+func (s *Service) Seeded(rev int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, err := s.store()
+	if err != nil {
+		return err
+	}
+	return db.setLocal(seededKey, rev)
+}
+
+const seededKey = "seeded"
 
 func (s *Service) load() (Snapshot, error) {
 	s.mu.Lock()
@@ -113,9 +149,7 @@ func (s *Service) load() (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, s.explain("读不出", err)
 	}
-	if err := s.today(rev, rows); err != nil {
-		log.Print(err)
-	}
+	s.today(rev, rows)
 	return Snapshot{Rev: rev, Rows: rows}, nil
 }
 
@@ -128,19 +162,20 @@ func (s *Service) Save(rev int64, put []Row, del []Key) (Saved, error) {
 		return Saved{}, err
 	}
 	// 开着过了夜，今天的第一次改动前也要留一份
-	if was, rows, err := db.load(); err == nil {
-		if err := s.today(was, rows); err != nil {
-			log.Print(err)
-		}
+	was, rows, err := db.load()
+	if err != nil {
+		return Saved{}, s.explain("存不了", err)
 	}
+	s.today(was, rows)
 	next, err := db.save(rev, put, del)
 	if errors.Is(err, errConflict) {
 		return Saved{Conflict: true}, nil
 	}
-	if err == nil {
-		s.later()
+	if err != nil {
+		return Saved{}, s.explain("存不了", err)
 	}
-	return Saved{Rev: next}, err
+	s.later()
+	return Saved{Rev: next}, nil
 }
 
 // Sync 和 iCloud 对一次。keep 是 ""（只看，别的 Mac 更新时不换）、"newer"（只有别的 Mac 改过就换成它的）、
@@ -161,6 +196,7 @@ func (s *Service) SetSync(on bool) (Sync, error) {
 			return err
 		}
 		m.Off = !on
+		s.mute(m.Off)
 		return db.setLocal(memoKey, m)
 	}(); err != nil {
 		return Sync{}, err
@@ -223,7 +259,8 @@ func Shut(s *Service) error {
 	waiting := s.timer != nil && s.timer.Stop()
 	s.mu.Unlock()
 	if waiting {
-		s.sync("", 3*time.Second)
+		// 前一次同步可能正卡着等 iCloud，连排队的时间一起算
+		_, _ = within(3*time.Second, func() (Sync, error) { return s.sync("", 3*time.Second), nil })
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

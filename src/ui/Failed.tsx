@@ -7,8 +7,11 @@ import { Button, Select } from "./controls";
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** 这份备份是什么时候留的，接在日期后面 */
+export const KEPT: Record<string, string> = { daily: "", before: "，替换前留的", synced: "，同步前留的" };
+
 /** 打不开的时候：说清原因，能重试，能换回以前的备份。rescue 表示重试多半没用，先劝恢复 */
-export function Failed({ title, why, again, rescue = false, onAgain }: { title: string; why: string; again: string; rescue?: boolean; onAgain: () => void }) {
+export function Failed({ title, why, again, rescue = false, onAgain, other }: { title: string; why: string; again: string; rescue?: boolean; onAgain: () => void; other?: { label: string; run: () => void } }) {
   const [all, setAll] = useState<Backup[]>([]);
   const [busy, setBusy] = useState(false);
   const [stuck, setStuck] = useState("");
@@ -30,7 +33,7 @@ export function Failed({ title, why, again, rescue = false, onAgain }: { title: 
   };
 
   const now = new Date();
-  const name = (b: Backup) => stamp(b.at, now) + (b.daily ? "" : "，换掉前");
+  const name = (b: Backup) => stamp(b.at, now) + KEPT[b.kind];
   const last = rescue ? all[0] : undefined;
   const others = last ? all.slice(1) : all;
   return (
@@ -40,6 +43,7 @@ export function Failed({ title, why, again, rescue = false, onAgain }: { title: 
       <div className="answers">
         {last && <Button tone="primary" disabled={busy} onClick={() => void restore(last.name)}>{`恢复到${name(last)}`}</Button>}
         <Button tone={last ? "secondary" : "primary"} disabled={busy} onClick={onAgain}>{again}</Button>
+        {other && <Button disabled={busy} onClick={other.run}>{other.label}</Button>}
         {others.length > 0 && (
           <Select label="备份" value="" placeholder={last ? "选别的备份" : "从备份恢复"} items={others.map((b) => [b.name, name(b)] as const)} onPick={(n) => void restore(n)} />
         )}

@@ -305,7 +305,7 @@ func TestDailyBackupsAndRestore(t *testing.T) {
 		rev = mustSave(t, s, rev, []Row{{"tasks", "x1", "777"}}, nil)
 	}
 	all, err := s.Backups()
-	if err != nil || len(all) != keepDaily {
+	if err != nil || len(all) != daily.n {
 		t.Fatalf("%d %v", len(all), err)
 	}
 	if _, err := os.Stat(stray); err != nil {
@@ -317,7 +317,7 @@ func TestDailyBackupsAndRestore(t *testing.T) {
 		t.Fatalf("%+v %v", p, err)
 	}
 	mustSave(t, s, rev, []Row{{"tasks", "x1", "888"}}, nil)
-	if err := s.Restore("2027-01-10.json"); err != nil {
+	if _, err := s.Restore("2027-01-10.json"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, bodies(t, s), "tasks/x1=777")
@@ -325,7 +325,7 @@ func TestDailyBackupsAndRestore(t *testing.T) {
 		t.Fatal("恢复前的没有留")
 	}
 	for _, bad := range []string{"../w.db", "我自己放的.json", ""} {
-		if s.Restore(bad) == nil {
+		if _, err := s.Restore(bad); err == nil {
 			t.Fatalf("%q 不该能恢复", bad)
 		}
 	}
@@ -336,8 +336,8 @@ func TestRestoreIsAChange(t *testing.T) {
 	b.expect("theirs", "ok", "")
 	all, _ := b.Backups()
 	for _, x := range all {
-		if !x.Daily {
-			if err := b.Restore(x.Name); err != nil {
+		if x.Kind != "daily" {
+			if _, err := b.Restore(x.Name); err != nil {
 				t.Fatal(err)
 			}
 		}

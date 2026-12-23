@@ -12,6 +12,9 @@ const GROW_MS = 220;
 
 interface Props {
   open: boolean;
+  /** 上次没发出去的话 */
+  draft?: string;
+  onDraft: (text: string) => void;
   onOpen: (open: boolean) => void;
   thread: Entry[];
   now: Date;
@@ -83,8 +86,9 @@ function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDeci
  * 右下角常驻的按钮，点开在它上方展开对话。只占内容需要的高度，不挤动页面；
  * 点外面就收起。面板一直在页面里，没发出去的字不会丢。
  */
-export function Chat({ open, onOpen, thread, now, placeholder, actions, live, busy, mood, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
-  const [text, setText] = useState("");
+export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placeholder, actions, live, busy, mood, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
+  const [text, setText] = useState(draft);
+  useEffect(() => onDraft(text), [text]);
   const [refused, setRefused] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -103,8 +107,9 @@ export function Chat({ open, onOpen, thread, now, placeholder, actions, live, bu
   }, [text, !!sheet]);
 
   useEffect(() => {
-    const seen = new ResizeObserver(() => void (height.current = panel.current!.offsetHeight));
-    seen.observe(panel.current!);
+    const el = panel.current!;
+    const seen = new ResizeObserver(() => void (height.current = el.offsetHeight));
+    seen.observe(el);
     return () => seen.disconnect();
   }, []);
 

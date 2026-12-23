@@ -74,6 +74,7 @@ func main() {
 			desk.show()
 		}
 	})
+	mygo.App.OnBeforeQuit(desk.quitting)
 	mygo.App.OnNotificationClick(func(string) {
 		desk.show()
 		Command.Broadcast("chat")

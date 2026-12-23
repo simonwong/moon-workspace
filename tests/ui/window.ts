@@ -3,22 +3,30 @@ import { diff } from "../../src/domain/rows";
 
 /** 装作在真窗口里：Go 那边每问一次隔 wait 毫秒才答，AI 一段段地说。密钥填 good 才对。
  *  页面开之前放进去，不碰真的数据、钥匙串和网络 */
-export function inWindow(data: Workbench, { wait = 600, connected = false }: { wait?: number; connected?: boolean } = {}): string {
+export function inWindow(data: Workbench, { wait = 600, connected = false, empty = "" }: { wait?: number; connected?: boolean; /** 库是空的，iCloud 又没读到的原因 */ empty?: string } = {}): string {
   const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
-  const backups = Array.from({ length: 12 }, (_, i) => ({ name: `b${i}`, at: day(i), daily: true }));
+  const backups = Array.from({ length: 12 }, (_, i) => ({ name: `b${i}`, at: day(i), kind: "daily" }));
   return `(() => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const heard = {};
   const on = (name, f) => { (heard[name] ??= new Set()).add(f); return () => heard[name].delete(f); };
-  let linked = ${connected}, model = "", rev = 1;
-  const sync = { state: "ok", from: "", at: ${JSON.stringify(day(0))}, why: "" };
+  let linked = ${connected}, model = "", rev = ${empty ? 0 : 1};
+  // 测试里拨的开关：存不上的原因、别的 Mac 更新了、叫过哪些
+  const go = (globalThis.go = { broken: "", newer: false, calls: [] });
+  const sync = { state: "ok", from: "", at: ${JSON.stringify(day(0))}, why: "", since: "", bad: "" };
   const answers = {
-    "Service.Load": () => ({ rev, rows: ${JSON.stringify(diff(null, data).put)} }),
-    "Service.Save": () => ({ rev: ++rev, conflict: false }),
+    "Service.Load": () => ({ rev, rows: ${JSON.stringify(diff(null, data).put)}, waiting: rev ? "" : ${JSON.stringify(empty)} }),
+    "Service.Save": () => { if (go.broken) throw new Error(go.broken); return { rev: ++rev, conflict: false }; },
     "Service.Backups": () => ${JSON.stringify(backups)},
+    "Service.Rescue": () => [],
+    "Service.BackupTrouble": () => "",
     "Service.Model": () => model,
     "Service.SetModel": (id) => { model = id; },
-    "Service.Sync": () => sync,
+    "Service.Sync": (keep) => {
+      if (!go.newer) return sync;
+      if (keep === "newer") go.newer = false;
+      return { ...sync, state: keep === "newer" ? "ok" : "newer" };
+    },
     "Service.SetSync": (v) => Object.assign(sync, { state: v ? "ok" : "off" }),
     "Service.Talk": () => "",
     "Gemini.Connected": () => linked,
@@ -27,7 +35,7 @@ export function inWindow(data: Workbench, { wait = 600, connected = false }: { w
     "Gemini.Disconnect": () => { linked = false; },
     "Gemini.Models": () => [{ id: "gemini-helium", name: "Gemini Helium" }, { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite" }],
   };
-  const callWith = async (method, args) => { await sleep(${wait}); return answers[method]?.(...args); };
+  const callWith = async (method, args) => { go.calls.push(method); await sleep(${wait}); return answers[method]?.(...args); };
   globalThis.mygo = { call: (m, ...a) => callWith(m, a), callWith, on, once: on, preferences: { reduceTransparency: false }, windowActive: true, locale: "zh-CN", dir: "ltr" };
   // 装作 Go 那边发来一件事，比如菜单栏里选了哪个命令
   globalThis.fromGo = (name, ...a) => heard[name]?.forEach((f) => f(...a));

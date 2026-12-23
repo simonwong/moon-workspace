@@ -1,11 +1,12 @@
 import { Ellipsis, FolderOpen, KeyRound, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import type { Place } from "../App";
 import type { useAssistant } from "../ai/useAssistant";
 import { MODEL } from "../ai/model";
 import { addDays, stamp, toDay } from "../domain/dates";
 import { type Backup, Desk, Gemini, type Model, Service, type Sync } from "../mygo";
+import type { Place } from "../place";
 import type { useSync } from "../sync";
+import { KEPT } from "../ui/Failed";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
 import { type Shape, Icon, calendar, cloud, gemini } from "../ui/icons";
 
@@ -207,29 +208,30 @@ function SyncPart({ sync, now, shared }: { sync: Props["sync"]; now: Date; share
           {s.state === "split" ? null : s.state === "none" ? s.why || "在“系统设置”里登录 iCloud 并打开云盘后，会自动开始。" : `存在 iCloud 云盘的 Moon Workspace 文件夹。密钥${shared ? "由 iCloud 钥匙串同步" : "不同步"}。`}
         </Note>
       )}
-      {(act.why || s?.state === "failed") && <div className="answers"><Button tone="ghost" disabled={act.busy} onClick={() => void act.go(sync.look)}>重试</Button></div>}
+      {(act.why || s?.state === "failed") && (
+        <div className="answers">
+          <Button tone="ghost" disabled={act.busy} onClick={() => void act.go(sync.look)}>重试</Button>
+          {s?.bad && <Button tone="ghost" disabled={act.busy} title="把它那份移到“不再同步”，不删" onClick={() => void act.go(() => sync.forget(s.bad))}>{"不再等那台"}</Button>}
+        </div>
+      )}
     </Part>
   );
 }
 
 function BackupPart({ sync, now, place }: { sync: Props["sync"]; now: Date; place: Place }) {
   const [all, setAll] = useState<Backup[] | null>(null);
+  /** 今天为什么没备份成 */
+  const [unkept, setUnkept] = useState("");
   const act = useDoing();
-  useEffect(() => void act.go(async () => setAll(await Service.backups())), []);
-  const restore = (b: Backup, tell?: string) => void act.go(async () => {
-    const was = place.restored;
-    place.restored = tell;
-    try {
-      await sync.restore(b.name);
-    } catch (e) {
-      place.restored = was;
-      throw e;
-    }
-  });
-  const name = (b: Backup) => stamp(b.at, now) + (b.daily ? "" : "，换掉前");
-  const last = all?.find((b) => !b.daily);
+  useEffect(() => {
+    void act.go(async () => setAll(await Service.backups()));
+    void Service.backupTrouble().then(setUnkept, () => {});
+  }, []);
+  /** 撤销一次恢复，就是恢复到换掉以前留的那份，不再接着说能撤销 */
+  const restore = (name: string, tell?: string) => void act.go(() => sync.restore(name, (undo) => void (place.restored = tell ? { tell, undo } : undefined)));
+  const name = (b: Backup) => stamp(b.at, now) + KEPT[b.kind];
   // 最近 30 天，右下角是今天
-  const kept = new Set(all?.filter((b) => b.daily).map((b) => toDay(new Date(b.at))));
+  const kept = new Set(all?.filter((b) => b.kind === "daily").map((b) => toDay(new Date(b.at))));
   const month = Array.from({ length: 30 }, (_, i) => kept.has(addDays(toDay(now), i - 29)));
   return (
     <Part as={all && month.map(Number).join("")} shape={() => calendar(month)} name="备份" state="每天一份，留 30 份" menu={
@@ -241,17 +243,16 @@ function BackupPart({ sync, now, place }: { sync: Props["sync"]; now: Date; plac
         <span>恢复到</span>
         {all?.length ? (
           <Select label="恢复到" value="" placeholder="选一份" items={all.map((b) => [b.name, name(b)] as const)} onPick={(n) => {
-            const b = all.find((x) => x.name === n)!;
-            restore(b, stamp(b.at, now));
+            restore(n, stamp(all.find((x) => x.name === n)!.at, now));
           }} />
         ) : all && <span>还没有</span>}
       </div>
-      {place.restored && last ? (
+      {place.restored ? (
         <>
-          <Note why={act.why}>{`已恢复到${place.restored}。`}</Note>
-          <div className="answers"><Button tone="ghost" disabled={act.busy} onClick={() => restore(last)}>撤销</Button></div>
+          <Note why={act.why}>{`已恢复到${place.restored.tell}。`}</Note>
+          {place.restored.undo && <div className="answers"><Button tone="ghost" disabled={act.busy} onClick={() => restore(place.restored!.undo)}>撤销</Button></div>}
         </>
-      ) : <Note why={act.why}>恢复前，现在的数据也会留一份。</Note>}
+      ) : <Note why={act.why || (unkept && `今天还没有备份成：${unkept}`)}>恢复前，现在的数据也会留一份。</Note>}
     </Part>
   );
 }

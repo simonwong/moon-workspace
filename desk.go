@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -19,6 +20,8 @@ type Desk struct {
 	// revived 是最近几次页面没了、重新载入的时间
 	revived []time.Time
 	notices notices
+	// unsaved 说明有改动没存上；told 说明为这个拦过一次退出
+	unsaved, told atomic.Bool
 }
 
 // hide 收起窗口。全屏时直接藏会留下一块黑屏，要先退出全屏。
@@ -36,11 +39,18 @@ func (d *Desk) show() {
 		return // 还没开窗口，开了自然看得见
 	}
 	d.leaving = false
+	// 页面没了好几次、停着没再试的，人来了就再试一次
+	if len(d.revived) > maxRevive && d.win.Page().ProcessID() == 0 {
+		d.revived = nil
+		d.win.Page().Reload()
+	}
 	raise(d.win)
 }
 
+const maxRevive = 3
+
 // revive 在页面的进程没了以后重新载入，不然窗口一直是白的。数据每次改动都已存进库里，不会丢。
-// 一分钟里没了三次就不再试，免得一直转。
+// 一分钟里没了三次就先停下，免得一直转；下次叫出窗口时再试。
 func (d *Desk) revive(why string) {
 	log.Printf("页面的进程没了：%s", why)
 	now := time.Now()
@@ -51,11 +61,36 @@ func (d *Desk) revive(why string) {
 		}
 	}
 	d.revived = append(recent, now)
-	if len(d.revived) > 3 {
+	if len(d.revived) > maxRevive {
 		log.Print("一分钟里没了好几次，不再重新载入")
 		return
 	}
 	d.win.Page().Reload()
+}
+
+// Unsaved 由页面说明有没有改动没存上。
+func (d *Desk) Unsaved(on bool) {
+	d.unsaved.Store(on)
+	if !on {
+		d.told.Store(false)
+	}
+}
+
+// Leave 是人看过说明以后，仍要退出。
+func (d *Desk) Leave() {
+	d.told.Store(true)
+	go mygo.App.Quit()
+}
+
+// quitting 在还有改动没存上时拦下退出，让页面说清楚。只拦一次：页面卡住了，再退一次也得退得掉。
+// 系统关机时拦不住，页面没了也不拦。
+func (d *Desk) quitting(e *mygo.QuitEvent) {
+	if e.SessionEnding || !d.unsaved.Load() || d.win == nil || d.win.Page().ProcessID() == 0 || d.told.Swap(true) {
+		return
+	}
+	e.PreventDefault()
+	d.show()
+	Command.Broadcast("unsaved")
 }
 
 // Ask 趁人在窗口前，先问系统让不让发通知。等窗口收起来才问，询问容易错过，那条通知也就看不到了。

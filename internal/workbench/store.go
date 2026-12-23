@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -41,8 +42,8 @@ func openStore(path string) (*store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	// 写得很少，宁可慢一点也要写完就在盘上（synchronous=FULL）
-	q := url.Values{"_txlock": {"immediate"}, "_pragma": {"busy_timeout(3000)", "journal_mode(WAL)", "synchronous(FULL)"}}
+	// 写得很少，宁可慢一点也要写完就在盘上（synchronous=FULL；macOS 上还要 fullfsync 才真的等硬盘写完）
+	q := url.Values{"_txlock": {"immediate"}, "_pragma": {"busy_timeout(3000)", "journal_mode(WAL)", "synchronous(FULL)", "fullfsync(1)"}}
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String())
 	if err != nil {
 		return nil, err
@@ -70,8 +71,9 @@ func (s *store) keepOld(path string) error {
 		return nil
 	}
 	to := filepath.Join(filepath.Dir(path), "backups", fmt.Sprintf("升级前 v%d.db", v))
+	// 以前升级过又退回旧程序用了一阵，这时的样子和上次不一样，另存一份
 	if _, err := os.Stat(to); err == nil {
-		return nil
+		to = filepath.Join(filepath.Dir(path), "backups", fmt.Sprintf("升级前 v%d %s.db", v, time.Now().Format(clockFormat)))
 	}
 	if err := copyDB(s.db, to); err != nil {
 		return fmt.Errorf("升级前没有备份成：%w", err)
@@ -253,6 +255,33 @@ func (s *store) local(key string, into any) error {
 }
 
 func (s *store) setLocal(key string, v any) error { return putLocal(s.db, key, v) }
+
+// locals 读出这台 Mac 自己记的全部，库坏了能读几条是几条。没答完的那句不要：它说的是坏掉的那份数据。
+func (s *store) locals() map[string]string {
+	out := map[string]string{}
+	found, err := s.db.Query("SELECT id, body FROM local WHERE id <> ?", talkKey)
+	if err != nil {
+		return out
+	}
+	defer found.Close()
+	for found.Next() {
+		var k, v string
+		if found.Scan(&k, &v) == nil && json.Valid([]byte(v)) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// peek 只读地打开一个可能坏了的库，读出 locals。
+func peek(path string) map[string]string {
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(1000)"}).String())
+	if err != nil {
+		return map[string]string{}
+	}
+	defer db.Close()
+	return (&store{db}).locals()
+}
 
 func putLocal(to interface {
 	Exec(string, ...any) (sql.Result, error)

@@ -7,7 +7,8 @@ import { type Op, type Workbench, apply, applyFor, ask, digest, memoriesOf } fro
 import { type Bench, type Trouble, isTest } from "./domain/store";
 import { spacesOf, threadOf } from "./domain/view";
 import { Desk, events } from "./mygo";
-import { useSync } from "./sync";
+import { type Place, type Route, isStill, keepPlace } from "./place";
+import { isStuck, useSync } from "./sync";
 import { Chat } from "./ui/Chat";
 import { Context, Ring } from "./ui/Context";
 import { Button, IconButton, Menu, type MenuItem } from "./ui/controls";
@@ -19,7 +20,7 @@ import { AllView } from "./views/AllView";
 import { HomeView } from "./views/HomeView";
 import { ListView } from "./views/ListView";
 import { ProjectView } from "./views/ProjectView";
-import { type Notice, type Open, NoticeActions, NoticeLine, SplitLine, TroubleLine } from "./views/shared";
+import { type Notice, type Open, NoticeActions, NoticeLine, SyncLine, TroubleLine } from "./views/shared";
 import { SettingsView } from "./views/SettingsView";
 import { SpacesView } from "./views/SpacesView";
 import { TaskView } from "./views/TaskView";
@@ -29,11 +30,6 @@ const finished = (wb: Workbench) => Object.values(wb.tasks).filter((t) => t.stat
 
 /** 正在输入框里写字 */
 const writing = (e: EventTarget | null) => (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) && e.value !== "";
-
-interface Route { page: "home" | "all" | "ended" | "spaces" | "settings" | "project" | "task"; id?: string }
-
-/** 换了一份数据以后还要记得的：人在哪页，刚恢复过哪份 */
-export interface Place { stack: Route[]; restored?: string }
 
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -60,11 +56,14 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     show(w);
   };
   const [stack, setStack] = useState<Route[]>(place.stack);
-  useEffect(() => void (place.stack = stack), [place, stack]);
   const [last, setLast] = useState<Notice | null>(null);
   /** 顶栏的搜索，null 是收着。写了字，页面就换成结果；清空或收起，回到原来那页 */
   const [query, setQuery] = useState<string | null>(null);
-  const [chat, setChat] = useState(false);
+  const [chat, setChat] = useState(!!place.chat);
+  useEffect(() => keepPlace(Object.assign(place, { stack, chat })), [place, stack, chat]);
+  /** 要退出，可是还有改动没存上 */
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => { if (!trouble) setLeaving(false); }, [trouble]);
   /** 对话面板里换成了什么 */
   const [sheet, setSheet] = useState<"context" | null>(null);
   /** 这次打开以后问过的最后一句 */
@@ -189,7 +188,11 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
 
   /** 菜单栏和快捷键走同一条路 */
   const command = (name: string) => {
-    if (name === "undo") {
+    if (isStill()) return;
+    if (name === "unsaved") {
+      // 先再存一次，存上了就走
+      void bench.settled().then(() => Desk.leave(), () => setLeaving(true));
+    } else if (name === "undo") {
       // 正在打字就撤销打字，不然撤销上一处改动
       if (writing(document.activeElement)) document.execCommand("undo");
       else undo();
@@ -214,6 +217,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isStill()) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       if (mod && (key === "f" || key === "k")) {
@@ -320,6 +324,8 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
 
       <Chat
         open={chat}
+        draft={place.draft}
+        onDraft={(draft) => keepPlace(Object.assign(place, { draft }))}
         onOpen={openChat}
         thread={thread}
         now={now}
@@ -355,8 +361,8 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
         onStop={ai.stop}
         onSubmit={submit}
       />
-      {trouble ? <TroubleLine trouble={trouble} onRetry={bench.retry} />
-        : sync.state?.state === "split" && route.page !== "settings" && <SplitLine from={sync.state.from} onOpen={() => command("settings")} />}
+      {trouble ? <TroubleLine trouble={trouble} onRetry={bench.retry} onLeave={leaving ? () => void Desk.leave() : undefined} />
+        : sync.state && isStuck(sync.state, now) && route.page !== "settings" && <SyncLine sync={sync.state} onOpen={() => command("settings")} />}
     </div>
   );
 }

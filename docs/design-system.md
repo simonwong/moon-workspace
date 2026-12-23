@@ -175,10 +175,14 @@
 | 测试版 | `bun run install:test` | `Moon Workspace Test` | 不同步，密钥另填 |
 | 开发时的窗口 | `bun run dev` | `Moon Workspace Dev` | 不同步，密钥另填 |
 
-- 没有保存时，页面底部一直留着原因和重试（`TroubleLine`）。
+- 没有保存时，页面底部一直留着原因和重试（`TroubleLine`），每 5 秒自己也再试一次。这时退出会先再存一次，还不行就拦一次，让人看到会丢什么；再退一次就放行。
+- 备份分三种，各算各的名额，不会互相挤掉：每天一份，留 30 份；替换前留的（恢复、选了另一台的），留 10 份，30 天内的不删；自动换上另一台的更新以前留的，留 5 份。
+- 换上另一份数据时（同步、恢复），页面先不收输入，换好再收；人在哪页、没发出去的话都还在（`src/place.ts`）。网页进程没了重新载入时也一样。
 - 打不开的时候不留一片白（`src/ui/Failed.tsx`）：写原因，给能做的事，不拿空白数据顶上。
   - 数据文件坏了：主按钮是恢复到最近那份备份。坏的文件挪到备份旁边，不删；iCloud 里的那份更新时会接着问留哪份。被占用、版本太新时库是好的，不劝恢复。
-  - 页面自己出错：重新载入。网页进程没了：自动重新载入，一分钟里最多三次（`desk.go`）。
+  - 数据文件不见了、旁边还有备份：也当成坏了，不从头开始。
+  - 新 Mac 上还没有数据、iCloud 又没读到：等着重试，或者由人说不等了。直接开始后还没改过东西，iCloud 里的一读到就换上。
+  - 页面自己出错：重新载入。网页进程没了：自动重新载入，一分钟里最多三次，下次叫出窗口时再试（`desk.go`）。
   - 打开超过 0.6 秒才说正在打开，超过 3 秒说在等 iCloud。
 - 出了错看日志：菜单“帮助 → 显示日志”。`app.log` 记启动、Go 和页面里的错误，满 1 MB 换一份；`crash.log` 是 Go 崩溃的。都只在这台 Mac 上。
 - `vite.config.ts` 里的内容安全策略：打包的页面只能跑自己的脚本，只能连 Gemini 的转发和 Go。要连别处，先改这里。
@@ -187,7 +191,7 @@
 - `src/ai/context.ts`：每次发给模型的内容，只有当前空间的。上限 `LIMIT` 和留几句原文 `KEEP` 也在这里，原因见 [adr/0005](adr/0005-own-context-limit.md)。
 - `src/ai/compress.ts`：把更早的对话压成摘要。
 - `src/domain/listen.ts`：本机规则。没接 AI 或选“直接记下”时用。
-- `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。测试版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。
+- `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。测试版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。一个小时了还没同步成，每页底部都会说（`SyncLine`）；是哪台的文件读不出，可以不再等它，那份挪到 iCloud 的 `Moon Workspace/不再同步/`，不删。
 - 装到这台电脑：`bun run install:mac`。有 `signing/moon.provisionprofile` 时密钥才会同步，用 `scripts/profile.sh` 取得。
 - 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `bun run dev:quiet`，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
 - 改完跑 `bun run check`，全在后台，不到一分钟。其中 `bun tests/ui/run.ts [pages|chat|trouble|worst|speed]` 用无界面的浏览器查打包后的页面：示例、空的、名字很长、用了几年、最难摆的几套数据，大小两种窗口；截图在 `tests/ui/shots`。数据都是编的。

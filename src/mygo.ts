@@ -8,8 +8,8 @@ import { bind, event } from "mygo-runtime";
 export interface Backup {
   name: string;
   at: string;
-  /** Daily 表示是每天自动留的；否则是换掉数据前留的 */
-  daily: boolean;
+  /** Kind 是 daily（每天自动留的）、before（恢复或选了另一份以前留的）或 synced（自动换上另一台的更新以前留的） */
+  kind: string;
 }
 
 /** Key 指一行。 */
@@ -43,6 +43,8 @@ export interface Snapshot {
   /** Rev 是第几次保存，存的时候带回来 */
   rev: number;
   rows: Row[];
+  /** Waiting 是还没有数据、又没读到 iCloud 的原因：那边可能有，不能就这么从头开始 */
+  waiting: string;
 }
 
 /** Sync 是同步的情况。 */
@@ -55,14 +57,22 @@ export interface Sync {
   at: string;
   /** Why 是没同步成的原因 */
   why: string;
+  /** Since 是从什么时候起一直没同步成 */
+  since: string;
+  /** Bad 是哪台 Mac 的文件读不出，可以不再等它（见 Forget） */
+  bad: string;
 }
 
 // ---- Services ----
 
 /** Service 绑定给前端。 */
 export const Service = {
+  /** BackupTrouble 说明今天为什么没有备份成；备份成了是空的。 */
+  backupTrouble: bind<[], string>("Service.BackupTrouble", () => []),
   /** Backups 列出现有的备份，新的在前。 */
   backups: bind<[], Backup[]>("Service.Backups", () => []),
+  /** Forget 不再等一台 Mac：把它那份读不出的快照挪到旁边的“不再同步”，不删。它要是还在用，会自己重写一份。 */
+  forget: bind<[string], Sync>("Service.Forget", (device: string) => [device]),
   /** KeepTalk 记下没答完的那句，答完了换成空的。只记在这台 Mac：不同步，不进备份，也不算一次改动。 */
   keepTalk: bind<[string], void>("Service.KeepTalk", (body: string) => [body]),
   /**
@@ -74,10 +84,12 @@ export const Service = {
   model: bind<[], string>("Service.Model", () => []),
   /** Rescue 在数据打不开时列出能恢复的备份。恢复了也没用的情况（被占用、版本太新等）一份也不列。 */
   rescue: bind<[], Backup[]>("Service.Rescue", () => []),
-  /** Restore 换成某一份备份。现在的数据先留一份；库坏了读不出来，就整个挪到备份旁边。 */
-  restore: bind<[string], void>("Service.Restore", (name: string) => [name]),
+  /** Restore 换成某一份备份，返回换掉以前留的那份叫什么。库坏了读不出来，就整个挪到备份旁边，没有可退回的，返回空的。 */
+  restore: bind<[string], string>("Service.Restore", (name: string) => [name]),
   /** Save 写入一次改动，要么全部写入，要么一行也不写。 */
   save: bind<[number, Row[], Key[]], Saved>("Service.Save", (rev: number, put: Row[], del: Key[]) => [rev, put, del]),
+  /** Seeded 说明刚存进去的是自带的内容，还没人改过。iCloud 里要是有数据，直接换上，不算两边都改过。 */
+  seeded: bind<[number], void>("Service.Seeded", (rev: number) => [rev]),
   /** SetModel 记住选的模型。 */
   setModel: bind<[string], void>("Service.SetModel", (id: string) => [id]),
   /** SetSync 开关同步。关掉只是不再读写，iCloud 里的文件留着。 */
@@ -109,12 +121,16 @@ export const Gemini = {
 export const Desk = {
   /** Ask 趁人在窗口前，先问系统让不让发通知。等窗口收起来才问，询问容易错过，那条通知也就看不到了。 */
   ask: bind<[], void>("Desk.Ask", () => []),
+  /** Leave 是人看过说明以后，仍要退出。 */
+  leave: bind<[], void>("Desk.Leave", () => []),
   /** Report 把页面里的错误写进日志。 */
   report: bind<[string], void>("Desk.Report", (what: string) => [what]),
   /** ShowBackups 在访达里打开备份所在的文件夹。 */
   showBackups: bind<[], void>("Desk.ShowBackups", () => []),
   /** Tell 发一条系统通知，新的换掉旧的。不允许就只剩 Dock 角标。 */
   tell: bind<[string, string], void>("Desk.Tell", (title: string, body: string) => [title, body]),
+  /** Unsaved 由页面说明有没有改动没存上。 */
+  unsaved: bind<[boolean], void>("Desk.Unsaved", (on: boolean) => [on]),
   /** Wait 在 Dock 图标上标出有清单等着点头。 */
   wait: bind<[boolean], void>("Desk.Wait", (on: boolean) => [on]),
 } as const;

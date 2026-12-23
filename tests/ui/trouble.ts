@@ -2,6 +2,7 @@ import { sample } from "../../src/domain/sample";
 import { browser } from "./browser";
 import type { Check } from "./run";
 import { blank } from "./data";
+import { inWindow } from "./window";
 
 /** 出了事也不能是一片白 */
 export async function trouble(url: string, ok: Check) {
@@ -28,5 +29,62 @@ export async function trouble(url: string, ok: Check) {
     ok("说完就有要做的", !(await fresh.ev<string>("document.querySelector('main h1').textContent")).includes("没有要做的"));
   } finally {
     await fresh.quit();
+  }
+
+  // iCloud 里的没读到，不拿自带的内容顶上
+  const waiting = await browser(url);
+  try {
+    await waiting.ev("localStorage.clear()");
+    await waiting.send("Page.addScriptToEvaluateOnNewDocument", { source: inWindow(sample(), { wait: 10, empty: "还在从 iCloud 下载" }) });
+    await waiting.open();
+    ok("新 Mac 等 iCloud 时说清楚", await waiting.until("document.querySelector('.failed')?.textContent.includes('还在从 iCloud 下载')"));
+    ok("没点以前什么也不写", !(await waiting.ev("go.calls.includes('Service.Save')")));
+    await waiting.shot("等 iCloud");
+    await waiting.click("不等了");
+    ok("说了不等才开始", await waiting.until("document.querySelector('.bar')"));
+    ok("标明是自带的内容", await waiting.ev("go.calls.includes('Service.Seeded')"));
+  } finally {
+    await waiting.quit();
+  }
+
+  const win = await browser(url);
+  const { ev, until, click, type, say, cmd, esc } = win;
+  try {
+    await win.send("Page.addScriptToEvaluateOnNewDocument", { source: inWindow(sample(), { wait: 60 }) });
+    await win.open();
+    await until("document.querySelector('.bar')");
+    // 存不上：说出来，退出时拦一下，自己再试
+    await ev("void (go.broken = '磁盘满了')");
+    await cmd("n");
+    await say("番茄钟 存不上的那句");
+    ok("没存上会说", await until("document.querySelector('.trouble')?.textContent.includes('磁盘满了')"));
+    ok("告诉 Go 有没存上的", await ev("go.calls.includes('Desk.Unsaved')"));
+    await ev("fromGo('command', 'unsaved')");
+    ok("退出时说清会丢", await until("document.querySelector('.trouble')?.textContent.includes('仍要退出')"));
+    ok("没点就不退", !(await ev("go.calls.includes('Desk.Leave')")));
+    await win.shot("没存上要退出");
+    await ev("void (go.broken = '')");
+    await Bun.sleep(4000);
+    ok("自己又存了一次", await until("!document.querySelector('.trouble')"));
+
+    // 别的 Mac 更新了：写了一半的话还在，人还在原来那页
+    await esc();
+    await click("番茄钟");
+    await cmd("n");
+    await type("写了一半的话");
+    await ev("document.querySelector('#composer').blur()");
+    await ev("void (go.newer = true, dispatchEvent(new Event('focus')))");
+    ok("换上了那边的", await until("!go.newer"));
+    await Bun.sleep(400);
+    ok("写了一半的话没丢", (await ev<string>("document.querySelector('#composer').value")) === "写了一半的话");
+    ok("还在原来那页", await ev("!!document.querySelector('.project-head')"));
+    ok("换完又能点", !(await ev("document.querySelector('#root').inert")));
+    // 页面的进程没了，重新载入
+    await win.open();
+    ok("重新载入后话还在", await until("document.querySelector('#composer')?.value === '写了一半的话'"));
+    ok("重新载入后还在原来那页", await ev("!!document.querySelector('.project-head')"));
+    ok(`窗口里没有报错${win.errors.length ? `：${win.errors[0]}` : ""}`, win.errors.length === 0);
+  } finally {
+    await win.quit();
   }
 }

@@ -77,6 +77,8 @@ async function create(page: Page, ok: Check) {
 async function parallel(page: Page, ok: Check) {
   const h1 = () => page.ev<string>("document.querySelector('main h1').textContent");
   const back = async () => { await page.click("返回"); await Bun.sleep(300); };
+  // 重新载入会留在原来那页，这里要从首页开始
+  await page.ev("sessionStorage.clear()");
   await page.open();
   ok(`首页最前面是优先级高的那件：${await h1()}`, (await h1()) === "先加上结束时的提示音。");
   ok("首页写着还有几件在进行", await page.ev("document.querySelector('.words .source').textContent.includes('另有 1 件进行中')"));

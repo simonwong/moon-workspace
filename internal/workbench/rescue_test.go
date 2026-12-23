@@ -69,7 +69,7 @@ func TestRescuesBrokenDatabase(t *testing.T) {
 			if err != nil || len(all) != 2 {
 				t.Fatalf("%v %v", all, err)
 			}
-			if err := s.Restore(all[0].Name); err != nil {
+			if _, err := s.Restore(all[0].Name); err != nil {
 				t.Fatal(err)
 			}
 			got := bodies(t, s)
@@ -128,7 +128,7 @@ func refuse(t *testing.T, s *Service, path string) {
 	if all, err := s.Rescue(); err != nil || len(all) != 0 {
 		t.Fatalf("不该列出备份：%v %v", all, err)
 	}
-	if s.Restore("2026-12-03.json") == nil {
+	if _, err := s.Restore("2026-12-03.json"); err == nil {
 		t.Fatal("不该恢复")
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -164,7 +164,7 @@ func TestRescuedMacAsksAboutCloud(t *testing.T) {
 	if len(all) != 1 {
 		t.Fatalf("%v", all)
 	}
-	if err := m.Restore(all[0].Name); err != nil {
+	if _, err := m.Restore(all[0].Name); err != nil {
 		t.Fatal(err)
 	}
 	want(t, m.load(), "x1=1")

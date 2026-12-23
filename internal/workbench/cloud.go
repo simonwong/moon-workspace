@@ -43,6 +43,10 @@ type Sync struct {
 	At string `json:"at"`
 	// Why 是没同步成的原因
 	Why string `json:"why"`
+	// Since 是从什么时候起一直没同步成
+	Since string `json:"since"`
+	// Bad 是哪台 Mac 的文件读不出，可以不再等它（见 Forget）
+	Bad string `json:"bad"`
 }
 
 // clock 记着每台 Mac 改到了第几次。
@@ -102,15 +106,28 @@ func readPaper(path string) (paper, error) {
 		return p, err
 	}
 	if err := json.Unmarshal(b, &p); err != nil {
-		return p, fmt.Errorf("%s 不完整", filepath.Base(path))
+		return p, tornError{file: filepath.Base(path)}
 	}
 	if p.Format > paperFormat || p.Schema > schemaVersion {
 		return p, errors.New("数据来自更新的版本，请先更新 Moon Workspace")
 	}
 	if p.Sum != sum(p.Rows) || len(p.Rows) == 0 {
-		return p, fmt.Errorf("%s 不完整", filepath.Base(path))
+		return p, tornError{file: filepath.Base(path)}
 	}
 	return p, nil
+}
+
+// tornError：文件只有半份。device 有值时说明是哪台 Mac 的快照。
+type tornError struct {
+	file, device string
+	at           time.Time
+}
+
+func (e tornError) Error() string {
+	if e.device == "" {
+		return e.file + " 不完整"
+	}
+	return fmt.Sprintf("另一台 Mac 的同步文件（%s）不完整，停在 %d 月 %d 日。那台还在用，就在它上面打开 Moon Workspace；不用了，可以不再等它", e.file, int(e.at.Month()), e.at.Day())
 }
 
 // writePaper 先写旁边再改名，看到的不是旧的就是新的，没有半份。
@@ -168,6 +185,14 @@ func (c Cloud) read() (map[string]paper, error) {
 			if name == c.Device+".json" && !errors.Is(err, fs.ErrPermission) {
 				continue
 			}
+			var torn tornError
+			if errors.As(err, &torn) {
+				torn.device = strings.TrimSuffix(name, ".json")
+				if info, err := f.Info(); err == nil {
+					torn.at = info.ModTime()
+				}
+				return nil, torn
+			}
 			return nil, err
 		}
 		out[strings.TrimSuffix(name, ".json")] = p
@@ -201,7 +226,12 @@ func failed(err error) Sync {
 	if errors.Is(err, fs.ErrPermission) {
 		return Sync{State: "failed", Why: "没有权限。到“系统设置 → 隐私与安全性 → 文件与文件夹”里允许 iCloud 云盘"}
 	}
-	return Sync{State: "failed", Why: err.Error()}
+	out := Sync{State: "failed", Why: plain(err)}
+	var torn tornError
+	if errors.As(err, &torn) {
+		out.Bad = torn.device
+	}
+	return out
 }
 
 // memo 是这台 Mac 自己记的同步进度，存在库里，不进快照。
@@ -210,38 +240,106 @@ type memo struct {
 	Clock clock     `json:"clock,omitempty"`
 	Sum   string    `json:"sum,omitempty"`
 	At    time.Time `json:"at,omitzero"`
+	// Failed 是从什么时候起一直没同步成
+	Failed time.Time `json:"failed,omitzero"`
 }
 
 const memoKey = "sync"
 
 // sync 对一次。keep 是 ""（只看）、"theirs"（换成另一边的）或 "mine"（留这台的）。
 func (s *Service) sync(keep string, wait time.Duration) Sync {
-	c := s.cloud
-	if c.Root == "" {
+	if s.cloud.Root == "" {
 		return Sync{State: "none", Why: "测试版不同步，免得动到真的数据。"}
 	}
 	s.passing.Lock()
 	defer s.passing.Unlock()
+	out := s.pass(keep, wait)
+	s.since(&out)
+	return out
+}
+
+// since 记下从什么时候起没同步成，重开以后接着算；好了就清掉。
+func (s *Service) since(out *Sync) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, err := s.store()
+	if err != nil {
+		return
+	}
+	var m memo
+	if db.local(memoKey, &m) != nil {
+		return
+	}
+	bad := out.State == "failed"
+	if bad == m.Failed.IsZero() {
+		m.Failed = time.Time{}
+		if bad {
+			m.Failed = s.now().UTC()
+		}
+		_ = db.setLocal(memoKey, m)
+	}
+	if bad {
+		out.Since = m.Failed.Format(time.RFC3339)
+	}
+}
+
+// Forget 不再等一台 Mac：把它那份读不出的快照挪到旁边的“不再同步”，不删。它要是还在用，会自己重写一份。
+func (s *Service) Forget(device string) (Sync, error) {
+	c := s.cloud
+	if c.Root == "" || device == "" || device == c.Device || device != filepath.Base(device) {
+		return Sync{}, errors.New("没有这台 Mac")
+	}
+	from := filepath.Join(c.devices(), device+".json")
+	var torn tornError
+	if _, err := within(cloudWait, func() (paper, error) { return readPaper(from) }); !errors.As(err, &torn) {
+		// 这会儿又读得出了，就照常同步
+		return s.sync("", cloudWait), nil
+	}
+	aside := filepath.Join(c.Folder, "不再同步")
+	if err := os.MkdirAll(aside, 0o700); err != nil {
+		return Sync{}, said{plain(err), err}
+	}
+	if err := os.Rename(from, filepath.Join(aside, s.now().Format(clockFormat)+" "+device+".json")); err != nil {
+		return Sync{}, said{plain(err), err}
+	}
+	return s.sync("", cloudWait), nil
+}
+
+func (s *Service) pass(keep string, wait time.Duration) Sync {
+	c := s.cloud
 
 	m, err := s.memo()
 	if err != nil {
 		return failed(err)
 	}
 	if m.Off {
+		s.mute(true)
 		return Sync{State: "off"}
 	}
 	if _, err := os.Stat(c.Root); errors.Is(err, fs.ErrNotExist) {
 		return Sync{State: "none"}
 	}
-	all, err := within(wait, c.read)
-	if err != nil {
-		return failed(err)
+	// 刚看过就要换上：页面这时不能动，越快越好，用刚读到的，自己那份等会儿再写
+	quick := keep == "newer" && s.seen != nil && time.Since(s.seenAt) < 5*time.Second
+	all := s.seen
+	s.seen = nil
+	if !quick {
+		if all, err = within(wait, c.read); err != nil {
+			return failed(err)
+		}
 	}
 	own, out, err := s.settle(all, keep)
 	if err != nil {
 		return failed(err)
 	}
-	if own != nil {
+	if out.State == "newer" {
+		s.seen, s.seenAt = all, time.Now()
+	}
+	if own != nil && quick {
+		s.mu.Lock()
+		s.later()
+		s.mu.Unlock()
+	} else if own != nil {
 		if _, err := within(wait, func() (int, error) { return 0, writePaper(c.own(), *own) }); err != nil {
 			return failed(err)
 		}
@@ -270,6 +368,12 @@ func (s *Service) settle(all map[string]paper, keep string) (own *paper, out Syn
 		m.Clock = clock{}
 	}
 	empty := rev == 0
+	// 自带的内容没人改过，不算这台的改动，也不用写出去
+	var seeded int64
+	if err := db.local(seededKey, &seeded); err != nil {
+		return nil, out, err
+	}
+	pristine := !empty && seeded == rev
 
 	// 内容一样就只是进度没对上，合起来就行
 	var news []paper
@@ -284,7 +388,7 @@ func (s *Service) settle(all map[string]paper, keep string) (own *paper, out Syn
 		news = append(news, p)
 	}
 	news = drop(news, m.Clock)
-	dirty := !empty && mine != m.Sum
+	dirty := !empty && !pristine && mine != m.Sum
 
 	if len(news) > 0 {
 		theirs := latest(news)
@@ -302,14 +406,19 @@ func (s *Service) settle(all map[string]paper, keep string) (own *paper, out Syn
 		}
 		switch {
 		case keep == "theirs" || keep == "newer" && fresh:
-			if !empty {
-				if err := s.keepsake(rows); err != nil {
+			// 自动换上的，内容另一台都有；人选的，没留的那份只剩备份里有
+			prefix := ""
+			if fresh {
+				prefix = "同步前 "
+			}
+			if !empty && !pristine {
+				if _, err := s.keepsake(prefix, rows); err != nil {
 					return nil, out, err
 				}
 			}
 			for _, p := range news {
 				if p.Sum != theirs.Sum {
-					if err := s.keepsake(p.Rows); err != nil {
+					if _, err := s.keepsake(prefix, p.Rows); err != nil {
 						return nil, out, err
 					}
 				}
@@ -322,10 +431,11 @@ func (s *Service) settle(all map[string]paper, keep string) (own *paper, out Syn
 			if err := db.replace(rev, theirs.Rows, m); err != nil {
 				return nil, out, err
 			}
+			s.swapped = true
 			rows, mine = theirs.Rows, theirs.Sum
 		case keep == "mine" && !empty:
 			for _, p := range news {
-				if err := s.keepsake(p.Rows); err != nil {
+				if _, err := s.keepsake("", p.Rows); err != nil {
 					return nil, out, err
 				}
 			}
@@ -336,7 +446,7 @@ func (s *Service) settle(all map[string]paper, keep string) (own *paper, out Syn
 			// 没定下来以前什么都不写：自己的改动还在本机，另一边的也没动
 			return nil, seen, db.setLocal(memoKey, m)
 		}
-	} else if empty {
+	} else if empty || pristine && len(m.Clock) == 0 {
 		return nil, Sync{State: "ok"}, nil
 	} else if dirty {
 		m.Clock[me]++
