@@ -1,11 +1,10 @@
-import { Ellipsis, FolderMinus, Pencil } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Ellipsis, FolderMinus, Pencil, Plus } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Kind, KINDS, stageOf } from "../domain/lifecycle";
 import { type Space, type Task, type Workbench, activityOf, nextOf } from "../domain/model";
 import { ACTIVITY, DENSITY, allOf, areasOf, lineOf } from "../domain/view";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
-import { Segmented } from "../ui/Segmented";
 import { type Open, type Run, Orb } from "./shared";
 
 export function AllView({ wb, space, now, notice, run, open }: { wb: Workbench; space: Space; now: Date; notice: ReactNode; run: Run; open: Open }) {
@@ -95,33 +94,67 @@ function Row({ title, tasks, open }: { title: string; tasks: Task[]; open: Open 
   );
 }
 
-type Made = "project" | "area";
-const MADE: { id: Made; name: string }[] = [{ id: "project", name: "项目" }, { id: "area", name: "领域" }];
-
-/** 能新建的只有项目和领域。类型是项目才有的 */
+/** 建项目和建领域是两件事，各有各的按钮和表单。类型是项目才有的 */
 function Create({ wb, space, run }: { wb: Workbench; space: Space; run: Run }) {
-  const [made, setMade] = useState<Made>("project");
-  const [name, setName] = useState("");
+  const [making, setMaking] = useState<"project" | "area" | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const last = useRef(making);
+  useEffect(() => {
+    // 表单收起后，焦点回到打开它的按钮
+    if (!making && last.current) root.current?.querySelectorAll("button")[last.current === "project" ? 0 : 1]?.focus();
+    last.current = making;
+  }, [making]);
+  const close = () => setMaking(null);
+  return (
+    <div className="create" ref={root}>
+      {making === "project" ? (
+        <NewProject wb={wb} space={space} run={run} close={close} />
+      ) : making === "area" ? (
+        <NewForm what="领域" max={12} close={close} onMake={(name) => run({ do: "area", spaceId: space.id, name })} />
+      ) : (
+        <>
+          <Button onClick={() => setMaking("project")}><Plus size={16} />新建项目</Button>
+          <Button onClick={() => setMaking("area")}><Plus size={16} />新建领域</Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NewProject({ wb, space, run, close }: { wb: Workbench; space: Space; run: Run; close: () => void }) {
   const [kind, setKind] = useState<Kind>("app");
   const [areaId, setAreaId] = useState("");
   const areas = areasOf(wb, space.id);
+  return (
+    <NewForm what="项目" max={24} close={close} onMake={(name) => run({ do: "project", spaceId: space.id, name, kind, areaId: areaId || undefined })}>
+      <Select up named label="类型" value={kind} items={Object.entries(KINDS) as [Kind, string][]} onPick={setKind} />
+      {areas.length > 0 && <Select up named label="领域" value={areaId} items={[["", "无"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={setAreaId} />}
+    </NewForm>
+  );
+}
+
+function NewForm({ what, max, close, onMake, children }: { what: string; max: number; close: () => void; onMake: (name: string) => void; children?: ReactNode }) {
+  const [name, setName] = useState("");
   const ready = name.trim();
   return (
     <form
-      className="new-project"
+      className="new-form"
+      aria-label={`新建${what}`}
       onSubmit={(e) => {
         e.preventDefault();
         if (!ready) return;
-        run(made === "area" ? { do: "area", spaceId: space.id, name: ready } : { do: "project", spaceId: space.id, name: ready, kind, areaId: areaId || undefined });
-        setName("");
+        onMake(ready);
+        close();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        e.stopPropagation();
+        close();
       }}
     >
-      <Segmented label="新建什么" items={MADE} value={made} onPick={setMade} />
-      <input value={name} maxLength={made === "area" ? 12 : 24} placeholder={made === "area" ? "新领域" : "新项目"} aria-label="名称" onChange={(e) => setName(e.target.value)} />
-      {made === "project" && <Select up named label="类型" value={kind} items={Object.entries(KINDS) as [Kind, string][]} onPick={setKind} />}
-      {made === "project" && areas.length > 0 && (
-        <Select up named label="领域" value={areaId} items={[["", "无"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={setAreaId} />
-      )}
+      <input autoFocus value={name} maxLength={max} placeholder={`${what}名称`} aria-label={`${what}名称`} onChange={(e) => setName(e.target.value)} />
+      {children}
+      <Button tone="ghost" onClick={close}>取消</Button>
       <Button type="submit" tone="primary" disabled={!ready}>新建</Button>
     </form>
   );

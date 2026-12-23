@@ -1049,57 +1049,54 @@ time {
   font-weight: 500;
 }
 
-.new-project {
+.create {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--control-xl);
+  margin: var(--space-4) 0 0 var(--label-lg);
+}
+
+.new-form {
   display: flex;
   align-items: center;
-  width: min(720px, 100% - var(--label-lg));
+  width: min(720px, 100%);
   height: var(--control-xl);
   gap: var(--space-2);
   padding: var(--space-2);
-  margin: var(--space-4) 0 0 var(--label-lg);
   border-radius: var(--radius-card);
   background: var(--bg-raised);
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
-/* 圆角跟着外框一层层内缩，不用胶囊 */
-.new-project .segmented {
-  margin-left: calc(var(--space-1) * -1);
-  border-radius: var(--radius-canvas);
-}
-
-.new-project .segmented :is(button, .thumb) {
-  border-radius: var(--radius-control);
-}
-
-.new-project:has(input:focus) {
+.new-form:has(input:focus) {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.new-project input {
+.new-form input {
   flex: 1;
   min-width: 120px;
   padding: 0 var(--space-2);
 }
 
 /* 领域的名字太长就省略，不挤输入框 */
-.new-project .menu-anchor {
+.new-form .menu-anchor {
   min-width: 0;
 }
 
-.new-project input + .menu-anchor {
+.new-form input + .menu-anchor {
   flex: none;
 }
 
-.new-project .select {
+.new-form .select {
   max-width: 100%;
 }
 
-.new-project .btn {
+.new-form .btn {
   flex: none;
 }
 
-.new-project input:focus-visible {
+.new-form input:focus-visible {
   outline: none;
 }
 
@@ -1878,8 +1875,7 @@ time {
 
 @media (max-width: 960px) {
   /* 窄的时候占满一行，领域的名字才看得到 */
-  .new-project {
-    width: 100%;
+  .create {
     margin-left: 0;
   }
 

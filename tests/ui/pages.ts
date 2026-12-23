@@ -32,27 +32,29 @@ async function tour(page: Page, name: string, ok: Check) {
   await page.esc();
 }
 
-/** 管理空间那页底部：建一个领域，再建一个项目归进去，然后在项目页改类型 */
+/** 全部项目那页底部：建一个领域，再建一个项目归进去，然后在项目页改类型 */
 async function create(page: Page, ok: Check) {
   const pick = async (label: string, item: string) => {
     await page.click(`${label}：`);
     const [x, y] = await page.ev<[number, number]>(`(() => { const r = [...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => b.textContent === ${JSON.stringify(item)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     await page.at(x, y);
   };
-  const name = async (made: string, text: string) => {
-    await page.ev(`[...document.querySelectorAll(".new-project .segmented button")].find((b) => b.textContent === "${made}").click()`);
-    await page.ev("document.querySelector('.new-project input').focus()");
-    await page.type(text);
-  };
   await page.open();
   await page.click("更多");
   await page.click("全部项目");
-  await name("领域", "试验田");
-  ok("建领域时没有类型可选", !(await page.has("类型：")));
+  await page.click("新建领域");
+  await page.type("试验田");
+  ok("建领域时只填名称", !(await page.has("类型：")) && !(await page.has("领域：")));
   await page.shot("示例-新建领域");
   await page.enter();
   ok("领域建好了", await page.until("[...document.querySelectorAll('.area h2')].some((h) => h.textContent === '试验田')"));
-  await name("项目", "装书架");
+  ok("建好以后表单收起", await page.until("!document.querySelector('.new-form') && document.activeElement.textContent === '新建领域'"));
+  await page.click("新建项目");
+  await page.esc();
+  ok("Esc 只收起表单，不离开这页", await page.until("!document.querySelector('.new-form') && document.querySelector('.create')"));
+  await page.shot("示例-新建入口");
+  await page.click("新建项目");
+  await page.type("装书架");
   await page.click("类型：");
   ok("类型里没有领域", (await page.ev<string>("[...document.querySelectorAll('.menu [role^=menuitem]')].map((b) => b.textContent).join()")) === "APP,站点,工具,长期,其他");
   await page.shot("示例-新建项目");
