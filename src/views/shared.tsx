@@ -72,7 +72,7 @@ export function Answers({ answers, run, primary = false }: { answers: Answer[]; 
   return (
     <>
       {answers.map((a, i) => (
-        <Button key={a.label} tone={a.quiet ? "ghost" : primary && i === 0 ? "primary" : "secondary"} onClick={() => run(a.op)}>
+        <Button key={a.label} tone={a.quiet ? "ghost" : primary && i === 0 ? "primary" : "secondary"} title={a.label.length > 12 ? a.label : undefined} onClick={() => run(a.op)}>
           {a.label}
         </Button>
       ))}

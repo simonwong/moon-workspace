@@ -76,7 +76,8 @@ function measure(root: HTMLElement): Scene {
   const base = root.getBoundingClientRect();
   const css = getComputedStyle(document.documentElement);
   const color = (name: string) => css.getPropertyValue(name).trim();
-  const orbs = [...root.querySelectorAll<HTMLElement>("[data-orb]")]
+  const seen = (selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.closest("[data-out]"));
+  const orbs = seen("[data-orb]")
     .map((el): Orb => {
       const b = el.getBoundingClientRect();
       return {
@@ -90,7 +91,7 @@ function measure(root: HTMLElement): Scene {
       };
     })
     .filter((o) => o.r > 0);
-  const clears = [...root.querySelectorAll<HTMLElement>("[data-clear]")].map((el): Clear => {
+  const clears = seen("[data-clear]").map((el): Clear => {
     const b = el.getBoundingClientRect();
     const band = el.dataset.band !== undefined;
     const top = el.dataset.up !== undefined ? 0 : b.top - base.top;

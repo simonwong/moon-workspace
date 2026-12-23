@@ -2,12 +2,12 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  /* 长的页照样能滚，只是不画那根条；接着鼠标时系统会一直画着它 */
+  scrollbar-width: none;
 }
 
 html {
   background: var(--bg-canvas);
-  /* 系统设成一直显示滚动条时，短页和长页之间切换，内容不左右挪 */
-  scrollbar-gutter: stable;
 }
 
 body {
@@ -91,7 +91,6 @@ ul {
   max-width: min(60vw, 100vw - 304px);
   padding: var(--space-1);
   overflow-x: auto;
-  scrollbar-width: none;
   border-radius: var(--radius-full);
   background: var(--bg-selected);
 }
@@ -717,27 +716,62 @@ time {
   font-size: var(--text-lg);
 }
 
-/* 窗口高，主句就占得多；圆点的中心跟着主句的中线走 */
+/* 首页正好一屏，从不滚动：窗口矮就收紧，再放不下的整行收进“还有几件”（HomeView 的 Fit）。
+   窗口高，主句就占得多；圆点的中心跟着主句的中线走 */
 [data-layout="home"] {
-  --hero: clamp(216px, 30vh, 320px);
+  --top: clamp(104px, 15.8vh, 136px);
+  --hero: clamp(192px, 30vh, 320px);
+  --small: 64px;
+  --lines: 4;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding-top: var(--top);
+  padding-bottom: var(--space-6);
+}
+
+[data-layout="home"] > :not(.plan) {
+  flex: none;
 }
 
 [data-layout="home"] .sky {
-  top: calc(104px + var(--hero) / 2);
+  top: calc(var(--top) - 32px + var(--hero) / 2);
   left: 77%;
   width: clamp(152px, 16.25vw, 240px);
 }
 
+/* 最多几行，全文在点进去的那页 */
+.clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+}
+
+[data-layout="home"] :is(.answers > .btn, .source .pick) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .plan {
+  --lines: 3;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
   gap: var(--space-10) var(--space-8);
+  min-height: 0;
   margin-top: var(--space-12);
 }
 
+.plan [data-out] {
+  visibility: hidden;
+}
+
 .plan .orb {
-  width: 64px;
-  height: 64px;
+  width: var(--small);
+  height: var(--small);
   margin-bottom: var(--space-5);
 }
 
@@ -755,11 +789,38 @@ time {
 
 .plan-foot {
   display: flex;
-  margin: var(--space-8) 0 0 calc(var(--space-3) * -1);
+  /* 固定在底边，和眼睛同一排，换空间时不上下跳 */
+  margin: auto 0 0 calc(var(--space-3) * -1);
+  padding-top: var(--space-6);
 }
 
 .plan-foot .btn {
   padding-right: var(--space-2);
+}
+
+@media (max-height: 760px) {
+  [data-layout="home"] {
+    --hero: clamp(112px, 34vh - 65px, 192px);
+    --small: 40px;
+    --lines: 3;
+  }
+
+  [data-layout="home"] .sky {
+    width: max(120px, var(--hero));
+  }
+
+  .plan {
+    --lines: 2;
+    margin-top: var(--space-6);
+  }
+
+  .plan .orb {
+    margin-bottom: var(--space-3);
+  }
+
+  .plan-foot {
+    padding-top: var(--space-4);
+  }
 }
 
 /* ---------- 项目页 ---------- */
