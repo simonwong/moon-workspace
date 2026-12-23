@@ -29,7 +29,10 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
   };
   const stage = stageOf(p.kind, p.stage);
   const activity = activityOf(wb, p);
-  const next = nextOf(wb, p.id);
+  /** 暂停时下一步也停着：先问要不要恢复，它列在下面 */
+  const held = activity === "paused";
+  const step = nextOf(wb, p.id);
+  const next = held ? undefined : step;
   const line = lineOf(wb, p, now);
   const ask = line?.ask;
   const area = p.areaId && wb.areas[p.areaId]?.name;
@@ -110,7 +113,7 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
             {pathOf(p).map((m) => (
               <li key={m.stage.id} aria-current={m.state === "now" ? "step" : undefined}>
                 <span className="path-orb">
-                  <Orb id={m.stage.id} density={m.state === "past" ? 1 : m.state === "now" ? 1 : 0.2} current={m.state === "now" && !m.stage.end} linked={m.state !== "ahead"} />
+                  <Orb id={m.stage.id} density={m.state === "past" ? 1 : m.state === "now" ? 1 : 0.2} current={m.state === "now" && !m.stage.end && !held} linked={m.state !== "ahead"} />
                 </span>
                 <div data-clear="20" data-band data-down>
                   {m.state === "now" || m.stage.end || isEnded(p) ? (
@@ -150,7 +153,7 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
             </div>
           </section>
           <section>
-            {ask && next && <TaskList title="下一步" tasks={[next]} open={open} />}
+            {(ask || held) && step && <TaskList title="下一步" tasks={[step]} open={open} />}
             {waiting.length > 0 && <TaskList title="等待中" tasks={waiting} open={open} />}
             <TaskList title="候选任务" tasks={candidates} open={open} />
           </section>

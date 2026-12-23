@@ -5,6 +5,13 @@ import { isStill, loop, spring } from "./motion";
 const STRETCH = 0.16;
 const FAST = 400;
 
+/** 哪边还有没露出来的，哪边就淡出 */
+const FADE = 28;
+function edges(el: HTMLElement) {
+  el.toggleAttribute("data-more-left", el.scrollLeft > 1);
+  el.toggleAttribute("data-more-right", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+}
+
 /** 几选一，立即生效。选中的底块带着弹性滑过去；字重不变，切换时两边不会被挤动 */
 export function Segmented<T extends string>({ label, items, value, onPick, nav = false }: {
   label: string;
@@ -31,6 +38,7 @@ export function Segmented<T extends string>({ label, items, value, onPick, nav =
     const place = () => {
       const on = el.querySelector<HTMLElement>("[data-on]");
       if (on) slide.current?.to(on.offsetLeft, on.offsetWidth);
+      edges(el);
     };
     place();
     const resize = new ResizeObserver(place);
@@ -38,8 +46,19 @@ export function Segmented<T extends string>({ label, items, value, onPick, nav =
     return () => resize.disconnect();
   });
 
+  // 放不下时，选中的那个要看得到
+  useLayoutEffect(() => {
+    const el = root.current!;
+    const on = el.querySelector<HTMLElement>("[data-on]");
+    if (!on || el.scrollWidth <= el.clientWidth) return;
+    const [left, right] = [on.offsetLeft - FADE, on.offsetLeft + on.offsetWidth + FADE - el.clientWidth];
+    if (el.scrollLeft > left) el.scrollLeft = left;
+    else if (el.scrollLeft < right) el.scrollLeft = right;
+    edges(el);
+  }, [value]);
+
   return (
-    <div ref={root} className="segmented" role={nav ? "navigation" : "group"} aria-label={label}>
+    <div ref={root} className="segmented" onScroll={(e) => edges(e.currentTarget)} role={nav ? "navigation" : "group"} aria-label={label}>
       <span className="thumb" ref={thumb} aria-hidden="true" />
       {items.map((x) => {
         const on = x.id === value;

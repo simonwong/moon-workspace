@@ -5,9 +5,16 @@ import "./styles/app.css";
 import { z } from "zod";
 import { App, type Place } from "./App";
 import { isMyGo, onPreferences, preferences, type ThemePreferences } from "mygo-runtime";
-import { type Bench, type Trouble, open } from "./domain/store";
+import { type Bench, type Trouble, held, open } from "./domain/store";
 import { report, watchErrors } from "./report";
 import { Catch, Failed } from "./ui/Failed";
+
+/** 打包时整段去掉 */
+const dev = import.meta.env.DEV && !isMyGo() ? await import("./dev/cases") : null;
+const load = async (report: (t: Trouble | null) => void) => {
+  const data = dev?.caseData();
+  return data ? held(data) : open(report);
+};
 
 /** 数据读到了才进工作台。读不到就说明原因，绝不拿空白数据顶上 */
 function Root() {
@@ -17,7 +24,7 @@ function Root() {
   /** 换了一份数据，工作台从头来过，人还留在原来那页 */
   const [round, setRound] = useState(0);
   const place = useRef<Place>({ stack: [{ page: "home" }] });
-  const start = () => open(setTrouble).then((b) => {
+  const start = () => load(setTrouble).then((b) => {
     setTrouble(null);
     setBench(b);
     setRound((n) => n + 1);
@@ -67,6 +74,7 @@ if (rootEl) {
     <React.StrictMode>
       <Catch>
         <Root />
+        {dev && <dev.CaseBar />}
       </Catch>
     </React.StrictMode>
   );

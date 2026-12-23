@@ -136,7 +136,7 @@ function capture(wb: Workbench, text: string, now: Date): Op {
   const body = text.replace(/[。！]+$/, "");
   const made = guess(body);
   if (made) {
-    const name = made.name.length > 16 ? `${made.name.slice(0, 15)}…` : made.name;
+    const name = [...made.name].length > 16 ? `${[...made.name].slice(0, 15).join("")}…` : made.name;
     return { do: "project", spaceId, name, kind: made.kind, text, first: made.kind === "ongoing" ? undefined : { say: body } };
   }
   const draft = timed(text, now);

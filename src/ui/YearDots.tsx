@@ -14,7 +14,7 @@ export function YearDots({ weeks, commits }: { weeks: Week[]; commits?: Commits 
   const total = weeks.reduce((n, w) => n + w.commits, 0);
   const records = weeks.reduce((n, w) => n + w.records, 0);
   const on = at === null ? null : weeks[at]!;
-  const doneText = (w: Week) => (w.done.length ? `，完成「${w.done.join("」「")}」` : "");
+  const doneText = (w: Week) => (w.done.length ? `，完成「${w.done.slice(0, 2).join("」「")}」${w.done.length > 2 ? `等 ${w.done.length} 件` : ""}` : "");
   const counts = (c: number, r: number) => [commits && `${c} 次提交`, `${r} 条工作台记录`].filter(Boolean).join("，");
   return (
     <figure className="year" aria-label={`最近一年：${counts(total, records)}`}>

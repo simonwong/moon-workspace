@@ -81,7 +81,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     if (!isMyGo() || !(document.hidden || (talk.state === "asking" && !document.hasFocus()))) return;
     if (talk.state === "asking") void Desk.tell(`${talk.changes.length} 处改动等你确认`, talk.changes.join("\n"));
     else if (talk.state === "failed") void Desk.tell("没有答完", talk.why);
-    else if (talk.text) void Desk.tell("答完了", talk.text.slice(0, 80));
+    else if (talk.text) void Desk.tell("答完了", [...talk.text].slice(0, 80).join(""));
   }, () => {
     bench.save(box.current);
     return bench.settled();

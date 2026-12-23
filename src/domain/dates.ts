@@ -41,16 +41,18 @@ export function lastWeekday(now: Date, weekday: number): string {
 /** 那一周的周一 */
 export const mondayOf = (day: string) => lastWeekday(fromDay(day), 1);
 
-export function dayText(day: string): string {
+/** 不是今年、又隔了半年以上的，写上年份，不然分不清是哪一年 */
+export function dayText(day: string, now = new Date()): string {
   const d = fromDay(day);
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+  const far = d.getFullYear() !== now.getFullYear() && Math.abs(daysBetween(day, toDay(now))) > 183;
+  return `${far ? `${d.getFullYear()} 年 ` : ""}${d.getMonth() + 1} 月 ${d.getDate()} 日`;
 }
 
 /** 今天 09:30 */
 export function stamp(at: string, now: Date): string {
   const d = new Date(at);
   const day = toDay(d);
-  const name = day === toDay(now) ? "今天" : day === addDays(toDay(now), -1) ? "昨天" : dayText(day);
+  const name = day === toDay(now) ? "今天" : day === addDays(toDay(now), -1) ? "昨天" : dayText(day, now);
   return `${name} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 

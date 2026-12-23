@@ -1,4 +1,5 @@
-import { type Op, type Workbench, apply, empty } from "../../src/domain/model";
+import { addDays, mondayOf, toDay } from "../../src/domain/dates";
+import { type Op, type Workbench, apply, empty, nextOf } from "../../src/domain/model";
 
 /** 从空的开始一步步做出来，和真用出来的一样 */
 export function build(at = new Date()) {
@@ -53,5 +54,55 @@ export function long(): Workbench {
   b.run(10, { do: "project", spaceId: space, name: word, kind: "site", text: word, first: { say: word } });
   b.run(5, { do: "task", spaceId: space, draft: { say: text } });
   b.run(1, { do: "note", on: p, text: `${word} ${text}` });
+  return { ...b.wb, activeSpaceId: space };
+}
+
+/** 都是真会出现的内容，凑在一起最难摆：很长的、很短的、断不开的、带表情的、从右往左写的、隔了几年的、好几件同时要定的 */
+export function worst(at = new Date()): Workbench {
+  const b = build(at);
+  const space = b.run(1200, { do: "space", name: "自媒体与内容运营实验室", max: 10 });
+  for (const name of ["J", "🦊 副业", "Benachrichtigungen", "نور الهدى", "工作", "Đặng Thị Ngọc Hân", "家里"]) b.run(1100, { do: "space", name });
+  // 不提议的空间：下一步空着时，候选任务直接做成按钮
+  const quiet = b.run(1100, { do: "space", name: "不提议", advice: false });
+  const open = b.run(600, { do: "project", spaceId: quiet, name: "周刊", kind: "ongoing" });
+  for (const say of ["给三十位老读者各写一封信，问他们为什么留下来，以及最近一次转发给朋友是哪一期，再把回信里提到最多的三件事整理成下一期的选题，写完先放两天再看", "Benachrichtigungseinstellungen", "整理选题"]) b.run(500, { do: "task", spaceId: quiet, projectId: open, draft: { say }, later: true });
+  const areas = ["独立开发与海外产品出海增长", "一", "customer-feedback-from-enterprise"].map((name) => b.run(1000, { do: "area", spaceId: space, name }));
+  // 每种状态都有一个
+  const app = b.run(800, { do: "project", spaceId: space, areaId: areas[0], name: "Aleksandra Wiśniewska-Kowalczyk 的作品集官网第二次改版", kind: "app", text: "先看 https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e7d6c5b4a?tab=comments&filter=unresolved\n再决定要不要重做\n第三行：<b>别丢</b> &amp; **原样**", first: { say: "回复 bartholomew.fitzgerald@northwind-industries-holdings.example.com 关于授权的问题", done: "对方书面确认，并把 Q3 Board Deck — FINAL (revised) v12 [approved by legal].pdf 存进资料夹" } });
+  b.run(799, { do: "edit-project", id: app, patch: { goal: "让第一次来的人十秒内看懂我做过什么、能帮上什么忙，并且愿意留下邮箱 first.last+billing-notifications@example.com", stop: "连续三个月每月新访客不到 100 个，或者每周要花超过 5 个小时维护" } });
+  b.run(400, { do: "note", on: app, text: "一年多以前说的话" });
+  for (let i = 0; i < 26; i++) b.run(300 - i * 11, { do: "note", on: app, text: i % 3 ? `第 ${i + 1} 次进展` : `第 ${i + 1} 次进展：把首页的动效去掉了，换成静态图，加载从 4.2 秒降到 0.8 秒，手机上也顺了，接下来看看转化有没有变化` });
+  for (const say of ["试", "IMG_20250914_183022_HDR_portrait_edited_edited.HEIC 换成压缩过的", "把所有页面的标题、描述和分享图都重新写一遍，中文、英文、日文、德文各一份，写完请朋友帮忙校对", "&lt;title&gt; 去重"]) b.run(200, { do: "task", spaceId: space, projectId: app, draft: { say }, later: true });
+  // 同一周做完好几件
+  for (let i = 0; i < 9; i++) b.run(40, { do: "finish", id: b.run(41, { do: "task", spaceId: space, projectId: app, draft: { say: `补上第 ${i + 1} 篇案例的截图和说明` }, later: true }) });
+  b.run(700, { do: "project", spaceId: space, areaId: areas[1], name: "J", kind: "tool", first: { say: "试" } });
+  // 下一步空着，候选的名字全都很长
+  const pick = b.run(600, { do: "project", spaceId: space, areaId: areas[2], name: "🦊 Fox 周刊", kind: "ongoing" });
+  for (const say of ["给三十位老读者各写一封信，问他们为什么留下来，以及最近一次转发给朋友是哪一期", "Benachrichtigungseinstellungen", "整理选题"]) b.run(500, { do: "task", spaceId: space, projectId: pick, draft: { say }, later: true });
+  // 等人等到日子了
+  const wait = b.run(90, { do: "project", spaceId: space, areaId: areas[0], name: "同名项目", kind: "site", first: { say: "等域名过户完成以后再切换 DNS，并确认旧站的跳转都还在" } });
+  b.run(60, { do: "wait", id: nextOf(b.wb, wait)!.id, on: "Northwind Industries Holdings 的 Bartholomew Fitzgerald", days: 30 });
+  b.run(80, { do: "project", spaceId: space, areaId: areas[0], name: "同名项目", kind: "app", first: { say: "重新提交审核" } });
+  b.run(1100, { do: "project", spaceId: space, name: "نور الهدى عبد الرحمن (قصص)", kind: "app", first: { say: "把前三章翻译成中文" } });
+  const paused = b.run(1000, { do: "project", spaceId: space, name: "停了三年的那个播客，名字也一直没有想好所以先这么叫着", kind: "ongoing", first: { say: "买话筒" } });
+  b.run(990, { do: "pause", id: paused });
+  for (const n of [1000, 700, 380, 200, 9]) b.run(n - 5, { do: "end", id: b.run(n, { do: "project", spaceId: space, name: n === 200 ? "Paramètres de confidentialité et de sécurité — migration vers la nouvelle plateforme" : `已经结束的项目 ${n}`, kind: "other", first: { say: "收尾" } }), how: n % 2 ? "dropped" : "completed" });
+  b.run(3, { do: "task", spaceId: space, draft: { say: "买" } });
+  b.run(3, { do: "task", spaceId: space, draft: { say: "把 9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f 这笔订单的退款进度问清楚，顺便确认 $12,345,678.90 有没有写错" } });
+  b.run(2, { do: "task", spaceId: space, draft: { say: "想一想要不要继续做播客" }, later: true });
+  b.run(1, { do: "rank", id: app, where: "first" });
+  for (let i = 0; i < 40; i++) b.run(100 - i, { do: "remember", spaceId: space, text: i % 5 ? `第 ${i + 1} 条：不用 Redux` : `第 ${i + 1} 条：回信用英文，署名写 Christopher Alexander Montgomery III，抄送 ops@sub.department.region.example.test，周末不回` });
+  const weeks: Record<string, number> = {};
+  const p = b.wb.projects[app]!;
+  for (let i = 0; i < 53; i++) weeks[addDays(mondayOf(toDay(at)), -7 * i)] = i % 6 === 0 ? 0 : i === 3 ? 1284 : (i * 37) % 160;
+  return { ...b.wb, activeSpaceId: space, projects: { ...b.wb.projects, [app]: { ...p, commits: { ...(p.commits ?? {}), weeks, until: toDay(at) } as typeof p.commits } } };
+}
+
+/** 每样都只有一个 */
+export function one(): Workbench {
+  const b = build();
+  const space = b.run(1, { do: "space", name: "个" });
+  const area = b.run(1, { do: "area", spaceId: space, name: "一" });
+  b.run(1, { do: "project", spaceId: space, areaId: area, name: "J", kind: "other", first: { say: "买" } });
   return { ...b.wb, activeSpaceId: space };
 }

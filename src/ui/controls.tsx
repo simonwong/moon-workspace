@@ -33,6 +33,22 @@ export interface MenuItem {
 }
 
 const ITEM = "[role^=menuitem]";
+/** 与 app.css 里菜单的一行、最高、顶栏同值 */
+const ROW = 32;
+const TALLEST = 320;
+const BAR = 56;
+const EDGE = 8;
+
+/** 往哪边长、最多多高：原来那边放不下，就去宽敞的一边，再放不下就在里面滚 */
+function roomFor(anchor: HTMLElement, rows: number, up: boolean): { up: boolean; most: number } {
+  const a = anchor.getBoundingClientRect();
+  const above = a.bottom - BAR - EDGE;
+  const below = innerHeight - a.top - EDGE;
+  const need = Math.min(rows * ROW + EDGE, TALLEST);
+  const flip = need > (up ? above : below) && (up ? below > above : above > below);
+  const to = flip ? !up : up;
+  return { up: to, most: Math.min(TALLEST, Math.max(to ? above : below, ROW * 2)) };
+}
 const GROW_MS = 220;
 const SHRINK_MS = 140;
 
@@ -50,7 +66,7 @@ function morph(anchor: HTMLElement, menu: HTMLElement, back: boolean): Animation
 
 export function Menu({
   items,
-  up,
+  up: wanted = false,
   children,
 }: {
   items: MenuItem[];
@@ -60,6 +76,7 @@ export function Menu({
   const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const [{ up, most }, setRoom] = useState({ up: wanted, most: TALLEST });
   const open = phase === "open";
   const shut = () => setPhase(isStill() ? "closed" : "closing");
 
@@ -102,10 +119,14 @@ export function Menu({
 
   return (
     <div className="menu-anchor" ref={root} data-open={open || undefined} onKeyDown={onKeyDown}>
-      {children(() => (open ? shut() : setPhase("open")), open)}
+      {children(() => {
+        if (open) return shut();
+        setRoom(roomFor(root.current!, items.length, wanted));
+        setPhase("open");
+      }, open)}
       {phase !== "closed" && (
-        <div className="menu" ref={menu} role="menu" data-up={up} data-closing={phase === "closing" || undefined} inert={phase === "closing"}>
-          <div className="menu-list" role="none">
+        <div className="menu" ref={menu} role="menu" data-up={up || undefined} data-closing={phase === "closing" || undefined} inert={phase === "closing"}>
+          <div className="menu-list" role="none" style={{ maxHeight: most }}>
             {items.map(({ label, icon: Icon, risk, on, onSelect }, i) => (
               <button
                 key={label}
@@ -124,7 +145,7 @@ export function Menu({
                 }}
               >
                 {Icon && <Icon size={16} />}
-                <span>{label}</span>
+                <span title={label}>{label}</span>
                 {on && <Check size={16} />}
               </button>
             ))}
@@ -153,7 +174,7 @@ export function Select<T extends string | number>({ label, named, items, value, 
       {(toggle, open) => (
         <button type="button" className="select" aria-label={`${label}：${name}`} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
           {named && <small>{label}</small>}
-          <span>{name}</span>
+          <span title={name}>{name}</span>
           <ChevronsUpDown size={14} />
         </button>
       )}

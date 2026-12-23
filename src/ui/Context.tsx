@@ -117,7 +117,7 @@ export function Context({ meter, memories, digest, squeezing, undo, onBack, onSq
         )}
       </header>
 
-      <p className="figure">
+      <p className="tally">
         <span className="sr">{`${hot ? PARTS.find(([k]) => k === hot)![1] : "一共"}约 ${inK(shown)}，上限 ${inK(meter.limit)}`}</span>
         <strong><Roll text={inK(shown)} up={roll.current.up} /></strong>
         <span aria-hidden="true">{hot ? PARTS.find(([k]) => k === hot)![1] : `共 ${meter.limit / 1000}K token，满了自动压缩`}</span>

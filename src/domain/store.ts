@@ -84,6 +84,9 @@ export async function openWith(db: Backend, first: () => Workbench, report: (t: 
   };
 }
 
+/** 只在内存里，改了不存 */
+export const held = (initial: Workbench): Bench => ({ initial, save: () => {}, retry: () => {}, settled: async () => {} });
+
 function inBrowser(report: (t: Trouble | null) => void): Bench {
   let want = local(sample);
   const push = () => {

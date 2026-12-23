@@ -182,7 +182,7 @@
 - `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。测试版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。
 - 装到这台电脑：`bun run install:mac`。有 `signing/moon.provisionprofile` 时密钥才会同步，用 `scripts/profile.sh` 取得。
 - 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `bun run dev:quiet`，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
-- 改完跑 `bun run check`，全在后台，不到一分钟。其中 `bun tests/ui/run.ts [pages|chat|trouble|speed]` 用无界面的浏览器查打包后的页面：示例、空的、名字很长、用了几年四套数据，大小两种窗口；截图在 `tests/ui/shots`。数据都是编的。
+- 改完跑 `bun run check`，全在后台，不到一分钟。其中 `bun tests/ui/run.ts [pages|chat|trouble|worst|speed]` 用无界面的浏览器查打包后的页面：示例、空的、名字很长、用了几年、最难摆的几套数据，大小两种窗口；截图在 `tests/ui/shots`。数据都是编的。
 - 要用真窗口试，也一律在后台静默：`bun run dev:quiet` 开的窗口看不见、不进 Dock、不抢焦点，页面照常动、照常能截图（用 `MYGO_AUTOMATION` 连上去操作）。系统通知只写进日志，关窗用 `kill -USR1`。要亲眼看再加 `WORKBENCH_SHOW=1`。
 - 背景模糊和阴影由系统合成，页面自己的截图里看不出对错。加 `WORKBENCH_FAR=1`，窗口放到屏幕外的角上，再用 `screencapture -l<窗口号>` 截真实的样子；锁屏时截不了。
 

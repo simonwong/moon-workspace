@@ -33,8 +33,8 @@ function Row({ name, note, day, onOpen }: RowProps) {
   return (
     <li>
       <button type="button" className="line" onClick={onOpen}>
-        <span>{name}</span>
-        <small>{note}</small>
+        <span title={name}>{name}</span>
+        <small title={note}>{note}</small>
         {day && <time>{day}</time>}
       </button>
     </li>

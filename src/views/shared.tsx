@@ -1,4 +1,5 @@
 import { Check, Info, TriangleAlert } from "lucide-react";
+import { toDay } from "../domain/dates";
 import type { Op, Workbench } from "../domain/model";
 import type { Trouble } from "../domain/store";
 import { type Answer, entriesOf } from "../domain/view";
@@ -37,7 +38,7 @@ export function NoticeLine({ notice, ...actions }: { notice: Notice; onUndo: () 
   return (
     <div key={notice.tell} className="notice" role="status">
       {notice.refused ? <Info size={16} /> : <Check size={16} />}
-      <span>{notice.tell}</span>
+      <span title={notice.tell}>{notice.tell}</span>
       <NoticeActions notice={notice} {...actions} />
     </div>
   );
@@ -80,13 +81,20 @@ export function Answers({ answers, run, primary = false }: { answers: Answer[]; 
 }
 
 export function Entries({ wb, id }: { wb: Workbench; id: string }) {
+  // 从旧到新排着，跨了年才写一次年份
+  const all = entriesOf(wb, id);
+  const thisYear = String(new Date().getFullYear());
+  let last = "";
   return (
     <ul className="entries" aria-label="原话">
-      {entriesOf(wb, id).map((e) => {
-        const d = new Date(e.at);
+      {all.map((e) => {
+        const day = toDay(new Date(e.at));
+        const year = day.slice(0, 4);
+        const turned = year !== last;
+        last = year;
         return (
           <li key={e.id}>
-            <time dateTime={e.at}>{`${d.getMonth() + 1} 月 ${d.getDate()} 日`}</time>
+            <time dateTime={e.at}>{turned && year !== thisYear && <b>{`${year} 年`}</b>}{`${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`}</time>
             <span>{e.text}</span>
           </li>
         );

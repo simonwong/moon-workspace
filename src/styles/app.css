@@ -85,7 +85,8 @@ ul {
   flex: none;
   gap: 2px;
   width: max-content;
-  max-width: 60vw;
+  /* 居中，两边都给返回、测试标记和右边的按钮留出位置 */
+  max-width: min(60vw, 100vw - 304px);
   padding: var(--space-1);
   overflow-x: auto;
   scrollbar-width: none;
@@ -96,6 +97,25 @@ ul {
 .bar .segmented {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
+}
+
+.segmented:is([data-more-left], [data-more-right]) {
+  --left: 0px;
+  --right: 0px;
+  mask-image: linear-gradient(to right, transparent, #000 var(--left), #000 calc(100% - var(--right)), transparent);
+}
+
+.segmented[data-more-left] {
+  --left: 28px;
+}
+
+.segmented[data-more-right] {
+  --right: 28px;
+}
+
+/* 搜索框展开时最少也要 160，窄的窗口里切换让一让 */
+.bar:has(.seek[data-open="true"]) .segmented {
+  max-width: min(60vw, 100vw - 472px);
 }
 
 .segmented button {
@@ -349,7 +369,7 @@ ul {
 }
 
 /* 按钮靠左的，往右长，不盖住前面的按钮和名字 */
-:is(.area, .answers) .menu {
+:is(.area, .answers, .traits) .menu {
   right: auto;
   left: 0;
   justify-content: flex-start;
@@ -358,8 +378,8 @@ ul {
 .menu-list {
   flex: none;
   width: 192px;
-  max-height: 320px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1);
 }
 
@@ -456,6 +476,7 @@ ul {
 .select + .menu .menu-list {
   width: max-content;
   min-width: 144px;
+  max-width: 320px;
 }
 
 /* ---------- 动效 ---------- */
@@ -622,6 +643,16 @@ ul {
   margin-top: var(--space-4);
 }
 
+/* 回答可能是一整句候选任务，放不下就换行 */
+.answers > .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control);
+  padding-block: var(--space-1);
+  text-align: left;
+  white-space: normal;
+}
+
 .entries {
   display: grid;
   gap: var(--space-2);
@@ -633,6 +664,16 @@ ul {
 .entries li {
   display: grid;
   grid-template-columns: var(--label) 1fr;
+}
+
+.entries span {
+  white-space: pre-line;
+}
+
+.entries b {
+  display: block;
+  color: var(--fg-secondary);
+  font-weight: 500;
 }
 
 .entries time,
@@ -1120,7 +1161,8 @@ time {
 
 .line {
   display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) 48px;
+  /* 名字再长，也给后面的出处留一截 */
+  grid-template-columns: fit-content(68%) minmax(0, 1fr) 48px;
   align-items: baseline;
   align-content: center;
   gap: var(--space-4);
@@ -1222,11 +1264,21 @@ time {
   justify-content: space-between;
   height: 44px;
   border-bottom: 1px solid var(--line-subtle);
+  gap: var(--space-4);
   color: var(--fg-secondary);
 }
 
-.setting .select {
+.setting > span {
+  flex: none;
+}
+
+.setting .menu-anchor {
+  min-width: 0;
   margin-right: calc(var(--space-1) * -1);
+}
+
+.setting .select {
+  max-width: 100%;
   color: var(--fg-primary);
 }
 
@@ -1388,6 +1440,7 @@ time {
   background: var(--bg-selected);
   line-height: 20px;
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 /* 新说的一句从发送键那边弹进来 */
@@ -1589,14 +1642,14 @@ time {
   user-select: text;
 }
 
-.figure {
+.tally {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
   color: var(--fg-secondary);
 }
 
-.figure strong {
+.tally strong {
   color: var(--fg-primary);
   font-size: var(--text-title);
   font-weight: 600;
