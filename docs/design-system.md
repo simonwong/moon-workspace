@@ -9,7 +9,7 @@
 - 没有 sidebar。先后靠字号和位置表示；不用复选框、等级标签、日期列。
 - 圆点越密越有动静：推进中 > 待决定 > 等待中 > 已暂停。蓝色只给最优先的那件、当前阶段和主按钮。点阵由 `src/ui/DotField.tsx` 按页面元素的位置画，文字区用 `data-clear` 让开。光晕贴着形状的边，最宽 96px，到边上收尽，不铺到标题和别的圆点上。
 - 设置页和管理空间用点阵图标，不用圆：一个 3px 方点、4px 一格的小图，外面没有光晕和底框，写在 `src/ui/icons.tsx`。
-  - 图标要说明现状，不做纯装饰，几项并排时一眼分得开。Gemini 没接时第二颗星只剩影子；iCloud 两边都改过时是两朵云；备份是最近 30 天，留了的是小月亮，没留的一个点；空间是公文包、人像，或名字里的一个字。
+  - 图标要说明现状，不做纯装饰，几项并排时一眼分得开。Gemini 没接时右边那根柱子只剩轮廓；iCloud 两边都改过时是两朵云；备份是最近 30 天，留了的是小月亮，没留的一个点；空间是公文包、人像，或名字里的一个字。
   - 一屏只有一种主角：有大圆的页面不放点阵图标，按钮和菜单里仍用线条图标。用多了会腻。
 - 颜色、间距、圆角、字号只用 `src/styles/tokens.css` 里的变量，与设计稿同名。
 - 标签在左、内容在右的地方，标签列只有两种宽：`--label`（88px）和全部项目用的 `--label-lg`（144px）。
@@ -166,7 +166,8 @@
 - `src/domain/listen.ts`：本机规则。没接 AI 或选“直接记下”时用。
 - `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。测试版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。
 - 装到这台电脑：`bun run install:mac`。有 `signing/moon.provisionprofile` 时密钥才会同步，用 `scripts/profile.sh` 取得。
-- 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `GOFLAGS=-tags=e2e` 编译，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
+- 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `bun run dev:quiet`，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
+- 界面测试一律在后台静默跑：`bun run dev:quiet` 开的窗口看不见、不进 Dock、不抢焦点，页面照常动、照常能截图（用 `MYGO_AUTOMATION` 连上去操作）。要亲眼看再加 `WORKBENCH_SHOW=1`。
 
 ## 参考
 

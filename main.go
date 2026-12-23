@@ -27,6 +27,7 @@ var (
 	keys   = func(e edition.Edition) gemini.Keys {
 		return &gemini.Synced{Cloud: cloudKeychain{e.Service}, Local: keychain{}}
 	}
+	open = mygo.NewWindow
 )
 
 func main() {
@@ -50,7 +51,7 @@ func main() {
 	}
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(menu())
-		mygo.NewWindow(mygo.WindowOptions{
+		open(mygo.WindowOptions{
 			Title:           "Moon Workspace",
 			Width:           1280,
 			Height:          860,
