@@ -2,6 +2,7 @@ import { chat } from "@tanstack/ai";
 import type { Digest, Workbench } from "../domain/model";
 import { foldable, script } from "./context";
 import type { adapter } from "./gemini";
+import { FILTERED } from "./model";
 
 const HOW = `把工作台里的一段旧对话压成摘要。以后只看摘要，也要接得上话。
 - 留下：用户定了什么和为什么，说过的偏好和约束，还没说定的事，否掉过的方案。
@@ -16,15 +17,19 @@ export async function compress(wb: Workbench, spaceId: string, to: ReturnType<ty
   const old = foldable(wb, spaceId);
   if (!old.length) return null;
   const was = wb.digests[spaceId];
+  let filtered = false;
   const { text } = await chat({
     adapter: to,
     threadId: `digest-${old.at(-1)!.id}`,
     systemPrompts: [HOW],
     messages: [{ role: "user", content: `${was?.text ? `原来的摘要\n${was.text}\n\n` : ""}要压缩的对话\n${script(old)}` }],
+    middleware: [{ name: "whole", onFinish: (_, f) => void (filtered = f.finishReason === "content_filter") }],
     stream: false,
     debug: false,
   });
   const said = text.trim().replaceAll("**", "");
+  // 压了一半的不能当成压好了，后半段会从此不见
+  if (filtered) throw new Error(FILTERED);
   if (!said) throw new Error("没有压出摘要，稍后再试");
   return { text: /^无。?$/.test(said) ? "" : said, upto: old.at(-1)!.id, count: (was?.count ?? 0) + old.length };
 }

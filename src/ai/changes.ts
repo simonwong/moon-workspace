@@ -49,6 +49,10 @@ const need = <T>(x: T | undefined, what: string): T => {
   if (x === undefined || x === "") throw new Unclear(`缺少 ${what}`);
   return x;
 };
+/** 空的当没写。不然一个空名字会把原来的名字清掉 */
+const tidy = (c: Change): Change => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === "string" ? v.trim() || undefined : v])) as Change;
+/** 做成了，但和想的不完全一样：前面还有更急的、项目还停着。照实带上 */
+const REST = /，((?:项目还暂停着|还没开始|项目已恢复|排在「|完成它不再带着).*)$/;
 
 /** 只认这个空间里的东西，别的空间的编号给了也不认 */
 function finder(wb: Workbench, spaceId: string) {
@@ -186,11 +190,12 @@ export function plan(wb: Workbench, spaceId: string, entryId: string, changes: C
   const says: string[] = [];
   try {
     for (const c of changes) {
-      const { op, says: line } = read(cur, spaceId, c);
+      const { op, says: line } = read(cur, spaceId, tidy(c));
       const r = applyFor(cur, entryId, [op], now);
       if (r.refused) return { ok: false, why: `${line}：${r.tell}` };
       ops.push(op);
-      says.push(line);
+      const rest = REST.exec(r.tell)?.[1];
+      says.push(op.do === "rank" ? line.replace(/排到最.$/, r.tell.replace(/^已/, "")) : rest ? `${line}，${rest}` : line);
       cur = r.wb;
     }
   } catch (e) {

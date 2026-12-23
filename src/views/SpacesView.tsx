@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { type Space, type Workbench, isEnded, isLive } from "../domain/model";
 import { spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
+import { composing } from "../ui/keys";
 import type { Run } from "./shared";
 
 export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNode; run: Run }) {
@@ -53,7 +54,7 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
                           setRenaming(null);
                         }}
                         onKeyDown={(e) => {
-                          if (e.nativeEvent.isComposing) return;
+                          if (composing(e.nativeEvent)) return;
                           if (e.key === "Enter") e.currentTarget.blur();
                           if (e.key === "Escape") {
                             e.stopPropagation();

@@ -5,6 +5,7 @@ import type { Talk } from "../ai/talk";
 import type { Entry } from "../domain/model";
 import { Button } from "./controls";
 import { Eyes, type Mood } from "./Eyes";
+import { composing } from "./keys";
 import { EASE, finish, isInstant } from "./motion";
 
 const GAP = 60 * 60_000;
@@ -25,6 +26,8 @@ interface Props {
   live?: { id: string; talk: Talk };
   /** 正在回答：发送换成停止，字先留着 */
   busy?: boolean;
+  /** 先不能说：AI 在答别处的 */
+  held?: boolean;
   /** 收起的时候，入口上看得出 AI 在做什么 */
   mood: Exclude<Mood, "open">;
   /** 没接 AI 时的提示 */
@@ -77,7 +80,8 @@ function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDeci
       {/* 第一个字正好落在三个点的位置；还在说的时候，发送键是停止 */}
       {talk?.state === "running" && !talk.text && <span className="thinking" role="status" aria-label="正在回答"><i /><i /><i /></span>}
       {talk?.state === "failed" && <small role="alert"><Info size={16} /><span>{talk.why}</span></small>}
-      {!talk && !entry.tell && !entry.undone && !entry.reply && <small><Info size={16} /><span>没有回答</span></small>}
+      {!talk && entry.cut && !entry.undone && <small><Info size={16} /><span>{entry.cut}</span></small>}
+      {!talk && !entry.tell && !entry.undone && !entry.reply && !entry.cut && <small><Info size={16} /><span>没有回答</span></small>}
     </>
   );
 }
@@ -86,7 +90,7 @@ function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDeci
  * 右下角常驻的按钮，点开在它上方展开对话。只占内容需要的高度，不挤动页面；
  * 点外面就收起。面板一直在页面里，没发出去的字不会丢。
  */
-export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placeholder, actions, live, busy, mood, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
+export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placeholder, actions, live, busy, held, mood, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
   const [text, setText] = useState(draft);
   useEffect(() => onDraft(text), [text]);
   const [refused, setRefused] = useState("");
@@ -94,7 +98,6 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
   const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const composing = useRef(false);
   /** 面板此刻画出来有多高，正在长的时候也是 */
   const height = useRef(0);
   const growing = useRef<Animation>(undefined);
@@ -144,7 +147,7 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
   }, [open, !!sheet]);
 
   const send = () => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || held) return;
     const why = onSubmit(text);
     setRefused(why ?? "");
     if (why === undefined) setText("");
@@ -162,7 +165,7 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
                 <div key={e.id} className="turn" data-undone={e.undone}>
                   {(!before || Date.parse(e.at) - Date.parse(before.at) > GAP) && <time dateTime={e.at}>{stamp(e.at, now)}</time>}
                   <p>{e.text}</p>
-                  <Response entry={e} talk={live?.id === e.id ? live.talk : undefined} onDecide={onDecide} />
+                  <Response entry={e} talk={live?.id === e.id ? live.talk : undefined} onDecide={(yes) => { onDecide(yes); input.current?.focus(); }} />
                 </div>
               );
             })}
@@ -190,11 +193,9 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
               setText(e.target.value);
               setRefused("");
             }}
-            onCompositionStart={() => (composing.current = true)}
-            onCompositionEnd={() => (composing.current = false)}
             onKeyDown={(e) => {
               // 中文输入法选词时的回车不能当成发送
-              if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (composing(e.nativeEvent)) return;
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 send();
@@ -203,11 +204,11 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
           />
           {meter}
           {busy ? (
-            <button type="button" key="stop" className="send" aria-label="停止" title="停止" onClick={onStop}>
+            <button type="button" key="stop" className="send" aria-label="停止" title="停止" onClick={() => { onStop(); input.current?.focus(); }}>
               <Square size={12} fill="currentColor" />
             </button>
           ) : (
-            <button type="submit" key="send" className="send" aria-label="发送" disabled={!text.trim()}>
+            <button type="submit" key="send" className="send" aria-label="发送" disabled={!text.trim() || held}>
               <ArrowUp size={16} />
             </button>
           )}

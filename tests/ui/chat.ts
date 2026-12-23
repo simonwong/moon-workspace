@@ -1,10 +1,11 @@
 import { sample } from "../../src/domain/sample";
 import { browser } from "./browser";
 import type { Check } from "./run";
+import { inWindow } from "./window";
 
 /** 对话：打开收起、说一句、撤销、换空间、重开。没接 AI，听的是固定说法 */
 export async function chat(url: string, ok: Check) {
-  await Promise.all([false, true].map(async (dark) => {
+  await Promise.all([withAI(url, ok), ...[false, true].map(async (dark) => {
     const page = await browser(url, { data: sample(), dark });
     const { ev, click, type, say, esc, cmd, size } = page;
     const shot = (name: string) => page.shot(`对话${dark ? "深" : ""}-${name}`);
@@ -72,5 +73,78 @@ export async function chat(url: string, ok: Check) {
     } finally {
       await page.quit();
     }
-  }));
+  })]);
+}
+
+/** 接了 AI：答到一半断了、改了几处、换了空间，都接得住。答什么是排好的，不碰网络 */
+async function withAI(url: string, ok: Check) {
+  const page = await browser(url);
+  const { ev, until, click, say, has } = page;
+  const thread = () => ev<string>("document.querySelector('.thread')?.innerText ?? ''");
+  const next = (...turns: object[]) => ev(`void (go.ai = ${JSON.stringify(turns)})`);
+  const call = (name: string, args: object) => ({ functionCall: { id: `c${Math.random()}`, name, args } });
+  const text = (t: string) => ({ parts: [{ text: t }], end: "STOP" });
+  const typing = () => ev<boolean>("document.activeElement.id === 'composer'");
+  const list = { parts: [call("change_many", { changes: [{ do: "add_task", say: "买牛奶" }, { do: "add_task", say: "买面包" }] })], end: "STOP" };
+  try {
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: inWindow(sample(), { wait: 60, connected: true }) });
+    await page.open();
+    await until("document.querySelector('.bar')");
+    await Bun.sleep(400);
+    await click("对话");
+
+    await next({ parts: [call("change", { do: "add_task", say: "买牛奶" })], end: "STOP" }, { parts: [{ text: "说到一半" }], end: "SAFETY" });
+    await say("买牛奶");
+    ok("改完才断：说清没答完", await until("document.querySelector('.thread')?.innerText.includes('审核拦下了')"));
+    ok("说出来的还在", (await thread()).includes("说到一半"));
+    ok("改了的能撤销，也能重试", (await has("撤销")) && (await has("重试")));
+    ok("改过的不能再记一遍", !(await has("直接记下")));
+    await page.shot("对话AI-改完才断");
+    await next(text("现在说完了。"));
+    await click("重试");
+    ok("重试只把话说完", await until("document.querySelector('.thread')?.innerText.includes('现在说完了')"));
+    ok("没有再改一遍", (await thread()).split("加独立任务「买牛奶」").length === 2);
+    await click("撤销");
+    ok("撤得掉", (await thread()).includes("已撤销"));
+
+    await next(list, text("好了。"));
+    await say("都排上");
+    ok("列出清单", await until("document.querySelector('.changes')"));
+    await click("采纳");
+    ok("采纳后光标回到输入框", await typing());
+    ok("照着改了", await until("document.querySelector('.thread')?.innerText.includes('加独立任务「买面包」')"));
+
+    await next({ status: 404, message: "现在的型号用不了了，去设置换一个型号" });
+    await say("在吗");
+    ok("型号没了给路走", (await until("document.querySelector('.thread')?.innerText.includes('换一个型号')")) && (await has("去设置")));
+
+    // 换到别的空间：那边的事写明白，不让这里的话把它打断
+    await next({ parts: "这一句说得很慢，好让人来得及换到别的空间看一眼。".repeat(3).match(/.{1,2}/g)!.map((t) => ({ text: t })), end: "STOP" });
+    await say("慢慢说");
+    await click("工作");
+    await click("对话");
+    ok("那边还在答，这里说一声", await until("document.querySelector('.chat-hint')?.textContent.includes('「个人」还在回答')"));
+    await page.type("这边的事");
+    ok("这时不能发", await ev("document.querySelector('.send').disabled"));
+    await page.shot("对话AI-别的空间在答");
+    ok("那边答完就能发了", await until("!document.querySelector('.chat-hint')") && !(await ev("document.querySelector('.send').disabled")));
+    await ev("document.querySelector('#composer').select()");
+    await page.type(" ");
+    await page.esc();
+
+    // 清单在别的空间等着，打开对话就到那边去
+    await click("个人");
+    await click("对话");
+    await next(list);
+    await say("再排一次");
+    await until("document.querySelector('.changes')");
+    await click("工作");
+    await click("对话");
+    ok("打开对话就到等你确认的那边", await until("document.querySelector('.chat-panel').dataset.open === 'true' && document.querySelector('.changes')"));
+    await click("不用");
+    ok("不用后光标也在输入框", await typing());
+    ok(`没有报错${page.errors.length ? `：${page.errors[0]}` : ""}`, page.errors.length === 0);
+  } finally {
+    await page.quit();
+  }
 }

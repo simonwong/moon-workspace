@@ -139,7 +139,9 @@ func TestPlainErrors(t *testing.T) {
 		{400, `{"error":{"message":"User location is not supported for the API use."}}`, "地区"},
 		{429, `{"error":{"message":"Quota exceeded"}}`, "额度"},
 		{503, `<html>`, "暂时不可用"},
-		{400, `{"error":{"message":"Unknown field"}}`, "Unknown field"},
+		{400, `{"error":{"message":"Unknown field"}}`, "没有接受这次请求（400）"},
+		{404, `{"error":{"message":"models/gemini-old is not found for API version v1beta"}}`, "换一个型号"},
+		{400, `{"error":{"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}}`, "压成摘要"},
 		{302, ``, "没有接受"},
 	} {
 		_, _, url := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {

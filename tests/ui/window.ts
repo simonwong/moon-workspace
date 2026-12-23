@@ -12,7 +12,8 @@ export function inWindow(data: Workbench, { wait = 600, connected = false, empty
   const on = (name, f) => { (heard[name] ??= new Set()).add(f); return () => heard[name].delete(f); };
   let linked = ${connected}, model = "", rev = ${empty ? 0 : 1};
   // 测试里拨的开关：存不上的原因、别的 Mac 更新了、叫过哪些
-  const go = (globalThis.go = { broken: "", newer: false, calls: [] });
+  // ai 里排着 AI 接下来几轮怎么答，每轮 { parts, end } 或 { status, message }；没排就说那句现成的
+  const go = (globalThis.go = { broken: "", newer: false, calls: [], ai: [], told: [] });
   const sync = { state: "ok", from: "", at: ${JSON.stringify(day(0))}, why: "", since: "", bad: "" };
   const answers = {
     "Service.Load": () => ({ rev, rows: ${JSON.stringify(diff(null, data).put)}, waiting: rev ? "" : ${JSON.stringify(empty)} }),
@@ -35,7 +36,7 @@ export function inWindow(data: Workbench, { wait = 600, connected = false, empty
     "Gemini.Disconnect": () => { linked = false; },
     "Gemini.Models": () => [{ id: "gemini-helium", name: "Gemini Helium" }, { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite" }],
   };
-  const callWith = async (method, args) => { go.calls.push(method); await sleep(${wait}); return answers[method]?.(...args); };
+  const callWith = async (method, args) => { go.calls.push(method); if (method === "Desk.Tell") go.told.push(args); await sleep(${wait}); return answers[method]?.(...args); };
   globalThis.mygo = { call: (m, ...a) => callWith(m, a), callWith, on, once: on, preferences: { reduceTransparency: false }, windowActive: true, locale: "zh-CN", dir: "ltr" };
   // 装作 Go 那边发来一件事，比如菜单栏里选了哪个命令
   globalThis.fromGo = (name, ...a) => heard[name]?.forEach((f) => f(...a));
@@ -43,13 +44,16 @@ export function inWindow(data: Workbench, { wait = 600, connected = false, empty
   globalThis.fetch = async (to, init) => {
     const url = String(to?.url ?? to);
     if (!url.startsWith("ai://")) return real(to, init);
-    const parts = "先补隐私政策里的联系邮箱。它挡着提交审核，补完当天就能送审；其余两件都可以等，这周之内看一眼就行，不急着今天做。".match(/.{1,4}/gs);
+    const turn = go.ai.shift();
+    if (turn?.status) return new Response(JSON.stringify({ error: { code: turn.status, message: turn.message } }), { status: turn.status, headers: { "content-type": "application/json" } });
+    const parts = turn?.parts ?? "先补隐私政策里的联系邮箱。它挡着提交审核，补完当天就能送审；其余两件都可以等，这周之内看一眼就行，不急着今天做。".match(/.{1,4}/gs).map((text) => ({ text }));
+    const finish = turn ? turn.end : "STOP";
     const text = new TextEncoder();
     return new Response(new ReadableStream({ async start(c) {
       await sleep(${wait} * 2);
       for (const [i, t] of parts.entries()) {
         const end = i === parts.length - 1;
-        c.enqueue(text.encode("data: " + JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: t }] }, ...(end ? { finishReason: "STOP" } : {}) }], ...(end ? { usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 40, totalTokenCount: 3040 } } : {}) }) + "\\n\\n"));
+        c.enqueue(text.encode("data: " + JSON.stringify({ candidates: [{ content: { role: "model", parts: [t] }, ...(end && finish ? { finishReason: finish } : {}) }], ...(end ? { usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 40, totalTokenCount: 3040 } } : {}) }) + "\\n\\n"));
         await sleep(60);
       }
       c.close();

@@ -84,8 +84,38 @@ describe("照 AI 说的改", () => {
   });
 });
 
+test("空的名字当没写，不会把原来的清掉", () => {
+  const b = bench();
+  const q = ask(b.wb, b.mine, "改一下", NOW);
+  const go = (c: Change) => plan(q.wb, b.mine, q.id, [c], NOW);
+  const r = go({ do: "edit_project", id: b.app, name: " ", goal: "上架" });
+  if (!r.ok) throw new Error(r.why);
+  expect(r.wb.projects[b.app]).toMatchObject({ name: "甲应用", goal: "上架" });
+  expect(go({ do: "edit_task", id: b.hair, say: "" })).toMatchObject({ ok: false });
+  expect(go({ do: "add_task", say: "  " })).toEqual({ ok: false, why: "缺少 say" });
+});
+test("做成了但和想的不完全一样，照实说", () => {
+  const b = bench();
+  const urgent = run(b.wb, { do: "edit-task", id: nextOf(b.wb, b.app)!.id, patch: { priority: "high" } });
+  const q = ask(urgent, b.mine, "改一下", NOW);
+  const says = (wb: Workbench, c: Change) => { const r = plan(wb, b.mine, q.id, [c], NOW); return r.ok ? r.says[0] : r.why; };
+  expect(says(q.wb, { do: "rank", id: b.hair, where: "first" })).toBe("「剪头发」往前排，优先级更高的仍在前面");
+  expect(says(q.wb, { do: "rank", id: b.app, where: "first" })).toBe("「甲应用」排到最前");
+  expect(says(run(q.wb, { do: "pause", id: b.app }), { do: "add_task", project: "甲应用", say: "截图", later: true })).toBe("甲应用：加候选任务「截图」，项目还暂停着");
+  expect(says(q.wb, { do: "add_task", project: "甲应用", say: "截图", later: false })).toBe("甲应用：开始「截图」，排在「补上邮箱」后面");
+});
+
 describe("发给模型的内容", () => {
   const b = bench();
+  test("贴进来的一篇长文不会把别的话全挤掉", () => {
+    const wb = chatter(chatter(chatter(b.wb, b.mine, 3), b.mine, 1, "长".repeat(300_000)), b.mine, 3);
+    const h = historyOf(wb, b.mine);
+    expect(h.filter((m) => m.text.startsWith("随便聊聊")).length).toBe(6);
+    expect(h.find((m) => m.text.startsWith("长"))!.text).toContain("没有带上");
+    // 刚说的那句多带些
+    const last = historyOf(chatter(b.wb, b.mine, 1, "长".repeat(9000)), b.mine);
+    expect(last.at(-2)!.text.length).toBeGreaterThan(9000);
+  });
   test("只有当前空间的", () => {
     const text = brief(b.wb, b.wb.spaces[b.mine]!, b.app, now);
     expect(text).toContain("甲应用");
@@ -184,7 +214,7 @@ describe("上下文的用量和历史", () => {
 
 // 假的 Gemini：按顺序给出准备好的回答，并记下收到了什么
 type Part = Record<string, unknown>;
-type Turn = Part[] | { status: number; body: unknown } | "hang";
+type Turn = Part[] | { status: number; body: unknown } | { parts: Part[]; end?: string } | "hang";
 let turns: Turn[] = [];
 let got: { system: string; contents: { role: string; parts: Part[] }[]; body: any }[] = [];
 let aborted = 0;
@@ -195,14 +225,15 @@ const server = Bun.serve({
     got.push({ system: JSON.stringify(body.systemInstruction), contents: body.contents, body });
     const t = turns.shift();
     if (!t) return Response.json({ error: { code: 500, message: "没有准备这一轮" } }, { status: 500 });
-    if (t !== "hang" && !Array.isArray(t)) return Response.json(t.body, { status: t.status });
+    const [parts, end] = t === "hang" ? [[]] : Array.isArray(t) ? [t, "STOP"] : "parts" in t ? [t.parts, t.end] : [[]];
+    if (t !== "hang" && !Array.isArray(t) && "status" in t) return Response.json(t.body, { status: t.status });
     req.signal.addEventListener("abort", () => aborted++);
     const enc = new TextEncoder();
     const event = (parts: Part[], finishReason?: string) => enc.encode(`data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts }, finishReason }], ...(finishReason ? { usageMetadata: { promptTokenCount: 1000 + got.length, candidatesTokenCount: 5, totalTokenCount: 1005 + got.length } } : {}) })}\n\n`);
     return new Response(new ReadableStream({
       start(c) {
         if (t === "hang") return c.enqueue(event([{ text: "说到一半" }]));
-        t.forEach((p, i) => c.enqueue(event([p], i === t.length - 1 ? "STOP" : undefined)));
+        parts.forEach((p, i) => c.enqueue(event([p], i === parts.length - 1 ? end : undefined)));
         c.close();
       },
     }), { headers: { "content-type": "text/event-stream" } });
@@ -214,7 +245,7 @@ beforeEach(() => { turns = []; got = []; aborted = 0; });
 const call = (name: string, args: unknown): Part => ({ functionCall: { id: `c${Math.random()}`, name, args }, thoughtSignature: "sig" });
 
 /** 跑一句话。decide 是看到清单以后怎么选 */
-function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean, more: Pick<Job, "paused" | "changed" | "said"> = {}) {
+function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean | ((wb: Workbench) => Workbench), more: Pick<Job, "paused" | "changed" | "said"> = {}) {
   const q = ask(b.wb, b.mine, text, NOW);
   let wb = q.wb;
   const seen: Talk[] = [];
@@ -230,7 +261,11 @@ function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean, more:
       ...more,
     }, (t) => {
       seen.push(t);
-      if (t.state === "asking" && decide !== undefined) queueMicrotask(() => conv.decide(decide));
+      if (t.state === "asking" && decide !== undefined) queueMicrotask(() => {
+        // 点头以前，工作台又变了
+        if (typeof decide === "function") wb = decide(wb);
+        conv.decide(!!decide);
+      });
       if (t.state === "done" || t.state === "failed") resolve(t);
     });
   });
@@ -371,6 +406,71 @@ describe("和 Gemini 说话", () => {
     await t.end;
     expect(t.wb().tasks[b.hair]!.state).toBe("done");
     expect(t.wb().projects[b.app]!.paused).toBeUndefined();
+  });
+  test("采纳的清单已经过时：没有照做，也说清没有改动和为什么", async () => {
+    const b = bench();
+    turns = [[{ text: "这样改：" }, call("change_many", { changes: two })], [{ text: "" }]];
+    const t = talk(b, "都排上", (wb) => run(wb, { do: "drop-task", id: b.hair }));
+    const { text } = await t.end;
+    expect(text).toStartWith("这样改：\n没有改动：");
+    expect(tasksOf(t.wb(), b.app).length).toBe(1);
+  });
+  test("说了不用，就不能再绕过清单直接改；重新列了又点头的，不再说没有改动", async () => {
+    const b = bench();
+    turns = [[call("change_many", { changes: two })], [call("change", { do: "finish", id: b.hair })], [{ text: "那先不动。" }]];
+    const t = talk(b, "都排上", false);
+    expect(await t.end).toEqual({ state: "done", text: "那先不动。" });
+    expect(t.wb().tasks).toEqual(b.wb.tasks);
+
+    let asked = 0;
+    turns = [[call("change_many", { changes: two })], [call("change_many", { changes: [two[0]] })], [{ text: "" }]];
+    const u = talk(b, "都排上");
+    while (asked < 2) {
+      await Bun.sleep(5);
+      if (u.seen.filter((s) => s.state === "asking").length > asked) u.conv.decide(asked++ > 0);
+    }
+    expect(await u.end).toEqual({ state: "done", text: "" });
+    expect(u.wb().tasks[b.hair]!.state).toBe("done");
+  });
+  test("一次给两张清单：一张一张问，采纳哪张就只做哪张", async () => {
+    const b = bench();
+    const other = [{ do: "add_task", say: "买牛奶" }, { do: "add_task", say: "买面包" }];
+    for (const [first, second] of [[true, false], [false, true], [true, true]] as const) {
+      turns = [[call("change_many", { changes: two }), call("change_many", { changes: other })], [{ text: "好。" }]];
+      const t = talk(b, "都排上");
+      const say = [first, second];
+      let asked = 0;
+      while (asked < 2) {
+        await Bun.sleep(5);
+        if (t.seen.filter((s) => s.state === "asking").length > asked) t.conv.decide(say[asked++]!);
+      }
+      await t.end;
+      expect(t.wb().tasks[b.hair]!.state === "done").toBe(first);
+      expect(Object.values(t.wb().tasks).some((x) => x.say === "买牛奶")).toBe(second);
+    }
+  });
+  test("被审核拦下、太长截断、中途断线，都不当成答完了", async () => {
+    for (const [end, why] of [["SAFETY", "内容审核"], ["MAX_TOKENS", "太长"], [undefined, "断了"]] as const) {
+      turns = [{ parts: [{ text: "说到一半" }], end }];
+      const r = await talk(bench(), "讲讲").end;
+      expect(r).toMatchObject({ state: "failed", text: "说到一半" });
+      expect((r as { why: string }).why).toContain(why);
+      expect((r as { why: string }).why.replace("Google", "")).not.toMatch(/[a-z]{4}/);
+    }
+  });
+  test("压缩到一半被拦下，不当成压好了", async () => {
+    const wb = chatter(bench().wb, bench().mine, 10);
+    turns = [{ parts: [{ text: "定了先" }], end: "SAFETY" }];
+    await expect(compress(wb, bench().mine, adapter(undefined, server.url.href))).rejects.toThrow("内容审核");
+    turns = [{ parts: [{ text: "定了先" }], end: "MAX_TOKENS" }];
+    await expect(compress(wb, bench().mine, adapter(undefined, server.url.href))).rejects.toThrow();
+  });
+  test("没话说时回的那个句号不拿出来", async () => {
+    turns = [[{ text: "。" }]];
+    const t = talk(bench(), "接着说", undefined, { changed: true, said: "先前说的。" });
+    // 还没建好就来报的话，那头还接不住
+    expect(t.seen).toEqual([]);
+    expect(await t.end).toEqual({ state: "done", text: "先前说的。" });
   });
   test("报错说得清楚，已经说出来的话留着", async () => {
     turns = [{ status: 429, body: { error: { code: 429, message: "用得太频繁或额度已用完，稍后再试" } } }];

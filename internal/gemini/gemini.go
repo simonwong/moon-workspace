@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -233,7 +235,7 @@ func read(body io.Reader) string {
 	return e.Error.Message
 }
 
-// plain 把 Google 的报错换成能照着办的话，认不出的原样给。
+// plain 把 Google 的报错换成能照着办的话，认不出的给个编号，原文写进日志。
 func plain(status int, message string) string {
 	switch {
 	case strings.Contains(message, "location is not supported"):
@@ -244,8 +246,11 @@ func plain(status int, message string) string {
 		return "用得太频繁或额度已用完，稍后再试"
 	case status >= 500:
 		return "Google 暂时不可用，稍后再试"
-	case message != "":
-		return "Google 没有接受：" + message
+	case status == http.StatusNotFound:
+		return "现在的型号用不了了，去设置换一个型号"
+	case strings.Contains(message, "exceeds the maximum number of tokens"):
+		return "这次带上的内容太多，先把更早的对话压成摘要"
 	}
-	return "Google 没有接受这次请求"
+	log.Printf("Google 没有接受（%d）：%s", status, message)
+	return fmt.Sprintf("Google 没有接受这次请求（%d）", status)
 }

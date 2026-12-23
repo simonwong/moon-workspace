@@ -3,7 +3,7 @@ import { isMyGo } from "mygo-runtime";
 import { useEffect, useRef, useState } from "react";
 import { useAssistant } from "./ai/useAssistant";
 import { listen } from "./domain/listen";
-import { type Op, type Workbench, apply, applyFor, ask, digest, memoriesOf } from "./domain/model";
+import { type Entry, type Op, type Workbench, answer as reply, apply, applyFor, ask, digest, memoriesOf } from "./domain/model";
 import { type Bench, type Trouble, isTest } from "./domain/store";
 import { spacesOf, threadOf } from "./domain/view";
 import { Desk, events } from "./mygo";
@@ -13,6 +13,7 @@ import { Chat } from "./ui/Chat";
 import { Context, Ring } from "./ui/Context";
 import { Button, IconButton, Menu, type MenuItem } from "./ui/controls";
 import { pulse } from "./ui/DotField";
+import { composing } from "./ui/keys";
 import { atOnce, useSlideIn } from "./ui/motion";
 import { Seek } from "./ui/Seek";
 import { Segmented } from "./ui/Segmented";
@@ -72,7 +73,11 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   const [news, setNews] = useState<string | null>(null);
   /** 对话面板开着的时候，里面是哪个空间 */
   const watching = useRef<string | null>(null);
-  const ai = useAssistant(box, setWb, (l) => {
+  const ai = useAssistant(box, (w) => {
+    // AI 刚改了一处，页面上那条“撤销”说的已经不是最后一步了
+    if (w.changes !== box.current.changes) setLast(null);
+    setWb(w);
+  }, (l) => {
     setAsked(l.id);
     if (l.spaceId !== watching.current) setNews(l.spaceId);
     // 窗口收着的时候，用系统通知说一声；等确认的，窗口开着但人不在也说
@@ -80,7 +85,11 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     if (!isMyGo() || !(document.hidden || (talk.state === "asking" && !document.hasFocus()))) return;
     if (talk.state === "asking") void Desk.tell(`${talk.changes.length} 处改动等你确认`, talk.changes.join("\n"));
     else if (talk.state === "failed") void Desk.tell("没有答完", talk.why);
-    else if (talk.text) void Desk.tell("答完了", [...talk.text].slice(0, 80).join(""));
+    else {
+      const did = box.current.entries.find((e) => e.id === l.id);
+      const body = talk.text || (did?.undone ? "" : did?.tell);
+      if (body) void Desk.tell(talk.text ? "答完了" : "改好了", [...body].slice(0, 80).join(""));
+    }
   }, () => {
     bench.save(box.current);
     return bench.settled();
@@ -89,19 +98,21 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   useEffect(() => {
     if (ai.busy && isMyGo()) void Desk.ask();
   }, [ai.busy]);
-  const waiting = ai.live?.talk.state === "asking";
+  const { waiting } = ai;
   useEffect(() => (isMyGo() ? void Desk.wait(waiting) : undefined), [waiting]);
-  const sync = useSync(bench, reopen, ai.busy || ai.squeezing || !!ai.live);
+  const sync = useSync(bench, reopen, ai.busy || ai.squeezing || waiting);
   const openChat = (on: boolean) => {
     setChat(on);
     if (!on) return setSheet(null);
     // 等着的事在另一个空间，就到那边去
-    const from = ai.live?.talk.state === "asking" ? ai.live.spaceId : news;
+    const from = waiting ? ai.live!.spaceId : news;
     setNews(null);
-    if (from && from !== space.id && wb.spaces[from]) {
-      setWb({ ...wb, activeSpaceId: from });
-      go({ page: "home" });
-    }
+    if (from && from !== space.id) visit(from);
+  };
+  const visit = (id: string) => {
+    if (!wb.spaces[id]) return;
+    setWb({ ...wb, activeSpaceId: id });
+    go({ page: "home" });
   };
 
   const closeSheet = () => {
@@ -165,7 +176,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     const heard = listen(wb, text, new Date(), route.id);
     // 新建空间本机就听得懂，其余的接了 AI 就交给它
     if (ai.connected && heard.op.do !== "space") {
-      const q = ask(wb, space.id, text.trim(), new Date().toISOString());
+      const q = ask(wb, space.id, text.trim(), new Date().toISOString(), route.id);
       setWb(q.wb);
       setLast(null);
       setAsked(q.id);
@@ -178,12 +189,15 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     if (heard.op.do === "space" || query !== null || route.page === "ended") go({ page: "home" });
   };
 
-  /** 没答上的那句，照本机的固定说法处理 */
-  const takeDown = (id: string) => {
-    const { op } = listen(wb, wb.entries.find((e) => e.id === id)!.text, new Date(), route.id);
-    const r = applyFor(wb, id, ["text" in op ? { ...op, text: undefined } as Op : op], new Date().toISOString());
+  /** 没答上的那句，照本机的固定说法处理。“明天”从说的那天算，“它”是说的时候看着的那个 */
+  const takeDown = (e: Entry) => {
+    const { op } = listen(wb, e.text, new Date(e.at), e.about);
+    const r = applyFor(wb, e.id, ["text" in op ? { ...op, text: undefined } as Op : op], new Date().toISOString());
+    if (r.refused) return setLast({ tell: r.tell, refused: true, spoken: true });
     ai.forget();
-    if (!r.refused) setWb(r.wb);
+    setLast(null);
+    setAsked(e.id);
+    setWb(reply(r.wb, e.id, e.reply));
   };
 
   /** 菜单栏和快捷键走同一条路 */
@@ -234,7 +248,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
         // 不用鼠标也能回答：数字对应第几个按钮
         const answers = document.querySelectorAll<HTMLButtonElement>(":is(.words, .project-head, .task) > .answers > .btn:not([data-tone=ghost]), .project-bar > .answers > .btn:not([data-tone=ghost])");
         answers[Number(e.key) - 1]?.click();
-      } else if (e.key === "Escape" && !e.isComposing) {
+      } else if (e.key === "Escape" && !composing(e)) {
         if (sheet) closeSheet();
         else if (chat) {
           openChat(false);
@@ -257,16 +271,23 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   const thread = threadOf(wb, space.id);
   const latest = thread.at(-1);
   const talk = ai.live?.id === latest?.id ? ai.live?.talk : undefined;
-  // 没答上：什么都没改过的可以重来
-  const stuck = latest && !latest.tell && !latest.undone && (talk ? talk.state === "failed" : !latest.reply);
+  const undoIt = latest?.tell && wb.changes.at(-1)?.entries.includes(latest.id) ? <NoticeActions notice={{ tell: "", undo: true }} {...answer} onUndo={() => void runOn(wb, { do: "undo" }, { spoken: true })} /> : undefined;
+  // 没答上或没答完，都可以重来。已经改了的不会再改一遍，也还能撤销
+  const why = talk?.state === "failed" ? talk.why : talk ? undefined : latest?.cut;
+  const stuck = latest && !latest.undone && (why !== undefined || (!talk && !latest.tell && !latest.reply));
   const chatActions = stuck ? (
     <>
-      {ai.connected && <Button tone="ghost" onClick={() => { setAsked(latest.id); void ai.start(latest.id, space.id, route.id); }}>重试</Button>}
-      <Button tone="ghost" onClick={() => takeDown(latest.id)}>直接记下</Button>
+      {ai.connected && !ai.busy && <Button tone="ghost" onClick={() => { setAsked(latest.id); setLast(null); void ai.start(latest.id, space.id, latest.about); }}>重试</Button>}
+      {!latest.tell && <Button tone="ghost" onClick={() => takeDown(latest)}>直接记下</Button>}
+      {/* 再试也一样，得先换密钥或型号 */}
+      {why && /密钥|型号/.test(why) && <Button tone="ghost" onClick={() => command("settings")}>去设置</Button>}
+      {undoIt}
     </>
   ) : last?.spoken && (last.undo || last.asTask) ? <NoticeActions notice={last} {...answer} />
-    : latest && latest.id === asked && !talk && wb.changes.at(-1)?.entries.includes(latest.id) ? <NoticeActions notice={{ tell: "", undo: true }} {...answer} onUndo={() => void runOn(wb, { do: "undo" }, { spoken: true })} />
+    : latest?.id === asked && !talk ? undoIt
     : undefined;
+  /** AI 正忙着另一个空间的事。一次只答一句，在这里先别说，免得把那边的打断 */
+  const away = ai.live && ai.live.spaceId !== space.id && (ai.busy || waiting) ? wb.spaces[ai.live.spaceId] : undefined;
   const state = ai.live?.talk.state;
   const mood = state === "asking" ? "ask"
     : ai.acting ? "work"
@@ -332,9 +353,15 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
         placeholder={project ? `说说 ${project.name} 的进展` : task ? "说说这个任务的进展" : ai.connected ? "问先做什么，或者说说进展" : "说说进展，或者刚想到的事"}
         actions={chatActions}
         live={ai.live ?? undefined}
-        busy={ai.busy}
+        busy={ai.busy && !away}
+        held={!!away}
         mood={mood}
-        hint={ai.connected === false && (
+        hint={away ? (
+          <div className="chat-hint">
+            <span>「{away.name}」{waiting ? "有改动等你确认" : "还在回答"}</span>
+            {waiting ? <Button tone="ghost" onClick={() => visit(away.id)}>去看看</Button> : <Button tone="ghost" onClick={ai.stop}>停止</Button>}
+          </div>
+        ) : ai.connected === false && (
           <div className="chat-hint">
             <span>没接 AI，只听得懂固定说法</span>
             <Button tone="ghost" onClick={() => command("settings")}>接入 Gemini</Button>

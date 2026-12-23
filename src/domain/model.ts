@@ -62,6 +62,10 @@ export interface Entry {
   spaceId?: string;
   /** 接了 AI 时，它怎么回答的 */
   reply?: string;
+  /** 没答完的原因。reply 里是断开以前说出来的 */
+  cut?: string;
+  /** 说这句时正看着哪个项目或任务，重试时还按它 */
+  about?: string;
 }
 
 /** 以后聊天一直用得上的一句话。各空间记各自的 */
@@ -649,15 +653,15 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
 }
 
 /** 对话里问 AI 的一句。先记下原话，答不答得上来都不会丢；没改东西，所以不算一步 */
-export function ask(wb: Workbench, spaceId: string, text: string, now: string): { wb: Workbench; id: string } {
-  const e: Entry = { id: `x${wb.seq + 1}`, at: now, text, spaceId };
+export function ask(wb: Workbench, spaceId: string, text: string, now: string, about?: string): { wb: Workbench; id: string } {
+  const e: Entry = { id: `x${wb.seq + 1}`, at: now, text, spaceId, ...(about && { about }) };
   return { wb: { ...wb, seq: wb.seq + 1, entries: [...wb.entries, e] }, id: e.id };
 }
 
 const setEntry = (wb: Workbench, id: string, patch: Partial<Entry>): Workbench => ({
   ...wb, entries: wb.entries.map((e) => (e.id === id ? { ...e, ...patch } : e)),
 });
-export const answer = (wb: Workbench, id: string, reply: string) => setEntry(wb, id, { reply });
+export const answer = (wb: Workbench, id: string, reply: string | undefined, cut?: string) => setEntry(wb, id, { reply, cut });
 
 /** 换上新的摘要；null 是去掉，回到原文 */
 export function digest(wb: Workbench, spaceId: string, d: Digest | null): Workbench {

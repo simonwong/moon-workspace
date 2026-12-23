@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { composing } from "./keys";
 
 /** 点一下就能改的一句话，改的时候字的大小、换行和占的地方都不变。回车或移开保存，Esc 放弃 */
 export function Editable({ value, label, hint, start = false, onSave }: { value?: string; label: string; hint: string; /** 一出现就在改 */ start?: boolean; onSave: (v: string) => void }) {
@@ -36,7 +37,7 @@ export function Editable({ value, label, hint, start = false, onSave }: { value?
         setEditing(false);
       }}
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
+        if (composing(e.nativeEvent)) return;
         if (e.key === "Enter") {
           e.preventDefault();
           e.currentTarget.blur();

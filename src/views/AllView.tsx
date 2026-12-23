@@ -6,6 +6,7 @@ import { type Space, type Task, type Workbench, activityOf, underwayOf } from ".
 import { ACTIVITY, DENSITY, allOf, areasOf, lineOf } from "../domain/view";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
+import { composing } from "../ui/keys";
 import { type Open, type Run, Level, Orb } from "./shared";
 
 export function AllView({ wb, space, now, notice, run, open }: { wb: Workbench; space: Space; now: Date; notice: ReactNode; run: Run; open: Open }) {
@@ -30,7 +31,7 @@ export function AllView({ wb, space, now, notice, run, open }: { wb: Workbench; 
                   if (name && name !== g.name) run({ do: "rename-area", id: g.id!, name });
                   setRenaming(null);
                 }}
-                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.currentTarget.blur()}
+                onKeyDown={(e) => e.key === "Enter" && !composing(e.nativeEvent) && e.currentTarget.blur()}
               />
             ) : (
               <h2>{g.name}</h2>
@@ -149,7 +150,7 @@ function NewForm({ what, max, close, onMake, children }: { what: string; max: nu
         close();
       }}
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        if (e.key !== "Escape" || composing(e.nativeEvent)) return;
         e.stopPropagation();
         close();
       }}

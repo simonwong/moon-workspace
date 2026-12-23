@@ -1,6 +1,7 @@
 import { Search } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { IconButton } from "./controls";
+import { composing } from "./keys";
 
 const WIDE = 240;
 const NARROW = 160;
@@ -58,7 +59,7 @@ export function Seek({ open, query, onOpen, onQuery, onClose }: Props) {
         onChange={(e) => onQuery(e.target.value)}
         onBlur={() => !query.trim() && onClose()}
         onKeyDown={(e) => {
-          if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+          if (e.key !== "Escape" || composing(e.nativeEvent)) return;
           e.stopPropagation();
           onClose();
         }}

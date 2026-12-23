@@ -107,9 +107,13 @@ export const brief = (wb: Workbench, space: Space, about: string | undefined, no
   [ROLE, benchLines(wb, space, about, now), memoryLines(wb, space.id), digestLines(wb, space.id)].filter(Boolean).join("\n\n");
 
 export interface Said { role: "user" | "assistant"; text: string }
-const saidAs = (e: Entry): Said[] => {
+/** 前面聊过的，一段最多带这么长；刚说的那段放宽，多半正要接着问它。不设限，贴进来的一篇长文会把别的全挤掉 */
+const LONG = 4000;
+const LONGEST = 20_000;
+const trim = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…（后面还有 ${s.length - n} 个字，没有带上）` : s);
+const saidAs = (e: Entry, n = LONG): Said[] => {
   const did = e.tell && (e.undone ? `（做了又被用户撤销：${e.tell}）` : `（已改：${e.tell}）`);
-  return [{ role: "user", text: e.text }, { role: "assistant", text: [e.reply, did].filter(Boolean).join("\n") || "（没有回答上）" }];
+  return [{ role: "user", text: trim(e.text, n) }, { role: "assistant", text: [e.reply && trim(e.reply, n), did, e.reply && e.cut && "（说到这里断了）"].filter(Boolean).join("\n") || "（没有回答上）" }];
 };
 
 /** 摘要之后说过的，到 before 为止。改过什么也算说过 */
@@ -125,7 +129,7 @@ export function historyOf(wb: Workbench, spaceId: string, before?: string): Said
   const out: Said[][] = [];
   let left = MOST;
   for (const e of since(wb, spaceId, before).reverse()) {
-    const both = saidAs(e);
+    const both = saidAs(e, out.length ? LONG : LONGEST);
     left -= sum(both.map((m) => tokens(m.text)));
     if (left < 0) break;
     out.unshift(both);
@@ -135,7 +139,7 @@ export function historyOf(wb: Workbench, spaceId: string, before?: string): Said
 
 /** 现在压缩的话，会压掉哪几句 */
 export const foldable = (wb: Workbench, spaceId: string): Entry[] => since(wb, spaceId).slice(0, -KEEP);
-export const script = (es: Entry[]) => es.flatMap(saidAs).map((m) => `${m.role === "user" ? "用户" : "你"}：${m.text}`).join("\n");
+export const script = (es: Entry[]) => es.flatMap((e) => saidAs(e)).map((m) => `${m.role === "user" ? "用户" : "你"}：${m.text}`).join("\n");
 
 const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 /** 估一段文字多少 token：汉字约 0.7 个，其他约 4 个字符一个。发过一次以后，再按 Google 报的实际数校准 */

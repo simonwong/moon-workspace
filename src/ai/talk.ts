@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Change } from "./changes";
 import type { Said } from "./context";
 import type { adapter } from "./gemini";
+import { FILTERED } from "./model";
 
 export type Outcome = { ok: true; tell: string } | { ok: false; why: string };
 const Outcome = z.object({ ok: z.boolean(), tell: z.string().optional(), why: z.string().optional() });
@@ -54,32 +55,46 @@ export class Conversation {
   private now: Talk = { state: "running", text: "" };
   private began = false;
   private stopped = false;
-  private agreed = false;
-  private changedOnce = false;
+  /** 点了头、还没去做的清单，记的是哪一次调用 */
+  private agreed = new Set<string>();
+  /** 改过一处，或者看过清单以后，再改什么都得先列清单 */
+  private listOnly: string | null = null;
+  /** 点了头，可是那时已经做不成了 */
+  private stale: string | null = null;
+  /** Google 把后面的话拦下了 */
+  private filtered = false;
   /** 清单没被采纳时已经说了什么。之后没再说别的，就补一句没有改动 */
   private turnedDown: string | null = null;
   /** 已经答复过的清单，免得同一张答两次 */
   private answered = new Set<string>();
 
   constructor(private job: Job, private report: (t: Talk) => void) {
-    this.changedOnce = !!job.changed;
+    // 构造时就会先看一眼，这时和已经说出来的一样，不用报
+    if (job.said) this.now = { state: "running", text: job.said };
+    const did = "这一轮已经改过一处。其余的一次放进 change_many";
+    if (job.changed) this.listOnly = did;
+    const change = (changes: Change[], asked: boolean) => {
+      const r = job.change(changes, asked);
+      if (r.ok) { this.listOnly = did; this.turnedDown = this.stale = null; }
+      return r;
+    };
     const tools = [
       one.server((c) => {
         // 一次只改一处是规矩，不靠模型自觉
-        if (this.changedOnce) return { ok: false, why: "这一轮已经改过一处。其余的一次放进 change_many" };
-        const r = job.change([c], false);
-        this.changedOnce = r.ok;
-        return r;
+        return this.listOnly ? { ok: false, why: this.listOnly } : change([c], false);
       }),
-      many.server(({ changes }) => {
-        const agreed = this.agreed;
-        this.agreed = false;
-        if (agreed) return job.change(changes, true);
-        const single = changes.length === 1 && !this.changedOnce;
+      many.server(({ changes }, ctx) => {
+        if (this.agreed.delete(ctx?.toolCallId ?? "")) {
+          const r = change(changes, true);
+          if (!r.ok) this.stale = r.why;
+          return r;
+        }
+        const single = changes.length === 1 && !this.listOnly;
         return { ok: false, why: single ? "只有一处，用 change" : "清单里有做不成的，核对编号和当前状态后重新列一次" };
       }),
     ];
     let counted = false;
+    const filtered = (yes: boolean) => void (this.filtered = yes);
     const reply = async function* (input: unknown, signal: AbortSignal | undefined) {
       const { messages, threadId, runId, parentRunId, resume } = await chatParamsFromRequestBody(input);
       const abortController = new AbortController();
@@ -94,7 +109,12 @@ export class Conversation {
         modelOptions: { thinkingConfig: { thinkingLevel: "MEDIUM" } } as never,
         abortController,
         // 只数第一轮：后面几轮还带着工具的结果
-        middleware: [{ name: "count", onUsage: (_, u) => { if (!counted && u.promptTokens) job.counted?.(u.promptTokens); counted = true; } }],
+        middleware: [{
+          name: "watch",
+          onUsage: (_, u) => { if (!counted && u.promptTokens) job.counted?.(u.promptTokens); counted = true; },
+          // 被拦下的也算正常结束，不留神就当成答完了
+          onFinish: (_, f) => filtered(f.finishReason === "content_filter"),
+        }],
         debug: false,
       });
     };
@@ -118,9 +138,17 @@ export class Conversation {
       .filter((m) => m.role === "assistant")
       .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.content.trim()] : [])));
     return [this.job.said ?? "", ...now]
-      .filter(Boolean)
+      // 没话说时模型会回一个句号
+      .filter((s) => s && !/^[。.]$/.test(s))
       .join("\n")
       .replaceAll("**", "");
+  }
+
+  /** 等着答复的下一张清单。一次可能给好几张，一张一张来 */
+  private pending() {
+    return this.client.getSnapshot().interruptState.interrupts.find((i) => i.kind === "tool-approval" && !this.answered.has(i.id)) as
+      | Extract<ReturnType<typeof this.client.getSnapshot>["interruptState"]["interrupts"][number], { kind: "tool-approval" }>
+      | undefined;
   }
 
   private look() {
@@ -130,11 +158,11 @@ export class Conversation {
     if (this.stopped) return this.say({ state: "done", text });
     if (s.error) return this.say({ state: "failed", text, why: plain(s.error) });
     if (s.isLoading || s.interruptState.resuming || !this.began) return this.say({ state: "running", text });
-    const ask = s.interruptState.interrupts.find((i) => i.kind === "tool-approval");
-    if (!ask) return this.say({ state: "done", text });
-    if (!ask.canResolve || this.answered.has(ask.id)) return;
+    if (!s.interruptState.interrupts.length) return this.say(this.filtered ? { state: "failed", text, why: FILTERED } : { state: "done", text });
+    const ask = this.pending();
+    if (!ask?.canResolve) return;
     const { changes } = z.object({ changes: z.array(Change) }).parse(ask.originalArgs);
-    const lines = changes.length > 1 || this.changedOnce ? this.job.preview(changes) : null;
+    const lines = changes.length > 1 || this.listOnly ? this.job.preview(changes) : null;
     // 做不成的清单不拿给用户看，直接退回去让它改
     if (lines) this.say({ state: "asking", text, changes: lines });
     else {
@@ -144,7 +172,8 @@ export class Conversation {
   }
 
   private say(t: Talk) {
-    if (t.state === "done" && this.turnedDown === t.text) t = { ...t, text: [t.text, "没有改动。"].filter(Boolean).join("\n") };
+    const none = this.stale ? `没有改动：${this.stale}` : this.turnedDown === t.text ? "没有改动。" : "";
+    if (t.state === "done" && none) t = { ...t, text: [t.text, none].filter(Boolean).join("\n") };
     if (JSON.stringify(t) === JSON.stringify(this.now)) return;
     this.now = t;
     this.report(t);
@@ -152,10 +181,11 @@ export class Conversation {
   }
 
   decide(yes: boolean) {
-    const ask = this.client.getSnapshot().interruptState.interrupts.find((i) => i.kind === "tool-approval");
+    const ask = this.pending();
     if (this.now.state !== "asking" || !ask?.canResolve) return;
-    this.agreed = yes;
-    if (!yes) this.turnedDown = this.now.text;
+    if (yes) this.agreed.add(ask.toolCallId);
+    else this.turnedDown = this.now.text;
+    this.listOnly ??= "用户刚看过清单。再要改，放进 change_many，先给用户看";
     this.answered.add(ask.id);
     this.now = { state: "running", text: this.now.text };
     this.report(this.now);
@@ -193,5 +223,16 @@ export function plain(e: Error): string {
   } catch {
     // 不是 JSON，落到下面
   }
-  return /[一-龥]/.test(e.message) ? e.message : `没有答完：${e.message}`;
+  if (/[一-龥]/.test(e.message)) return e.message;
+  // 原文留给查问题的人
+  console.warn(e);
+  return WHY.find(([re]) => re.test(e.message))?.[1] ?? "没有答完，再试一次";
 }
+
+/** 适配器自己报的错是英文 */
+const WHY: [RegExp, string][] = [
+  [/maximum token limit/i, "回答太长，后面的断了"],
+  [/without a finishReason|network|fetch|load failed|terminated|socket|connection/i, "连接断了，没有答完"],
+  [/blockReason/, "Google 的内容审核没有放行这句话"],
+  [/function call/i, "没有改成，再试一次"],
+];
