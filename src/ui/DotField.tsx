@@ -3,7 +3,7 @@ import { MOVE_MS, isStill, loop, spring } from "./motion";
 
 /**
  * 点阵背景。位置都从页面上量：
- * - [data-orb]：圆点，宽度的一半是半径，data-density 是疏密，data-current 是今天那件，data-form 是别的形状（见 FORMS）。
+ * - [data-orb]：圆点，宽度的一半是半径，data-density 是疏密，data-current 是今天那件。
  * - [data-clear]：文字区，值是淡出的宽度；data-band 表示整行都让开，data-up 表示一直让到顶，data-down 一直让到底。
  *
  * 点阵会回应指针，三件事都很轻，停手就静下来：
@@ -27,7 +27,6 @@ interface Orb extends Hand {
   density: number;
   current: boolean;
   linked: boolean;
-  form: keyof typeof FORMS | null;
 }
 interface Clear {
   x: number;
@@ -44,14 +43,6 @@ interface Scene {
   colors: [halo: string, core: string, accent: string];
   dark: boolean;
 }
-
-/** 圆以外的形状：几根胖线段（两端一样就是球）拼在一起，单位是宽度的一半 */
-type Part = readonly [ax: number, ay: number, bx: number, by: number, r: number];
-const FORMS = {
-  cloud: [[-0.7, 0.36, 0.7, 0.36, 0.3], [-0.52, 0.04, -0.52, 0.04, 0.38], [0.14, -0.2, 0.14, -0.2, 0.48], [0.64, 0.16, 0.64, 0.16, 0.34]],
-} satisfies Record<string, readonly Part[]>;
-const BALL: readonly Part[] = [[0, 0, 0, 0, 1]];
-const partsOf = (o: Orb) => (o.form ? FORMS[o.form] as readonly Part[] : BALL);
 
 const bayer2 = (x: number, y: number) => (x / 2 + y * y * 0.75) % 1;
 const BAYER = Array.from({ length: 64 }, (_, i) => {
@@ -88,18 +79,14 @@ function measure(root: HTMLElement): Scene {
   const orbs = [...root.querySelectorAll<HTMLElement>("[data-orb]")]
     .map((el): Orb => {
       const b = el.getBoundingClientRect();
-      const r = b.width / 2;
-      // 只有几个点大的，不对齐格子就会一个一个样；最小的正好一个点
-      const at = (v: number) => (r < PITCH ? (Math.floor(v / PITCH) + 0.5) * PITCH : r < 12 ? Math.round(v / PITCH) * PITCH : v);
       return {
         id: el.dataset.orb ?? "",
-        x: at(b.left - base.left + b.width / 2),
-        y: at(b.top - base.top + b.height / 2),
-        r,
+        x: b.left - base.left + b.width / 2,
+        y: b.top - base.top + b.height / 2,
+        r: b.width / 2,
         density: Number(el.dataset.density),
         current: el.dataset.current === "true",
         linked: el.dataset.linked === "true",
-        form: (el.dataset.form as Orb["form"]) ?? null,
       };
     })
     .filter((o) => o.r > 0);
@@ -133,26 +120,10 @@ interface Cells {
   /** 当光晕时有多密。当圆面时现算，见 shade */
   d: Float32Array;
   gate: Float32Array;
-  /** 靠着哪个圆（连线上的是 -1），离它的边多远，里面是负的 */
+  /** 靠着哪个圆（连线上的是 -1），离圆心多远 */
   orb: Int16Array;
-  edge: Float32Array;
+  len: Float32Array;
   heat: Float32Array;
-}
-
-/** 从线段上最近的一点指过来 */
-function off(x: number, y: number, ax: number, ay: number, bx: number, by: number): [number, number] {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const t = clamp01(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1));
-  return [x - ax - dx * t, y - ay - dy * t];
-}
-
-/** 离形状的边多远，里面是负的 */
-function edgeOf(o: Orb, qx: number, qy: number): number {
-  if (!o.form) return Math.hypot(qx, qy) - o.r;
-  let e = Infinity;
-  for (const [ax, ay, bx, by, r] of partsOf(o)) e = Math.min(e, Math.hypot(...off(qx / o.r, qy / o.r, ax, ay, bx, by)) - r);
-  return e * o.r;
 }
 
 /**
@@ -160,20 +131,9 @@ function edgeOf(o: Orb, qx: number, qy: number): number {
  * 浅色下点比底暗，受光的地方疏；深色下点比底亮，反过来，背光的地方疏。
  */
 function shade(o: Orb, qx: number, qy: number, light: { x: number; y: number }, dark: boolean): number {
-  // 几块叠着时，照到的是最靠前的那块
-  let nx = 0;
-  let ny = 0;
-  let nz = 0;
-  let front = -1;
-  for (const [ax, ay, bx, by, r] of partsOf(o)) {
-    const [px, py] = off(qx / o.r, qy / o.r, ax, ay, bx, by);
-    const up = r * r - px * px - py * py;
-    if (up <= front) continue;
-    front = up;
-    nx = px / r;
-    ny = py / r;
-    nz = Math.sqrt(Math.max(0, up)) / r;
-  }
+  const nx = qx / o.r;
+  const ny = qy / o.r;
+  const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
   const lz = Math.sqrt(Math.max(0, 1 - light.x * light.x - light.y * light.y));
   const lit = nx * light.x + ny * light.y + nz * lz;
   const thin = dark ? smooth(-0.8, 0.15, -lit) : smooth(0.35, 1, lit);
@@ -207,13 +167,13 @@ function raster(s: Scene): Cells {
         const halo = spread(o.r);
         const limit = o.r + halo;
         if (qx > limit || qx < -limit || qy > limit || qy < -limit) continue;
-        const edge = edgeOf(o, qx, qy);
-        const glow = (0.18 + 0.32 * o.density) * clamp01(1 - edge / halo) ** 1.8;
-        if (edge >= 0 && (inside || glow <= v)) continue;
+        const len = Math.hypot(qx, qy);
+        const glow = (0.18 + 0.32 * o.density) * clamp01(1 - (len - o.r) / halo) ** 1.8;
+        if (len >= o.r && (inside || glow <= v)) continue;
         v = glow;
         on = i;
-        dist = edge;
-        inside = edge < 0;
+        dist = len;
+        inside = len < o.r;
       }
       if (!inside) {
         for (let i = 1; i < chain.length; i++) {
@@ -237,7 +197,7 @@ function raster(s: Scene): Cells {
       n++;
     }
   }
-  return { n, x, y, d, gate, orb, edge: far, heat: new Float32Array(n) };
+  return { n, x, y, d, gate, orb, len: far, heat: new Float32Array(n) };
 }
 
 function paint(canvas: HTMLCanvasElement, s: Scene, c: Cells, bodies: Body[], light: { x: number; y: number }) {
@@ -263,10 +223,10 @@ function paint(canvas: HTMLCanvasElement, s: Scene, c: Cells, bodies: Body[], li
     let y = c.y[i]!;
     let v = c.d[i]! + c.heat[i]! * WARM * smooth(0, 0.12, c.d[i]!);
     let half = DOT / 2;
-    const inside = o && b && c.edge[i]! < 0;
+    const inside = o && b && c.len[i]! < o.r;
     if (inside) {
       v = shade(o, x - o.x, y - o.y, light, s.dark);
-      half *= clamp01(1 - (c.edge[i]! + o.r * tight) / PITCH);
+      half *= clamp01(1 - (c.len[i]! - o.r * (1 - tight)) / PITCH);
       x += b.x;
       y += b.y;
     }

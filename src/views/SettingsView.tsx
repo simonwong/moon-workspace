@@ -1,5 +1,5 @@
 import { Ellipsis, KeyRound, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Place } from "../App";
 import type { useAssistant } from "../ai/useAssistant";
 import { MODEL } from "../ai/model";
@@ -7,7 +7,7 @@ import { addDays, stamp, toDay } from "../domain/dates";
 import { type Backup, Gemini, type Model, Service, type Sync } from "../mygo";
 import type { useSync } from "../sync";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
-import { DotField } from "../ui/DotField";
+import { type Shape, Icon, calendar, cloud, gemini } from "../ui/icons";
 
 const KEY_PAGE = "https://aistudio.google.com/apikey";
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -39,11 +39,10 @@ interface Props {
   place: Place;
 }
 
-/** 接哪个 AI、要不要同步、恢复到哪天。每项画成自己的样子，看形状就知道现在怎样 */
+/** 接哪个 AI、要不要同步、恢复到哪天。每项的图标说明现在怎样：实心是在用，空心是没在用 */
 export function SettingsView({ ai, sync, now, place }: Props) {
   return (
     <section className="scene" data-layout="spaces">
-      <DotField />
       <ul className="spaces settings">
         <GeminiPart ai={ai} />
         <SyncPart sync={sync} now={now} shared={ai.shared} />
@@ -53,23 +52,13 @@ export function SettingsView({ ai, sync, now, place }: Props) {
   );
 }
 
-/** 点阵里的一个形状，位置相对图的左上角 */
-function Orb({ id, x, y, size, density = 1, cloud }: { id: string; x: number; y: number; size: number; density?: number; cloud?: boolean }) {
-  return (
-    <span
-      data-orb={id}
-      data-density={density}
-      data-form={cloud ? "cloud" : undefined}
-      style={{ left: x, top: y, width: size, height: cloud ? size * 0.7 : size }}
-    />
-  );
-}
-
-function Part({ figure, name, state, menu, children }: { figure: ReactNode; name: string; state: string; menu?: ReactNode; children: ReactNode }) {
+/** as 是图标的状态，变了就淡入新的；null 是还没问到 */
+function Part({ as, shape, name, state, menu, children }: { as: string | null; shape: () => Shape; name: string; state: string; menu?: ReactNode; children: ReactNode }) {
+  const icon = useMemo(() => (as === null ? null : shape()), [as]);
   return (
     <li>
-      <div className="figure" aria-hidden="true">{figure}</div>
-      <div data-clear="20" data-band>
+      <Icon key={as} shape={icon} />
+      <div>
         <header>
           <div>
             <h2>{name}</h2>
@@ -105,13 +94,8 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
 
   return (
     <Part
-      // 双子座：你和它。没接上时，第二颗只有个影子
-      figure={
-        <>
-          <Orb id="gemini-1" x={0} y={40} size={72} />
-          <Orb id="gemini-2" x={104} y={0} size={48} density={connected ? 1 : 0.06} />
-        </>
-      }
+      as={connected === null ? null : connected ? "on" : "off"}
+      shape={() => gemini(!!connected)}
       name="Gemini"
       state={connected ? "已接入" : connected === null ? "" : "没有接入"}
       menu={connected && (
@@ -195,15 +179,9 @@ function syncText(s: Sync | null, now: Date): string {
 function SyncPart({ sync, now, shared }: { sync: Props["sync"]; now: Date; shared: boolean }) {
   const { state: s } = sync;
   const act = useDoing();
-  // 两边都改过，云就成了两朵
-  const figure = s?.state === "split" ? (
-    <>
-      <Orb id="icloud" x={0} y={40} size={104} cloud />
-      <Orb id="icloud-2" x={120} y={4} size={88} density={0.5} cloud />
-    </>
-  ) : <Orb id="icloud" x={0} y={8} size={144} density={s?.state === "ok" || s?.state === "newer" ? 1 : s?.state === "failed" ? 0.5 : 0.06} cloud />;
+  const look = !s ? null : s.state === "split" || s.state === "failed" ? s.state : s.state === "ok" || s.state === "newer" ? "on" : "off";
   return (
-    <Part figure={figure} name="iCloud 同步" state={syncText(s, now)}>
+    <Part as={look} shape={() => cloud(look!)} name="iCloud 同步" state={syncText(s, now)}>
       {s && s.state !== "none" && (
         <div className="setting">
           <span>同步</span>
@@ -246,14 +224,11 @@ function BackupPart({ sync, now, place }: { sync: Props["sync"]; now: Date; plac
   });
   const name = (b: Backup) => stamp(b.at, now) + (b.daily ? "" : "，换掉前");
   const last = all?.find((b) => !b.daily);
-  // 最近 30 天，右下角是今天。留了备份的是一颗小月亮，没留的只有一个点
+  // 最近 30 天，右下角是今天
   const kept = new Set(all?.filter((b) => b.daily).map((b) => toDay(new Date(b.at))));
-  const month = Array.from({ length: 30 }, (_, i) => {
-    const size = kept.has(addDays(toDay(now), i - 29)) ? 16 : 4;
-    return <Orb key={i} id={`day-${i}`} x={(i % 6) * 24 + 8 - size / 2} y={Math.floor(i / 6) * 24 + 8 - size / 2} size={size} />;
-  });
+  const month = Array.from({ length: 30 }, (_, i) => kept.has(addDays(toDay(now), i - 29)));
   return (
-    <Part figure={month} name="备份" state="每天一份，留 30 份">
+    <Part as={all && month.map(Number).join("")} shape={() => calendar(month)} name="备份" state="每天一份，留 30 份">
       <div className="setting">
         <span>恢复到</span>
         {all?.length ? (

@@ -1086,10 +1086,31 @@ time {
   gap: var(--space-14) 8%;
 }
 
-.spaces .orb {
-  width: 112px;
+.figure {
   height: 112px;
   margin: var(--space-4) 0 var(--space-10);
+}
+
+.figure svg {
+  display: block;
+  overflow: visible;
+  fill: var(--dot-core);
+  animation: figure 160ms var(--ease-out);
+}
+
+.figure [data-ink="line"] {
+  fill: var(--fg-tertiary);
+}
+
+:root[data-theme="dark"] .figure [data-ink="light"],
+:root:not([data-theme="dark"]) .figure [data-ink="dark"] {
+  display: none;
+}
+
+@keyframes figure {
+  from {
+    opacity: 0;
+  }
 }
 
 .spaces header {
@@ -1146,16 +1167,6 @@ time {
   flex: 1;
   min-width: 0;
   padding: 0 var(--space-2);
-}
-
-.settings .figure {
-  position: relative;
-  height: 112px;
-  margin: var(--space-4) 0 var(--space-10);
-}
-
-.settings .figure > span {
-  position: absolute;
 }
 
 .settings .aside {

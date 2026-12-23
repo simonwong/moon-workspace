@@ -1,9 +1,9 @@
 import { ArrowLeft, Ellipsis, Merge, Pencil, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { type Space, type Workbench, isEnded, isLive } from "../domain/model";
 import { spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
-import { DotField } from "../ui/DotField";
+import { Icon, spaceShape } from "../ui/icons";
 import type { Run } from "./shared";
 
 export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNode; run: Run }) {
@@ -15,7 +15,6 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
 
   return (
     <section className="scene" data-layout="spaces">
-      <DotField />
       {notice && <div className="floating">{notice}</div>}
       <ul className="spaces">
         {spaces.map((s, i) => {
@@ -36,17 +35,10 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
           ];
           const projects = Object.values(wb.projects).filter((p) => p.spaceId === s.id && !isEnded(p)).length;
           const loose = Object.values(wb.tasks).filter((t) => t.spaceId === s.id && !t.projectId && isLive(t)).length;
-          const count = projects + loose;
           return (
             <li key={s.id}>
-              <span
-                className="orb"
-                data-orb={s.id}
-                data-density={count ? 1 : 0.06}
-                data-current={s.id === wb.activeSpaceId}
-                aria-hidden="true"
-              />
-              <div data-clear="20" data-band>
+              <SpaceIcon name={s.name} before={spaces.slice(0, i).map((x) => x.name)} empty={projects + loose === 0} />
+              <div>
                 <header>
                   <div>
                     {renaming === s.id ? (
@@ -112,10 +104,8 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
           );
         })}
         <li>
-          <span className="orb" data-orb="new" data-density="0.06" aria-hidden="true" />
+          <SpaceIcon name={name.trim()} before={spaces.map((s) => s.name)} empty />
           <form
-            data-clear="20"
-            data-band
             onSubmit={(e) => {
               e.preventDefault();
               if (name.trim() && !taken) run({ do: "space", name: name.trim() });
@@ -139,6 +129,11 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
       </ul>
     </section>
   );
+}
+
+function SpaceIcon({ name, before, empty }: { name: string; before: string[]; empty: boolean }) {
+  const shape = useMemo(() => spaceShape(name, before, empty), [name, before.join("\n"), empty]);
+  return <Icon shape={shape} />;
 }
 
 function Setting({ label, value, options, onChange }: { label: string; value: number; options: [number, string][]; onChange: (n: number) => void }) {
