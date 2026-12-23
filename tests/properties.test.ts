@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
-import { toDay } from "../src/domain/dates";
+import { addDays, toDay } from "../src/domain/dates";
 import { type Draft, type Kind, LIFECYCLES, stageOf } from "../src/domain/lifecycle";
 import { listen } from "../src/domain/listen";
 import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, memoriesOf, nextOf, tasksOf, underwayOf, weight } from "../src/domain/model";
@@ -27,6 +27,8 @@ const raw: fc.Arbitrary<Raw> = fc.record({ k: fc.constantFrom(...KS), a: n, b: n
 const level = (i: number) => ([undefined, "high", "low"] as const)[i % 3];
 const pick = <T extends { id: string }>(rows: T[], i: number) => rows[i % Math.max(rows.length, 1)]?.id ?? "none";
 
+/** 一半有日子：过了的、今天、几天后 */
+const due = (n: number, now: string) => { const to = addDays(toDay(new Date(now)), (n % 9) - 3); return n % 2 ? { text: "那天", from: to, to } : undefined; };
 function toOp(wb: Workbench, r: Raw, now: string): Op {
   const spaces = Object.values(wb.spaces);
   const spaceId = pick(spaces, r.a);
@@ -46,9 +48,9 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
     case "project": return { do: "project", spaceId, name: r.t, kind: r.kind, stage: LIFECYCLES[r.kind][r.b % LIFECYCLES[r.kind].length]!.id, text: r.t, first: r.b % 2 ? r.d : undefined, areaId: r.b % 3 ? undefined : Object.values(wb.areas).find((x) => x.spaceId === spaceId)?.id };
     case "edit-project": return { do: "edit-project", id: p, patch: { goal: r.t, stop: r.t } };
     case "set-kind": return { do: "edit-project", id: p, patch: { kind: r.kind } };
-    case "loose": return { do: "task", spaceId, draft: r.d, text: r.t };
-    case "task": case "later": case "force": return { do: "task", spaceId: q?.spaceId ?? spaceId, projectId: p, draft: { ...r.d, priority: level(r.b) }, text: r.t, later: r.k === "task" ? undefined : r.k === "later" };
-    case "edit-task": return { do: "edit-task", id: t, patch: r.a % 2 ? { priority: level(r.a) } : { done: r.t, owner: "ai" } };
+    case "loose": return { do: "task", spaceId, draft: { ...r.d, when: due(r.b, now) }, text: r.t };
+    case "task": case "later": case "force": return { do: "task", spaceId: q?.spaceId ?? spaceId, projectId: p, draft: { ...r.d, priority: level(r.b), when: due(r.a + r.b, now) }, text: r.t, later: r.k === "task" ? undefined : r.k === "later" };
+    case "edit-task": return { do: "edit-task", id: t, patch: r.a % 5 === 4 ? { when: due(r.b, now) } : r.a % 2 ? { priority: level(r.a) } : { done: r.t, owner: "ai" } };
     case "assign": return { do: "assign", id: t, projectId: r.b % 4 ? p : undefined };
     case "note": return { do: "note", on: r.b % 2 ? p : t, text: r.t };
     case "accept": case "decline": case "arrived": return { do: r.k, id: t };
@@ -134,7 +136,9 @@ test("手上的事只会因为你动了它才离开：开始别的、别的有�
     if (!gone.length) return;
     // 换阶段、结束项目会一起收走；别的操作只动它自己
     if (["happen", "end", "finish"].includes(op.do)) return;
-    expect(["defer", "drop-task", "wait"]).toContain(op.do);
+    // 归入暂停着的项目，就跟着停下
+    if (op.do === "assign") expect(next.projects[op.projectId!]!.paused).toBe(true);
+    else expect(["defer", "drop-task", "wait"]).toContain(op.do);
     expect(gone.map((t) => t.id)).toEqual(["id" in op ? op.id : ""]);
   }), LONG);
 
@@ -227,14 +231,22 @@ test("每次改动都能撤销，一路撤回最开始", () =>
     }
   }), { numRuns: RUNS }), LONG);
 
-test("首页每个项目最多一格（要问你的和优先级高的那件可以各占一格），最前面那件之外不超过设定的件数", () =>
+test("首页每个项目最多一格（有事要问你时，手上要紧的那件可以另占一格），最前面那件之外不超过设定的件数", () =>
   prop((_p, wb, _op, now) => {
     for (const s of Object.values(wb.spaces)) {
       const h = homeOf(wb, s, new Date(now));
       const ids = [h.hero, ...h.rest].flatMap((l) => l?.id ?? []);
       expect(new Set(ids).size).toBe(ids.length);
-      const projects = [h.hero, ...h.rest].flatMap((l) => (l?.project && (l.ask || weight(l.task) < 1) ? [l.project.id] : []));
-      expect(new Set(projects).size).toBe(projects.length);
+      for (const asks of [true, false]) {
+        const projects = [h.hero, ...h.rest].flatMap((l) => (l?.project && !!l.ask === asks ? [l.project.id] : []));
+        expect(new Set(projects).size).toBe(projects.length);
+      }
+      // “另有几件”加上露出来的，正好是手上的件数
+      for (const id of new Set([h.hero, ...h.rest].flatMap((l) => l?.project?.id ?? []))) {
+        const mine = [h.hero, ...h.rest].filter((l) => l?.project?.id === id);
+        const seen = mine.filter((l) => l!.task?.state === "open").length + mine.reduce((n, l) => n + l!.others!, 0);
+        expect(seen).toBe(underwayOf(wb, id, toDay(new Date(now))).length);
+      }
       expect(h.rest.length).toBeLessThanOrEqual(s.max);
       // 有到日子的回访，前两格里一定看得到一个
       const all = homeOf(wb, { ...s, max: 999 }, new Date(now));

@@ -59,41 +59,74 @@ export function stamp(at: string, now: Date): string {
 const WEEK = "一二三四五六日";
 const weekIndex = (c: string) => (c === "天" ? 6 : WEEK.indexOf(c));
 
-const WHEN =
-  /(今天|明天|后天|(?:这|本|下)(?:周|个?星期)(?![一二三四五六日天])|(这|本|下)?(?:周|星期)([一二三四五六日天])(?:[、和到至]?(?:周|星期)?([一二三四五六日天])(?![一-龥]?[件个次]))?)(左右|之前|以前|前)?/;
-
-/** 从一句话里认出时间：保留原话，另推算一个大概范围 */
-export function parseWhen(
-  text: string,
-  now: Date
-): { when: When; rest: string } | null {
-  const m = WHEN.exec(text);
-  if (!m) return null;
-  const [raw, core = "", prefix, first, second, tail] = m;
-  const today = toDay(now);
-  const monday = addDays(today, -((now.getDay() + 6) % 7));
-  let from = today;
-  let to = today;
-
-  if (core === "明天") from = to = addDays(today, 1);
-  else if (core === "后天") from = to = addDays(today, 2);
-  else if (first) {
-    let base = prefix === "下" ? addDays(monday, 7) : monday;
-    const a = weekIndex(first);
-    const b = second ? weekIndex(second) : a;
+const NUMBER = "[1-9]\\d?|[一二两三四五六七八九十]";
+const count = (s: string) => (s === "两" ? 2 : Number(s) || "一二三四五六七八九十".indexOf(s) + 1);
+/** 名字和前面、后面的字连着看，免得把“上周三的纪要”“每周一”“3 号楼”当成日子 */
+const DAYS: [RegExp, (m: RegExpExecArray, today: string) => { from: string; to: string } | null][] = [
+  [/大后天|后天|明天|明早|明晚|今天|今晚/, ([w = ""], today) => {
+    const day = addDays(today, w === "大后天" ? 3 : w === "后天" ? 2 : w[0] === "明" ? 1 : 0);
+    return { from: day, to: day };
+  }],
+  [/(?<![上每下大一两三四五六几个])(?:(这|本|下下|下)?个?(?:周|星期)([一二三四五六日天])(?:[、和到至](?:周|星期)?([一二三四五六日天])|(?:周|星期)([一二三四五六日天])|(?<=六)(日))?|(这|本|下下|下)(?:周|个?星期)(?![一二三四五六日天末]))/, ([, prefix, first, b1, b2, b3, whole], today) => {
+    const monday = mondayOf(today);
+    const skip = (s?: string) => (s === "下下" ? 14 : s === "下" ? 7 : 0);
+    if (whole) return { from: skip(whole) ? addDays(monday, skip(whole)) : today, to: addDays(monday, skip(whole) + 6) };
+    let base = addDays(monday, skip(prefix));
+    const a = weekIndex(first!);
+    const b = b1 ?? b2 ?? b3 ? weekIndex((b1 ?? b2 ?? b3)!) : a;
     if (!prefix && addDays(base, Math.max(a, b)) < today) base = addDays(base, 7);
-    from = addDays(base, a);
-    to = addDays(base, b < a ? b + 7 : b);
-  } else if (core.startsWith("下")) {
-    from = addDays(monday, 7);
-    to = addDays(monday, 13);
-  } else if (core !== "今天") {
-    to = addDays(monday, 6);
-  }
-  if (tail && tail !== "左右" && from > today) from = today;
+    return { from: addDays(base, a), to: addDays(base, b < a ? b + 7 : b) };
+  }],
+  [/(?<![上每下几个])(这|本|下)?个?周末(?!愉快|好)/, ([, prefix], today) => {
+    const to = addDays(mondayOf(today), prefix === "下" ? 13 : 6);
+    const from = addDays(to, -1);
+    return { from: from < today ? today : from, to };
+  }],
+  [/(?<![\d.每])(?:(\d{4}) ?年 ?)?(1[0-2]|0?[1-9]) ?月 ?(3[01]|[12]\d|0?[1-9]) ?[日号](的)?/, ([, year, m, d, past], today) => {
+    const on = (y: number) => toDay(new Date(y, Number(m) - 1, Number(d)));
+    const y = Number(today.slice(0, 4));
+    let day = on(year ? Number(year) : y);
+    if (Number(day.slice(8)) !== Number(d)) return null;
+    // “12 月 1 日的纪要”说的是过去；没写年份的“3 月 5 日”在年底说，是明年
+    if (day < today && (past || year || daysBetween(day, today) < 60)) return null;
+    if (day < today) day = on(y + 1);
+    return { from: day, to: day };
+  }],
+  [/(?<![\d.每第a-zA-Z月-])(?:(下)个?月 ?)?(3[01]|[12]\d|[1-9]) ?号(?![线楼店院门机房码字位桌厅馆库])(的)?/, ([, next, d, past], today) => {
+    const [y, m] = today.split("-").map(Number);
+    const on = (n: number) => toDay(new Date(y!, m! - 1 + n, Number(d)));
+    const day = on(next ? 1 : 0);
+    if (day >= today) return Number(day.slice(8)) === Number(d) ? { from: day, to: day } : null;
+    return past ? null : { from: on(1), to: on(1) };
+  }],
+  [/(?<![每上])(下)?个?月底/, ([, next], today) => {
+    const [y, m] = today.split("-").map(Number);
+    const to = toDay(new Date(y!, m! + (next ? 1 : 0), 0));
+    const from = addDays(to, -2);
+    return { from: from < today ? today : from, to };
+  }],
+  [new RegExp(`(?<![第\\d.])(${NUMBER}) ?(天|周|个星期)(?:之|以)?(后|内)`), ([, n, unit, end], today) => {
+    const day = addDays(today, count(n!) * (unit === "天" ? 1 : 7));
+    return { from: end === "内" ? today : day, to: day };
+  }],
+];
+const TAIL = /^ ?(左右|之前|以前|前|内)/;
 
-  const rest = (text.slice(0, m.index) + text.slice(m.index + raw.length))
-    .replace(/^[\s，,、]+/, "")
-    .trim();
-  return { when: { text: raw, from, to }, rest };
+/** 从一句话里认出时间：保留原话，另推算一个大概范围。有好几处时取最先说到的 */
+export function parseWhen(text: string, now: Date): { when: When; rest: string } | null {
+  const today = toDay(now);
+  let best: { at: number; raw: string; from: string; to: string } | null = null;
+  for (const [pattern, read] of DAYS) {
+    const m = pattern.exec(text);
+    if (!m || (best && m.index >= best.at)) continue;
+    const range = read(m, today);
+    if (range) best = { at: m.index, raw: m[0].replace(/的$/, ""), ...range };
+  }
+  if (!best) return null;
+  const tail = TAIL.exec(text.slice(best.at + best.raw.length));
+  const raw = best.raw + (tail?.[0] ?? "");
+  let { from } = best;
+  if (tail && /前$/.test(tail[1]!) && from > today) from = today;
+  const rest = (text.slice(0, best.at) + text.slice(best.at + raw.length)).replace(/^[\s，,、的]+/, "").trim();
+  return { when: { text: raw, from, to: best.to }, rest };
 }

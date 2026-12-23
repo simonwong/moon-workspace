@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dayText } from "../domain/dates";
 import { KINDS, LIFECYCLES, stageOf } from "../domain/lifecycle";
 import { type Op, type Workbench, PRIORITIES, applyFor, isEnded, isLive, memoriesOf, nextOf, tasksOf } from "../domain/model";
 
@@ -19,7 +20,8 @@ export const Change = z.object({
   done: z.string().optional().describe("add_task、edit_task：完成标准，看得见的结果"),
   later: z.boolean().optional().describe("add_task：true 放进候选；false 马上开始，手上别的照样进行；不填则手上没有在做的、或优先级是 high 才开始"),
   priority: z.enum(["high", "normal", "low"]).optional().describe("add_task、edit_task：优先级，不填就是 normal。用户说了更要紧或不急才填"),
-  when: z.object({ text: z.string().describe("用户原话里的时间，如 周五前"), from: day, to: day }).optional().describe("add_task：用户说了时间才填"),
+  when: z.object({ text: z.string().describe("用户原话里的时间，如 周五前"), from: day, to: day }).optional().describe("add_task、edit_task：用户说了时间才填。text 照抄用户说的，from 和 to 自己算成日期"),
+  undated: z.boolean().optional().describe("edit_task：true 去掉原来的日期"),
   name: z.string().optional().describe("add_project、edit_project、add_area：名字"),
   kind: z.enum(["app", "site", "tool", "ongoing", "other"]).optional().describe("add_project、edit_project：项目的类型。APP、网站、自用工具、一直做下去没有终点的（ongoing）；都不是就用 other"),
   area: z.string().optional().describe("add_project、edit_project：领域的名字，要已经有"),
@@ -36,7 +38,7 @@ export const Change = z.object({
 });
 export type Change = z.infer<typeof Change>;
 
-export const GUIDE = `add_task 加任务；edit_task 改任务的说法、完成标准或优先级；finish 任务做完了；start 开始做一个候选或提议，可以和别的同时进行；decline 跳过一条提议；defer 把进行中的放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
+export const GUIDE = `add_task 加任务；edit_task 改任务的说法、完成标准、优先级或日期；finish 任务做完了；start 开始做一个候选或提议，可以和别的同时进行；decline 跳过一条提议；defer 把进行中的放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
 add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目；reopen 重新开始；
 move_space 移到别的空间；rank 调先后；add_area 新建领域；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
 remember 长期记住一句话；edit_memory 改一条记忆；forget 删一条记忆。`;
@@ -93,9 +95,9 @@ function read(wb: Workbench, spaceId: string, c: Change): { op: Op; says: string
     }
     case "edit_task": {
       const t = find.task(c.id);
-      const patch = { ...cut({ say: c.say, done: c.done }), ...(c.priority && { priority: level(c.priority) }) };
+      const patch = { ...cut({ say: c.say, done: c.done }), ...(c.priority && { priority: level(c.priority) }), ...((c.when || c.undated) && { when: c.when }) };
       if (!Object.keys(patch).length) throw new Unclear("没有说要改什么");
-      return { op: { do: "edit-task", id: t.id, patch }, says: `任务「${t.say}」：${[c.say && `改为「${c.say}」`, c.done && `完成标准改为「${c.done}」`, c.priority && `优先级改为${PRIORITIES[c.priority]}`].filter(Boolean).join("，")}` };
+      return { op: { do: "edit-task", id: t.id, patch }, says: `任务「${t.say}」：${[c.say && `改为「${c.say}」`, c.done && `完成标准改为「${c.done}」`, c.priority && `优先级改为${PRIORITIES[c.priority]}`, c.when ? `日期改为 ${dayText(c.when.to)}` : c.undated && "去掉日期"].filter(Boolean).join("，")}` };
     }
     case "finish": { const t = find.task(c.id); return { op: { do: "finish", id: t.id }, says: `完成「${t.say}」` }; }
     case "start": {

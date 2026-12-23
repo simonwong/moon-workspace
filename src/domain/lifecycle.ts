@@ -72,7 +72,7 @@ export const LIFECYCLES: Record<Kind, Stage[]> = {
       moves: [
         { on: "approved", label: "已通过", to: "live", said: ["过了", "通过", "上架了"] },
         {
-          on: "rejected", label: "被拒", to: "build", said: ["被拒", "拒了", "打回", "没过", "没通过", "未通过", "驳回"],
+          on: "rejected", label: "被拒", to: "build", said: ["被拒", "拒了", "打回", "没过", "没通过", "没有通过", "不通过", "不予通过", "未通过", "驳回", "rejected"],
           propose: { say: "按审核意见修改 {name} 并重新提交", done: "后台重新显示等待审核", fires: "submitted" },
         },
         { on: "still", label: "仍在等", to: "review", said: ["还在等", "仍在等"] },
@@ -81,7 +81,7 @@ export const LIFECYCLES: Record<Kind, Stage[]> = {
     },
     {
       id: "live", name: "收集反馈", hint: "上架后 14 天回访",
-      waits: { on: "用户反馈", days: 14, ask: "上架两周了，下一步怎么走？" },
+      waits: { on: "用户反馈", days: 14, ask: "上架后反馈怎么样？" },
       moves: [
         { on: "steady", label: "转入维护", to: "care", said: ["转维护", "先维护", "转入维护"] },
         { on: "iterate", label: "迭代一版", to: "build", said: ["迭代", "下一版"], propose: scope },
@@ -144,7 +144,7 @@ export const LIFECYCLES: Record<Kind, Stage[]> = {
     },
     {
       id: "trial", name: "试用", hint: "可用后 14 天回访",
-      waits: { on: "实际使用", days: 14, ask: "试用两周了，稳定吗？" },
+      waits: { on: "实际使用", days: 14, ask: "试用下来稳定吗？" },
       moves: [
         { on: "steady", label: "稳定，转入维护", to: "care", said: ["稳定", "够用"] },
         { on: "iterate", label: "迭代一版", to: "build", said: ["迭代", "改一版", "不稳定"], propose: scope },

@@ -56,7 +56,8 @@ export function migrate(old: OldBench): Workbench {
       const kind: Kind = known?.kind ?? (f.rhythm === "ongoing" ? "ongoing" : (f.kind ?? (steady ? "ongoing" : "tool")));
       const named = step?.wait ? STAGE[step.name] : undefined;
       const stage = f.doneAt ? "completed"
-        : known ? known.stage
+        // 说过“提交了”的，旧数据停在等审核，照旧数据
+        : known ? (named && known.stage === firstStage(kind) && LIFECYCLES[kind].some((s) => s.id === named) ? named : known.stage)
         : f.rhythm === "watch" ? "care"
         : named && LIFECYCLES[kind].some((s) => s.id === named) ? named : firstStage(kind);
       const since = f.since ?? f.doneAt ?? last;
@@ -106,10 +107,11 @@ function addFacts(wb: Workbench, p: Project, k: Known, id: () => string) {
     const i = id();
     wb.tasks[i] = { id: i, spaceId: p.spaceId, projectId: p.id, owner: "me", ...t };
   };
-  const busy = Object.values(wb.tasks).some((t) => t.projectId === p.id && t.state === "open");
+  const moved = p.stage !== k.stage;
+  const busy = moved || Object.values(wb.tasks).some((t) => t.projectId === p.id && t.state === "open");
   p.goal = "先做到稳定";
   p.commits = k.commits;
-  p.visits = k.visits.map((v) => ({ ...v, at: noon(v.at) }));
+  p.visits = [...k.visits.map((v) => ({ ...v, at: noon(v.at) })), ...(moved ? [{ stage: p.stage, at: p.since }] : [])];
   for (const d of k.done) add({ say: d.say, done: d.done, state: "done", at: noon(d.at), closedAt: noon(d.closed) });
   add({ ...k.next, state: busy ? "candidate" : "open", at: noon(k.until) });
   for (const c of k.candidates) add({ ...c, state: "candidate", at: noon(k.until) });
