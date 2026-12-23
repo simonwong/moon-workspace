@@ -57,7 +57,7 @@ async function hard(url: string, ok: Check, size: string, w: number, h: number) 
   try {
     await page.size(w, h);
     await open();
-    await step("首页", async () => {}, true);
+    await step("首页", async () => {});
     await step("全部", all, true);
     await step("领域菜单", () => click("customer-feedback-from-enterprise的更多操作"));
     await step("新建项目", async () => { await all(); await click("新建项目"); await type("一个名字"); await click("领域："); });

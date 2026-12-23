@@ -1,6 +1,6 @@
 import { Check, Info, TriangleAlert } from "lucide-react";
 import { toDay } from "../domain/dates";
-import type { Op, Workbench } from "../domain/model";
+import { type Op, type Task, type Workbench, PRIORITIES } from "../domain/model";
 import type { Trouble } from "../domain/store";
 import { type Answer, entriesOf } from "../domain/view";
 import { Button } from "../ui/controls";
@@ -22,6 +22,11 @@ export function Orb({ id, density, current = false, linked = false, className }:
   return (
     <span className={`orb ${className ?? ""}`} data-orb={id} data-density={current ? 1 : density} data-current={current} data-linked={linked} aria-hidden="true" />
   );
+}
+
+/** 只标高和低，中是平常的，不写 */
+export function Level({ task }: { task: Task }) {
+  return task.priority ? <small className="level" data-level={task.priority} title={`优先级${PRIORITIES[task.priority]}`}>{PRIORITIES[task.priority]}</small> : null;
 }
 
 export function NoticeActions({ notice, onUndo, onAsTask }: { notice: Notice; onUndo: () => void; onAsTask: (op: Op) => void }) {

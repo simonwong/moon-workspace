@@ -73,6 +73,29 @@ async function create(page: Page, ok: Check) {
   await page.shot("示例-改类型");
 }
 
+/** 一个项目同时做两件，改优先级，最前面的跟着换 */
+async function parallel(page: Page, ok: Check) {
+  const h1 = () => page.ev<string>("document.querySelector('main h1').textContent");
+  const back = async () => { await page.click("返回"); await Bun.sleep(300); };
+  await page.open();
+  ok(`首页最前面是优先级高的那件：${await h1()}`, (await h1()) === "先加上结束时的提示音。");
+  ok("首页写着还有几件在进行", await page.ev("document.querySelector('.words .source').textContent.includes('另有 1 件进行中')"));
+  await page.click("番茄钟");
+  await page.shot("示例-并行-项目");
+  ok("项目页列出同时进行的", await page.ev("document.querySelector('.facts').textContent.includes('同时进行写上架要用的介绍')"));
+  await page.click("写上架要用的介绍");
+  await page.click("高");
+  await page.shot("示例-并行-任务");
+  await back();
+  ok(`后提到高的排到最前：${await h1()}`, (await h1()) === "先写上架要用的介绍。");
+  await page.click("试试深色的图标");
+  await page.click("开始");
+  await back();
+  ok("开始另一件，手上的都还在", (await h1()) === "先写上架要用的介绍。" && (await page.ev("document.querySelector('.facts').textContent.includes('同时进行加上结束时的提示音高试试深色的图标低')")));
+  await page.click("完成");
+  ok(`做完一件，轮到下一件：${await h1()}`, await page.until("document.querySelector('main h1').textContent === '先加上结束时的提示音。'"));
+}
+
 export async function pages(url: string, ok: Check) {
   const sets = { 示例: sample(), 空的: blank(), 很长: long(), 很多: heavy() };
   await Promise.all(Object.entries(sets).map(async ([name, data], i) => {
@@ -90,6 +113,7 @@ export async function pages(url: string, ok: Check) {
         await page.click("近一年");
         await page.shot(`${name}-近一年`);
       }
+      if (name === "示例") await parallel(page, ok);
       if (name === "示例") await create(page, ok);
       await page.size(720, 520);
       await page.open();

@@ -4,7 +4,7 @@ import { compress } from "../src/ai/compress";
 import { KEEP, MOST, brief, foldable, historyOf, isFull, tokens, total, weigh } from "../src/ai/context";
 import { adapter } from "../src/ai/gemini";
 import { Conversation, type Job, type Talk } from "../src/ai/talk";
-import { type Op, type Workbench, answer, apply, ask, digest, empty, memoriesOf, nextOf, tasksOf } from "../src/domain/model";
+import { type Op, type Workbench, answer, apply, ask, digest, empty, memoriesOf, nextOf, underwayOf, tasksOf } from "../src/domain/model";
 import { saidIn, threadOf } from "../src/domain/view";
 
 const NOW = "2026-12-22T10:00:00.000Z";
@@ -54,6 +54,13 @@ describe("照 AI 说的改", () => {
     if (!r.ok) throw new Error(r.why);
     const p = Object.values(r.wb.projects).find((x) => x.name === "乙站")!;
     expect(nextOf(r.wb, p.id)?.say).toBe("买域名");
+  });
+  test("改优先级、并着开始，清单里说清楚", () => {
+    const r = go({ do: "add_task", project: "甲应用", say: "修闪退", later: false, priority: "high" }, { do: "edit_task", id: "补上邮箱", priority: "low" }, { do: "edit_task", id: b.hair, priority: "high" }, { do: "edit_task", id: b.hair, priority: "normal" });
+    if (!r.ok) throw new Error(r.why);
+    expect(r.says).toEqual(["甲应用：开始「修闪退」，优先级高", "任务「补上邮箱」：优先级改为低", "任务「剪头发」：优先级改为高", "任务「剪头发」：优先级改为中"]);
+    expect(underwayOf(r.wb, b.app, "2026-12-22").map((t) => [t.say, t.priority])).toEqual([["修闪退", "high"], ["补上邮箱", "low"]]);
+    expect(r.wb.tasks[b.hair]!.priority).toBeUndefined();
   });
   test("有一处做不成就都不做，并说明原因", () => {
     expect(go({ do: "finish", id: b.hair }, { do: "event", id: b.app, event: "found" })).toEqual({ ok: false, why: "「甲应用」现在没有「found」这个事件，能用的是：submitted、released、drop" });

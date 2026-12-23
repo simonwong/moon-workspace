@@ -91,6 +91,13 @@ export function worst(at = new Date()): Workbench {
   b.run(3, { do: "task", spaceId: space, draft: { say: "把 9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f 这笔订单的退款进度问清楚，顺便确认 $12,345,678.90 有没有写错" } });
   b.run(2, { do: "task", spaceId: space, draft: { say: "想一想要不要继续做播客" }, later: true });
   b.run(1, { do: "rank", id: app, where: "first" });
+  // 一个项目同时做好几件，优先级各不一样
+  b.run(1, { do: "edit-task", id: nextOf(b.wb, app)!.id, patch: { priority: "high" } });
+  b.run(1, { do: "task", spaceId: space, projectId: app, draft: { say: "改" }, later: false });
+  b.run(1, { do: "task", spaceId: space, projectId: app, draft: { say: "给每一篇案例补上开始和结束的年月、合作方的全名、我具体负责的部分，以及上线三个月以后的数据", priority: "low" }, later: false });
+  b.run(1, { do: "task", spaceId: space, projectId: app, draft: { say: "把首页第一屏的字数减到三十个以内，再问三个没看过的人看懂了什么", priority: "high" }, later: true });
+  // 有事到期要问，手上又有一件优先级高的：两样都要露出来
+  b.run(1, { do: "task", spaceId: space, projectId: wait, draft: { say: "旧站的证书后天过期，先续一年", priority: "high" }, later: false });
   for (let i = 0; i < 40; i++) b.run(100 - i, { do: "remember", spaceId: space, text: i % 5 ? `第 ${i + 1} 条：不用 Redux` : `第 ${i + 1} 条：回信用英文，署名写 Christopher Alexander Montgomery III，抄送 ops@sub.department.region.example.test，周末不回` });
   const weeks: Record<string, number> = {};
   const p = b.wb.projects[app]!;

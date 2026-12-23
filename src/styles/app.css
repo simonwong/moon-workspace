@@ -616,6 +616,49 @@ ul {
   content: "·";
 }
 
+/* 优先级只标高和低。高有底色，低只是淡下去；蓝色留给最优先的那一件 */
+.level {
+  display: inline-block;
+  flex: none;
+  align-self: center;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-chip);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.level[data-level="high"] {
+  background: var(--bg-selected);
+  color: var(--fg-primary);
+}
+
+.level[data-level="low"] {
+  color: var(--fg-tertiary);
+}
+
+.source .level {
+  margin-left: 0;
+}
+
+/* 名字再长也不折行，也不把标记挤下去 */
+.source > :is(span, .level) {
+  flex: none;
+}
+
+:is(.facts, .row) li:has(.level) {
+  display: flex;
+}
+
+:is(.facts, .row) li .level {
+  align-self: flex-start;
+}
+
+.facts li .level {
+  margin-top: var(--space-1);
+}
+
 .hero-note {
   margin-top: var(--space-3);
   color: var(--fg-secondary);
@@ -1072,6 +1115,11 @@ textarea.editable-input {
   margin: calc((24px - var(--control)) / 2 - var(--space-1)) 0;
 }
 
+/* 两行切换挨着时，中间留出空来 */
+.task dd:has(.segmented) {
+  padding-bottom: var(--space-1);
+}
+
 /* ---------- 全部项目 ---------- */
 
 [data-layout="all"] {
@@ -1160,7 +1208,7 @@ textarea.editable-input {
   font-weight: 600;
 }
 
-.cell small,
+.cell small:not(.level),
 .cell span span {
   color: var(--fg-secondary);
   font-size: var(--text-sm);

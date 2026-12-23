@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { KINDS, LIFECYCLES, stageOf } from "../domain/lifecycle";
-import { type Op, type Workbench, applyFor, isEnded, isLive, memoriesOf, nextOf, tasksOf } from "../domain/model";
+import { type Op, type Workbench, PRIORITIES, applyFor, isEnded, isLive, memoriesOf, nextOf, tasksOf } from "../domain/model";
 
 /** AI 能改什么。每一种都落到 model.ts 的一个操作上，规则由那边把关 */
 const DO = [
@@ -17,7 +17,8 @@ export const Change = z.object({
   project: z.string().optional().describe("add_task、assign：放进哪个项目。不填就是独立任务"),
   say: z.string().optional().describe("add_task、edit_task：任务，一件能做完的事，动词开头，不带句号"),
   done: z.string().optional().describe("add_task、edit_task：完成标准，看得见的结果"),
-  later: z.boolean().optional().describe("add_task：true 放进候选；false 直接成为下一步，原来的下一步退为候选；不填则下一步空着才补上"),
+  later: z.boolean().optional().describe("add_task：true 放进候选；false 马上开始，手上别的照样进行；不填则手上没有在做的才开始"),
+  priority: z.enum(["high", "normal", "low"]).optional().describe("add_task、edit_task：优先级，不填就是 normal。用户说了更要紧或不急才填"),
   when: z.object({ text: z.string().describe("用户原话里的时间，如 周五前"), from: day, to: day }).optional().describe("add_task：用户说了时间才填"),
   name: z.string().optional().describe("add_project、edit_project、add_area：名字"),
   kind: z.enum(["app", "site", "tool", "ongoing", "other"]).optional().describe("add_project、edit_project：项目的类型。APP、网站、自用工具、一直做下去没有终点的（ongoing）；都不是就用 other"),
@@ -35,7 +36,7 @@ export const Change = z.object({
 });
 export type Change = z.infer<typeof Change>;
 
-export const GUIDE = `add_task 加任务；edit_task 改任务的说法或完成标准；finish 任务做完了；start 把候选或提议设为下一步；decline 跳过一条提议；defer 把下一步放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
+export const GUIDE = `add_task 加任务；edit_task 改任务的说法、完成标准或优先级；finish 任务做完了；start 开始做一个候选或提议，可以和别的同时进行；decline 跳过一条提议；defer 把进行中的放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
 add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目；reopen 重新开始；
 move_space 移到别的空间；rank 调先后；add_area 新建领域；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
 remember 长期记住一句话；edit_memory 改一条记忆；forget 删一条记忆。`;
@@ -73,6 +74,8 @@ function finder(wb: Workbench, spaceId: string) {
   };
 }
 
+/** 中就是不写 */
+const level = (p: Change["priority"]) => (p === "normal" ? undefined : p);
 const cut = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as T;
 
 /** 一处改动：要做的操作，和给用户看的一句话 */
@@ -84,20 +87,20 @@ function read(wb: Workbench, spaceId: string, c: Change): { op: Op; says: string
       const say = need(c.say, "say");
       const later = c.later ?? (!!p && !!nextOf(wb, p.id));
       return {
-        op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when }), later },
-        says: `${p ? `${p.name}：` : ""}${later ? "加候选任务" : p ? "下一步改为" : "加独立任务"}「${say}」${c.when ? `，${c.when.text}` : ""}`,
+        op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when, priority: level(c.priority) }), later },
+        says: `${p ? `${p.name}：` : ""}${later ? "加候选任务" : p ? "开始" : "加独立任务"}「${say}」${c.when ? `，${c.when.text}` : ""}${level(c.priority) ? `，优先级${PRIORITIES[c.priority!]}` : ""}`,
       };
     }
     case "edit_task": {
       const t = find.task(c.id);
-      const patch = cut({ say: c.say, done: c.done });
+      const patch = { ...cut({ say: c.say, done: c.done }), ...(c.priority && { priority: level(c.priority) }) };
       if (!Object.keys(patch).length) throw new Unclear("没有说要改什么");
-      return { op: { do: "edit-task", id: t.id, patch }, says: `任务「${t.say}」改为${c.say ? `「${c.say}」` : ""}${c.done ? `${c.say ? "，" : "："}完成标准「${c.done}」` : ""}` };
+      return { op: { do: "edit-task", id: t.id, patch }, says: `任务「${t.say}」：${[c.say && `改为「${c.say}」`, c.done && `完成标准改为「${c.done}」`, c.priority && `优先级改为${PRIORITIES[c.priority]}`].filter(Boolean).join("，")}` };
     }
     case "finish": { const t = find.task(c.id); return { op: { do: "finish", id: t.id }, says: `完成「${t.say}」` }; }
     case "start": {
       const t = find.task(c.id);
-      return { op: { do: "accept", id: t.id }, says: `${t.projectId ? `${wb.projects[t.projectId]!.name}：下一步改为` : "开始"}「${t.say}」` };
+      return { op: { do: "accept", id: t.id }, says: `${t.projectId ? `${wb.projects[t.projectId]!.name}：` : ""}开始「${t.say}」` };
     }
     case "decline": { const t = find.task(c.id); return { op: { do: "decline", id: t.id }, says: `跳过提议「${t.say}」` }; }
     case "defer": { const t = find.task(c.id); return { op: { do: "defer", id: t.id }, says: `「${t.say}」放回候选` }; }

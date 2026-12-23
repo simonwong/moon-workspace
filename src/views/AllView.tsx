@@ -1,11 +1,12 @@
 import { Ellipsis, FolderMinus, Pencil, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { toDay } from "../domain/dates";
 import { type Kind, KINDS, stageOf } from "../domain/lifecycle";
-import { type Space, type Task, type Workbench, activityOf, nextOf } from "../domain/model";
+import { type Space, type Task, type Workbench, activityOf, underwayOf } from "../domain/model";
 import { ACTIVITY, DENSITY, allOf, areasOf, lineOf } from "../domain/view";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
-import { type Open, type Run, Orb } from "./shared";
+import { type Open, type Run, Level, Orb } from "./shared";
 
 export function AllView({ wb, space, now, notice, run, open }: { wb: Workbench; space: Space; now: Date; notice: ReactNode; run: Run; open: Open }) {
   const all = allOf(wb, space, now);
@@ -49,15 +50,16 @@ export function AllView({ wb, space, now, notice, run, open }: { wb: Workbench; 
             <div className="cells">
               {g.projects.map((p) => {
                 const ask = lineOf(wb, p, now)?.ask;
-                const now_ = nextOf(wb, p.id)?.say ?? ask?.say;
+                const underway = underwayOf(wb, p.id, toDay(now));
+                const now_ = underway[0]?.say ?? ask?.say;
                 const state = ask ? "deciding" : activityOf(wb, p);
                 return (
                   <button key={p.id} type="button" className="cell" onClick={() => open("project", p.id)}>
                     <Orb id={p.id} density={DENSITY[state]} />
                     <span data-clear="16" data-band>
                       <strong>{p.name}</strong>
-                      <small>{state === "doing" ? stageOf(p.kind, p.stage).name : `${stageOf(p.kind, p.stage).name} · ${ACTIVITY[state]}`}</small>
-                      {now_ && <span>{now_}</span>}
+                      <small>{[stageOf(p.kind, p.stage).name, state !== "doing" && ACTIVITY[state], underway.length > 1 && `${underway.length} 件进行中`].filter(Boolean).join(" · ")}</small>
+                      {now_ && <span>{now_}{underway[0] && <Level task={underway[0]} />}</span>}
                     </span>
                   </button>
                 );
@@ -89,7 +91,7 @@ function Row({ title, tasks, open }: { title: string; tasks: Task[]; open: Open 
   return (
     <div className="row">
       <h3>{title}</h3>
-      <ul>{tasks.map((t) => <li key={t.id}><button type="button" className="pick" onClick={() => open("task", t.id)}>{t.say}</button></li>)}</ul>
+      <ul>{tasks.map((t) => <li key={t.id}><button type="button" className="pick" onClick={() => open("task", t.id)}>{t.say}</button><Level task={t} /></li>)}</ul>
     </div>
   );
 }

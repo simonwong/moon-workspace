@@ -1,8 +1,8 @@
 import { ArrowDownToLine, ArrowUpToLine, Ban, Check, CircleDot, CircleStop, Ellipsis, FolderInput, Pause, Play } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
-import { dayText } from "../domain/dates";
+import { dayText, toDay } from "../domain/dates";
 import { type Kind, KINDS, stageOf } from "../domain/lifecycle";
-import { type Project, type Workbench, activityOf, isEnded, nextOf, tasksOf } from "../domain/model";
+import { type Project, type Task, type Workbench, activityOf, isEnded, tasksOf, underwayOf } from "../domain/model";
 import { type Answer, areasOf, candidatesOf, entriesOf, lineOf, pathOf, reviewDay, spacesOf, yearOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
@@ -10,7 +10,7 @@ import { Editable } from "../ui/Editable";
 import { useSlideIn } from "../ui/motion";
 import { Segmented } from "../ui/Segmented";
 import { YearDots } from "../ui/YearDots";
-import { type Open, type Run, Answers, Entries, Orb } from "./shared";
+import { type Open, type Run, Answers, Entries, Level, Orb } from "./shared";
 
 type View = "path" | "year";
 const VIEWS: { id: View; name: string }[] = [{ id: "path", name: "生命周期" }, { id: "year", name: "近一年" }];
@@ -31,10 +31,12 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
   const activity = activityOf(wb, p);
   /** 暂停时下一步也停着：先问要不要恢复，它列在下面 */
   const held = activity === "paused";
-  const step = nextOf(wb, p.id);
-  const next = held ? undefined : step;
+  const underway = underwayOf(wb, p.id, toDay(now));
+  const next = held ? undefined : underway[0];
   const line = lineOf(wb, p, now);
   const ask = line?.ask;
+  /** 标题已经写着的那件不再列一遍 */
+  const rest = ask || held ? underway : underway.slice(1);
   const area = p.areaId && wb.areas[p.areaId]?.name;
   const entries = entriesOf(wb, p.id).length;
   const waiting = tasksOf(wb, p.id).filter((t) => t.state === "waiting");
@@ -76,7 +78,7 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
       <DotField />
       <div className="project-head" data-clear="40" data-band data-up>
         {notice}
-        <p className="source">{area ? `${area} · ${p.name}` : p.name}</p>
+        <p className="source">{area ? `${area} · ${p.name}` : p.name}{next && !ask && <Level task={next} />}</p>
         <h1 key={title}>{next && !ask ? <button type="button" className="pick" onClick={() => open("task", next.id)}>{title}</button> : title}</h1>
         {ask?.note && <p key={ask.note} className="hero-note">{ask.note}</p>}
         <div className="project-bar">
@@ -86,7 +88,7 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
             ) : next ? (
               <>
                 <Button tone="primary" onClick={() => run({ do: "finish", id: next.id })}>完成</Button>
-                <Button onClick={() => run({ do: "defer", id: next.id })}>换一件</Button>
+                <Button onClick={() => run({ do: "defer", id: next.id })}>放回候选</Button>
               </>
             ) : activity === "paused" ? (
               <Button tone="primary" onClick={() => run({ do: "resume", id: p.id })}>恢复</Button>
@@ -153,7 +155,7 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
             </div>
           </section>
           <section>
-            {(ask || held) && step && <TaskList title="下一步" tasks={[step]} open={open} />}
+            {rest.length > 0 && <TaskList title={rest.length < underway.length ? "同时进行" : "进行中"} tasks={rest} open={open} />}
             {waiting.length > 0 && <TaskList title="等待中" tasks={waiting} open={open} />}
             <TaskList title="候选任务" tasks={candidates} open={open} />
           </section>
@@ -166,14 +168,14 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
   );
 }
 
-function TaskList({ title, tasks, open }: { title: string; tasks: { id: string; say: string }[]; open: Open }) {
+function TaskList({ title, tasks, open }: { title: string; tasks: Task[]; open: Open }) {
   return (
     <>
       <h3>{title}</h3>
       {tasks.length ? (
         <ul>
           {tasks.map((t) => (
-            <li key={t.id}><button type="button" className="pick" onClick={() => open("task", t.id)}>{t.say}</button></li>
+            <li key={t.id}><button type="button" className="pick" onClick={() => open("task", t.id)}>{t.say}</button><Level task={t} /></li>
           ))}
         </ul>
       ) : (

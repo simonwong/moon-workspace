@@ -1,7 +1,7 @@
 import { Ban, Ellipsis, FolderInput, FolderMinus, Hourglass } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { dayText, toDay } from "../domain/dates";
-import { type Task, type Workbench, isEnded, isLive } from "../domain/model";
+import { type Task, type Priority, type Workbench, isEnded, isLive, nextOf } from "../domain/model";
 import { deadline, entriesOf, spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem } from "../ui/controls";
 import { DotField } from "../ui/DotField";
@@ -9,7 +9,8 @@ import { Editable } from "../ui/Editable";
 import { Segmented } from "../ui/Segmented";
 import { type Open, type Run, Entries, Orb } from "./shared";
 
-const STATE = { candidate: "候选任务", proposed: "提议", open: "", waiting: "等待中", done: "已完成", declined: "未采纳", dropped: "已放弃" };
+const LEVELS: { id: Priority | "normal"; name: string }[] = [{ id: "high", name: "高" }, { id: "normal", name: "中" }, { id: "low", name: "低" }];
+const STATE = { candidate: "候选任务", proposed: "提议", open: "进行中", waiting: "等待中", done: "已完成", declined: "未采纳", dropped: "已放弃" };
 
 export function TaskView({ wb, t, now, notice, run, open }: { wb: Workbench; t: Task; now: Date; notice: ReactNode; run: Run; open: Open }) {
   const [said, setSaid] = useState(false);
@@ -27,7 +28,7 @@ export function TaskView({ wb, t, now, notice, run, open }: { wb: Workbench; t: 
   return (
     <section className="scene" data-layout="task">
       <DotField />
-      <Orb id={t.id} density={live ? 0.3 : 0.06} current={t.state === "open"} className="sky" />
+      <Orb id={t.id} density={live ? 0.3 : 0.06} current={t.state === "open" && (!p || nextOf(wb, p.id, toDay(now))?.id === t.id)} className="sky" />
       <div className="task" data-clear="24" data-band>
         {notice}
         <p className="source">
@@ -38,6 +39,19 @@ export function TaskView({ wb, t, now, notice, run, open }: { wb: Workbench; t: 
         <dl>
           <dt>完成标准</dt>
           <dd>{live ? <Editable label="完成标准" value={t.done} hint="写一句怎样算完成" onSave={(done) => run({ do: "edit-task", id: t.id, patch: { done: done || undefined } })} /> : (t.done ?? "没有写")}</dd>
+          {live && (
+            <>
+              <dt>优先级</dt>
+              <dd>
+                <Segmented
+                  label="优先级"
+                  items={LEVELS}
+                  value={t.priority ?? "normal"}
+                  onPick={(v) => v !== (t.priority ?? "normal") && run({ do: "edit-task", id: t.id, patch: { priority: v === "normal" ? undefined : v } })}
+                />
+              </dd>
+            </>
+          )}
           <dt>执行者</dt>
           <dd>
             {live ? (
@@ -58,12 +72,12 @@ export function TaskView({ wb, t, now, notice, run, open }: { wb: Workbench; t: 
           {t.state === "open" && (
             <>
               <Button tone="primary" onClick={() => run({ do: "finish", id: t.id })}>完成</Button>
-              <Button onClick={() => run({ do: "defer", id: t.id })}>{p ? "换一件" : "以后再说"}</Button>
+              <Button onClick={() => run({ do: "defer", id: t.id })}>放回候选</Button>
             </>
           )}
           {t.state === "candidate" && (
             <>
-              <Button tone="primary" onClick={() => run({ do: "accept", id: t.id })}>{p ? "设为下一步" : "开始"}</Button>
+              <Button tone="primary" onClick={() => run({ do: "accept", id: t.id })}>开始</Button>
               <Button onClick={() => run({ do: "finish", id: t.id })}>已完成</Button>
             </>
           )}

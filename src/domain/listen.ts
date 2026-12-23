@@ -1,6 +1,6 @@
-import { parseWhen } from "./dates";
+import { parseWhen, toDay } from "./dates";
 import { type Kind, type Move, stageOf } from "./lifecycle";
-import { type Op, type Project, type Task, type Workbench, isEnded, isLive, nextOf } from "./model";
+import { type Op, type Project, type Task, type Workbench, isEnded, isLive, underwayOf } from "./model";
 
 /** 听懂一句话，变成一个操作。只认几种固定说法，听不懂就原样记下来 */
 export interface Heard {
@@ -76,12 +76,13 @@ const heardMove = (p: Project, text: string): Move | undefined => {
 };
 
 function onProject(wb: Workbench, p: Project, word: string, text: string, now: Date, direct: boolean): Heard {
-  const next = nextOf(wb, p.id);
+  const underway = underwayOf(wb, p.id, toDay(now));
   const left = core(text, [word, p.name]);
   if (p.paused && /^(?:重新|继续)?(?:恢复|开始|继续|捡起来)(?:做|了)*$/.test(left)) return { op: { do: "resume", id: p.id, text } };
   const m = heardMove(p, text);
   if (m) return { op: { do: "happen", id: p.id, on: m.on, text } };
-  const done = next && (DONE.test(left) ? next.id : finished(wb, text, [next], [word, p.name]));
+  // 手上不止一件时，只说“做完了”分不清是哪件，就只记录
+  const done = DONE.test(left) ? (underway.length === 1 ? underway[0]!.id : undefined) : finished(wb, text, underway, [word, p.name]);
   if (done) return { op: { do: "finish", id: done, text } };
   if (STOP.test(left)) return { op: { do: "pause", id: p.id, text } };
   if (END.test(left)) return { op: { do: "end", id: p.id, how: "dropped", text } };
@@ -96,7 +97,7 @@ function onProject(wb: Workbench, p: Project, word: string, text: string, now: D
   const task = (say: string, later?: boolean): Op => ({ do: "task", spaceId: p.spaceId, projectId: p.id, draft: timed(say, now), text, later });
   if (step && !/什么|啥|[？?]$/.test(step)) return { op: task(step, false) };
   // 正问着下一步，直接说的就是下一步
-  if (direct && !next && !p.paused && !stageOf(p.kind, p.stage).waits) return { op: task(text) };
+  if (direct && !underway.length && !p.paused && !stageOf(p.kind, p.stage).waits) return { op: task(text) };
   return { op: { do: "note", on: p.id, text }, asTask: task(text) };
 }
 

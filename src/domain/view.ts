@@ -2,7 +2,7 @@ import { addDays, daysBetween, dayText, mondayOf, toDay } from "./dates";
 import { type Stage, LIFECYCLES, stageOf } from "./lifecycle";
 import {
   type Activity, type Entry, type Op, type Project, type Space, type Task, type Workbench,
-  activityOf, byAge, isEnded, isLive, nextOf, orderedIn, spaceOf, tasksOf,
+  activityOf, byAge, byWeight, isEnded, isLive, isNear, orderedIn, pickedAt, spaceOf, tasksOf, underwayOf, weight,
 } from "./model";
 
 /** 只读：从存下来的数据算出界面要显示的东西，不改任何东西 */
@@ -31,7 +31,7 @@ export function quietDays(wb: Workbench, x: Project | Task, now: Date): number {
 /** 独立任务太久没动静就收起，再提到就回来。项目不会被收起 */
 export function isFolded(wb: Workbench, t: Task, now: Date): boolean {
   const { foldAfterDays } = wb.spaces[t.spaceId]!;
-  if (t.projectId || t.state !== "open" || foldAfterDays === null) return false;
+  if (t.projectId || t.state !== "open" || foldAfterDays === null || weight(t) > 0) return false;
   if (t.when && t.when.to >= toDay(now)) return false;
   return quietDays(wb, t, now) >= foldAfterDays;
 }
@@ -44,7 +44,7 @@ export const reviewDay = (p: Project): string | null => {
 export interface Answer { label: string; op: Op; quiet?: boolean }
 export interface Ask { say: string; note?: string; answers: Answer[] }
 /** 首页的一格：一个项目或一个独立任务。ask 是要你定的，task 是要你做的 */
-export interface Line { id: string; project?: Project; task?: Task; ask?: Ask; urgent?: boolean }
+export interface Line { id: string; project?: Project; task?: Task; ask?: Ask; urgent?: boolean; /** 这个项目还有几件在进行，没露在这一格里 */ others?: number }
 
 const moveAnswers = (p: Project): Answer[] =>
   stageOf(p.kind, p.stage).moves.map((m) => ({ label: m.label, op: { do: "happen", id: p.id, on: m.on } }));
@@ -57,7 +57,7 @@ export function reviewOf(p: Project, now: Date): Ask | null {
 }
 
 export const candidatesOf = (wb: Workbench, projectId: string) =>
-  tasksOf(wb, projectId).filter((t) => t.state === "candidate").sort(byAge);
+  tasksOf(wb, projectId).filter((t) => t.state === "candidate").sort(byWeight);
 
 function waitAsk(t: Task): Ask {
   const { on } = t.wait!;
@@ -75,7 +75,8 @@ function waitAsk(t: Task): Ask {
 export function lineOf(wb: Workbench, p: Project, now: Date): Line | null {
   const activity = activityOf(wb, p);
   if (activity === "paused" || activity === "ended") return null;
-  const base = { id: p.id, project: p };
+  const underway = underwayOf(wb, p.id, toDay(now));
+  const base = { id: p.id, project: p, others: underway.length };
   const review = reviewOf(p, now);
   if (review) return { ...base, ask: review, urgent: true };
   const mine = [...tasksOf(wb, p.id)].sort(byAge);
@@ -83,8 +84,9 @@ export function lineOf(wb: Workbench, p: Project, now: Date): Line | null {
   if (due) return { ...base, task: due, ask: waitAsk(due), urgent: true };
 
   const pause: Answer = { label: "暂停项目", op: { do: "pause", id: p.id }, quiet: true };
-  const next = nextOf(wb, p.id);
+  const [next] = underway;
   if (next) {
+    base.others--;
     const { quiet } = stageOf(p.kind, p.stage);
     const days = quietDays(wb, p, now);
     if (quiet && days >= quiet)
@@ -115,21 +117,29 @@ export interface HomeView {
 }
 
 export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
-  const soon = addDays(toDay(now), 3);
   const lines = orderedIn(wb, space.id).flatMap((id): Line[] => {
     const p = wb.projects[id];
-    if (p) { const l = lineOf(wb, p, now); return l ? [l] : []; }
+    if (p) {
+      const l = lineOf(wb, p, now);
+      if (!l) return [];
+      // 有事要问你，也不能盖住优先级高的那件：这时两样都露出来
+      const top = underwayOf(wb, id, toDay(now))[0];
+      return l.ask && top && weight(top) > 0 && l.task !== top ? [{ id: top.id, project: p, task: top, others: l.others! - 1 }, { ...l, others: 0 }] : [l];
+    }
     const t = wb.tasks[id]!;
     if (t.state === "waiting") return t.wait!.until <= toDay(now) ? [{ id, task: t, ask: waitAsk(t), urgent: true }] : [];
     return t.state === "open" && !isFolded(wb, t, now) ? [{ id, task: t }] : [];
   });
-  // 你排过的不动；没排过的，日子近的在前
-  const near = (l: Line) => Number(!space.order.includes(l.id) && !!l.task?.when && l.task.when.from <= soon);
+  // 先看优先级。都是高：日子近的在前，再看最后提到高的，和项目里一样；
+  // 别的：你排过的不动，没排过的，日子近的在前
+  const near = (l: Line) => Number((weight(l.task) > 0 || !space.order.includes(l.id)) && isNear(l.task, toDay(now)));
   const ranked = (l: Line) => Number(space.order.includes(l.id));
-  const sorted = [...lines].sort((a, b) => ranked(b) - ranked(a) || near(b) - near(a));
+  const sorted = [...lines].sort((a, b) => weight(b.task) - weight(a.task) ||
+    (weight(a.task) > 0 ? near(b) - near(a) || pickedAt(b.task!).localeCompare(pickedAt(a.task!)) : ranked(b) - ranked(a) || near(b) - near(a)));
   const hero = sorted.find((l) => !l.ask) ?? sorted[0] ?? null;
-  // 到日子的回访先问，其余照先后
-  const others = sorted.filter((l) => l !== hero).sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent));
+  // 优先级高的还在前面，接着是到日子的回访，其余照先后
+  const lead = (l: Line) => (weight(l.task) > 0 ? 2 : l.urgent ? 1 : 0);
+  const others = sorted.filter((l) => l !== hero).sort((a, b) => lead(b) - lead(a));
   return { hero, rest: others.slice(0, space.max), hidden: Math.max(0, others.length - space.max) };
 }
 
@@ -144,7 +154,7 @@ export interface AllView {
 export function allOf(wb: Workbench, space: Space, now: Date): AllView {
   const ids = orderedIn(wb, space.id);
   const projects = ids.flatMap((id) => wb.projects[id] ?? []);
-  const loose = ids.flatMap((id) => wb.tasks[id] ?? []);
+  const loose = ids.flatMap((id) => wb.tasks[id] ?? []).sort((a, b) => weight(b) - weight(a));
   const going = projects.filter((p) => !p.paused);
   const areas = areasOf(wb, space.id);
   return {

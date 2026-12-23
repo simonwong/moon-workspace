@@ -4,7 +4,7 @@ import { type Space, type Workbench, activityOf } from "../domain/model";
 import { type Line, DENSITY, deadline, heroLine, homeOf } from "../domain/view";
 import { Button } from "../ui/controls";
 import { DotField } from "../ui/DotField";
-import { type Open, type Run, Answers, Orb } from "./shared";
+import { type Open, type Run, Answers, Level, Orb } from "./shared";
 
 export function HomeView({ wb, space, now, notice, run, open, onAll, onSay }: { wb: Workbench; space: Space; now: Date; notice: ReactNode; run: Run; open: Open; onAll: () => void; onSay: () => void }) {
   const { hero, rest, hidden } = homeOf(wb, space, now);
@@ -93,12 +93,14 @@ function Fit({ onFit }: { onFit: (n: number) => void }) {
 
 /** 这件事来自哪个项目 */
 function Source({ line, open }: { line: Line; open: Open }) {
-  const { project, task } = line;
+  const { project, task, others } = line;
   if (!project) return <p className="source">独立任务</p>;
   return (
     <p className="source">
       <button type="button" className="pick" title={project.name} onClick={() => open("project", project.id)}>{project.name}</button>
       {task?.state === "proposed" && <span>提议</span>}
+      {task?.priority && <Level task={task} />}
+      {!!others && <span>{`另有 ${others} 件进行中`}</span>}
     </p>
   );
 }

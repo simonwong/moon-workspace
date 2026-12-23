@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
+import { toDay } from "../src/domain/dates";
 import { type Draft, type Kind, LIFECYCLES, stageOf } from "../src/domain/lifecycle";
 import { listen } from "../src/domain/listen";
-import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, memoriesOf, nextOf, tasksOf } from "../src/domain/model";
+import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, memoriesOf, nextOf, tasksOf, underwayOf, weight } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
 import { seed } from "../src/domain/seed";
 import { homeOf } from "../src/domain/view";
@@ -23,6 +24,7 @@ const KS = [
   "wait", "happen", "happen", "happen", "set-stage", "pause", "resume", "keep", "reopen", "end", "move-space", "rank", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
 ];
 const raw: fc.Arbitrary<Raw> = fc.record({ k: fc.constantFrom(...KS), a: n, b: n, t: text, d: draft, on: fc.constantFrom(...events), kind: fc.constantFrom(...kinds) });
+const level = (i: number) => ([undefined, "high", "low"] as const)[i % 3];
 const pick = <T extends { id: string }>(rows: T[], i: number) => rows[i % Math.max(rows.length, 1)]?.id ?? "none";
 
 function toOp(wb: Workbench, r: Raw, now: string): Op {
@@ -45,8 +47,8 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
     case "edit-project": return { do: "edit-project", id: p, patch: { goal: r.t, stop: r.t } };
     case "set-kind": return { do: "edit-project", id: p, patch: { kind: r.kind } };
     case "loose": return { do: "task", spaceId, draft: r.d, text: r.t };
-    case "task": case "later": case "force": return { do: "task", spaceId: q?.spaceId ?? spaceId, projectId: p, draft: r.d, text: r.t, later: r.k === "task" ? undefined : r.k === "later" };
-    case "edit-task": return { do: "edit-task", id: t, patch: { done: r.t, owner: "ai" } };
+    case "task": case "later": case "force": return { do: "task", spaceId: q?.spaceId ?? spaceId, projectId: p, draft: { ...r.d, priority: level(r.b) }, text: r.t, later: r.k === "task" ? undefined : r.k === "later" };
+    case "edit-task": return { do: "edit-task", id: t, patch: r.a % 2 ? { priority: level(r.a) } : { done: r.t, owner: "ai" } };
     case "assign": return { do: "assign", id: t, projectId: r.b % 4 ? p : undefined };
     case "note": return { do: "note", on: r.b % 2 ? p : t, text: r.t };
     case "accept": case "decline": case "arrived": return { do: r.k, id: t };
@@ -106,7 +108,7 @@ test("按项目分好的任务，和现扫一遍的一样", () =>
     for (const p of Object.values(wb.projects)) expect(tasksOf(wb, p.id)).toEqual(Object.values(wb.tasks).filter((t) => t.projectId === p.id));
   }), LONG);
 
-test("推进中的项目有且只有一个下一步；提议最多一个；待决定的一定会问到你", () =>
+test("推进中的项目总有一个下一步，手上有事就没有提议；提议最多一个；待决定的一定会问到你", () =>
   prop((_p, wb, _op, now) => {
     const shown = new Set(Object.values(wb.spaces).flatMap((s) => {
       const h = homeOf(wb, { ...s, max: 999 }, new Date(now));
@@ -115,11 +117,38 @@ test("推进中的项目有且只有一个下一步；提议最多一个；待�
     for (const p of Object.values(wb.projects)) {
       const mine = tasksOf(wb, p.id);
       const act = activityOf(wb, p);
-      expect(mine.filter((t) => t.state === "open").length).toBe(act === "doing" ? 1 : act === "paused" ? mine.filter((t) => t.state === "open").length : 0);
-      expect(mine.filter((t) => t.state === "open").length).toBeLessThanOrEqual(1);
-      expect(mine.filter((t) => t.state === "proposed").length).toBeLessThanOrEqual(1);
+      const underway = underwayOf(wb, p.id, toDay(new Date(now)));
+      if (act !== "paused") expect(underway.length > 0).toBe(act === "doing");
+      expect(mine.filter((t) => t.state === "proposed").length).toBeLessThanOrEqual(underway.length ? 0 : 1);
+      // 排最前的那件，没有谁的优先级比它高
+      for (const t of underway) expect(weight(t)).toBeLessThanOrEqual(weight(underway[0]));
       if (act === "doing" || act === "deciding") expect(shown.has(p.id)).toBe(true);
       if (act === "paused" || act === "ended") expect(shown.has(p.id)).toBe(false);
+    }
+  }), LONG);
+
+test("手上的事只会因为你动了它才离开：开始别的、别的有了结果，都不挤走它", () =>
+  prop((prev, next, op) => {
+    if (op.do === "undo") return;
+    const gone = Object.values(prev.tasks).filter((t) => t.state === "open" && next.tasks[t.id] && next.tasks[t.id]!.state !== "open");
+    if (!gone.length) return;
+    // 换阶段、结束项目会一起收走；别的操作只动它自己
+    if (["happen", "end", "finish"].includes(op.do)) return;
+    expect(["defer", "drop-task", "wait"]).toContain(op.do);
+    expect(gone.map((t) => t.id)).toEqual(["id" in op ? op.id : ""]);
+  }), LONG);
+
+test("首页最前面的，优先级一定最高", () =>
+  prop((_p, wb, _op, now) => {
+    for (const s of Object.values(wb.spaces)) {
+      const { hero, rest } = homeOf(wb, { ...s, max: 999 }, new Date(now));
+      const doable = [hero, ...rest].filter((l) => l && !l.ask);
+      if (doable.length) expect(weight(hero!.task)).toBe(Math.max(...doable.map((l) => weight(l!.task))));
+      // 优先级高的，除非正要问你这件事本身，否则一定露出来
+      for (const p of Object.values(wb.projects)) {
+        const top = p.spaceId === s.id && activityOf(wb, p) === "doing" && underwayOf(wb, p.id, toDay(new Date(now)))[0];
+        if (top && weight(top) > 0) expect([hero, ...rest].some((l) => l?.task?.id === top.id)).toBe(true);
+      }
     }
   }), LONG);
 
@@ -197,12 +226,14 @@ test("每次改动都能撤销，一路撤回最开始", () =>
     }
   }), { numRuns: RUNS }), LONG);
 
-test("首页每个项目最多一格，最前面那件之外不超过设定的件数", () =>
+test("首页每个项目最多一格（要问你的和优先级高的那件可以各占一格），最前面那件之外不超过设定的件数", () =>
   prop((_p, wb, _op, now) => {
     for (const s of Object.values(wb.spaces)) {
       const h = homeOf(wb, s, new Date(now));
       const ids = [h.hero, ...h.rest].flatMap((l) => l?.id ?? []);
       expect(new Set(ids).size).toBe(ids.length);
+      const projects = [h.hero, ...h.rest].flatMap((l) => (l?.project && (l.ask || weight(l.task) < 1) ? [l.project.id] : []));
+      expect(new Set(projects).size).toBe(projects.length);
       expect(h.rest.length).toBeLessThanOrEqual(s.max);
     }
   }), LONG);

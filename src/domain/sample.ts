@@ -19,8 +19,9 @@ export function sample(now = new Date()): Workbench {
   const solo = run(58, { do: "area", spaceId: home, name: "独立开发" });
   const app = run(50, { do: "project", spaceId: home, areaId: solo, name: "番茄钟", kind: "app", text: "想做一个番茄钟", first: { say: "画出计时页", done: "开始、暂停、结束都有" } });
   run(20, { do: "finish", id: nextOf(wb, app)!.id, text: "计时页画好了" });
-  run(9, { do: "task", spaceId: home, projectId: app, draft: { say: "加上结束时的提示音" }, later: false });
-  run(8, { do: "task", spaceId: home, projectId: app, draft: { say: "试试深色的图标" }, later: true });
+  run(9, { do: "task", spaceId: home, projectId: app, draft: { say: "写上架要用的介绍" }, later: false });
+  run(9, { do: "task", spaceId: home, projectId: app, draft: { say: "加上结束时的提示音", priority: "high" }, later: false });
+  run(8, { do: "task", spaceId: home, projectId: app, draft: { say: "试试深色的图标", priority: "low" }, later: true });
   const blog = run(40, { do: "project", spaceId: home, areaId: solo, name: "读书笔记站", kind: "site", text: "把读书笔记放到网上", first: { say: "整理前十篇笔记" } });
   run(6, { do: "wait", id: nextOf(wb, blog)!.id, on: "朋友帮忙校对", days: 5, text: "前十篇发给朋友校对了" });
   const garden = run(45, { do: "project", spaceId: home, name: "阳台种菜", kind: "ongoing", text: "阳台想种点菜", first: { say: "买两袋营养土" } });
