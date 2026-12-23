@@ -64,7 +64,7 @@ export async function motion(url: string, ok: Check) {
       ];
       for (const [name, act] of did) {
         // 设置页的图标等状态问到了才换样子，那一下淡入不是按键引出的
-        const s = (await seen(page, act)).filter(([k]) => !k.includes("figure"));
+        const s = (await seen(page, act)).filter(([k]) => !k.startsWith("|fade"));
         ok(`${name}没有直接到位：${names(s)}`, !s.length);
       }
       ok("键盘走完一圈，对话是开着的", await page.ev("document.querySelector('.chat-panel').dataset.open === 'true'"));
@@ -99,6 +99,9 @@ export async function motion(url: string, ok: Check) {
       } else {
         const slow = all.filter(([, a]) => a.end > LONGEST);
         ok(`超过 ${LONGEST} 毫秒：${slow.map(([k, a]) => `${k} ${a.end}`).join("；")}`, !slow.length);
+        const again = await seen(page, () => page.click("回到对话"));
+        ok(`从上下文回来，旧的话又弹了一遍：${names(again)}`, !again.some(([k]) => /\|(open|pop)\|/.test(k)));
+        await page.click("上下文，已用");
         // 指着看各类占多少，数字直接换
         const hover = await seen(page, () => page.ev("document.querySelector('.parts button').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))"));
         ok("指着一类时，写的是那一类", await page.ev("document.querySelector('.tally').innerText.includes('说明')"));

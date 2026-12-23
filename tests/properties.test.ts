@@ -101,6 +101,11 @@ test("原话不丢：说过的每一句都在，内容和时间不变", () =>
     if (!refused && spoken) expect(next.entries.at(-1)).toMatchObject({ text: spoken, at: now });
   }), LONG);
 
+test("按项目分好的任务，和现扫一遍的一样", () =>
+  prop((_p, wb) => {
+    for (const p of Object.values(wb.projects)) expect(tasksOf(wb, p.id)).toEqual(Object.values(wb.tasks).filter((t) => t.projectId === p.id));
+  }), LONG);
+
 test("推进中的项目有且只有一个下一步；提议最多一个；待决定的一定会问到你", () =>
   prop((_p, wb, _op, now) => {
     const shown = new Set(Object.values(wb.spaces).flatMap((s) => {

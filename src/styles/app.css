@@ -295,7 +295,7 @@ ul {
   box-shadow: inset 0 0 0 1px var(--line-strong), var(--lift);
 }
 
-.btn[data-tone="secondary"]:hover {
+.btn[data-tone="secondary"]:hover:not(:disabled) {
   background: linear-gradient(var(--bg-hover), var(--bg-hover)) var(--bg-raised);
 }
 
@@ -312,8 +312,8 @@ ul {
   color: var(--fg-secondary);
 }
 
-.btn[data-tone="ghost"]:hover,
-.icon-btn:hover,
+.btn[data-tone="ghost"]:hover:not(:disabled),
+.icon-btn:hover:not(:disabled),
 .icon-btn[aria-expanded="true"] {
   background: var(--bg-hover);
   color: var(--fg-primary);
@@ -337,11 +337,17 @@ ul {
     background-color var(--press),
     color var(--press),
     filter var(--press),
+    opacity var(--press),
     scale var(--press) var(--ease-out);
 }
 
-:is(.btn, .icon-btn, .send, .chat-btn):active:not(:disabled) {
+:is(.btn, .icon-btn, .send, .chat-btn, .select):active:not(:disabled) {
   scale: 0.97;
+}
+
+/* 图标自己带着空，那一边少留一点，左右看着才一样 */
+.btn:has(> svg:first-child) {
+  padding-left: var(--space-2);
 }
 
 .icon-btn {
@@ -359,10 +365,6 @@ ul {
 }
 
 /* 按钮自己长成菜单：菜单从按钮那一块开始，盖住它展开。长的过程在 controls.tsx */
-.menu-anchor > button {
-  transition: opacity var(--press), background-color var(--press), color var(--press);
-}
-
 .menu-anchor[data-open] > button {
   opacity: 0;
 }
@@ -515,6 +517,7 @@ ul {
 .notice,
 .entries,
 .lines,
+.new-form,
 .plan [data-clear] > * {
   animation: rise var(--rise) var(--ease-out);
 }
@@ -1067,7 +1070,9 @@ textarea.editable-input {
 }
 
 .cell {
-  display: block;
+  /* 字多字少都从顶上排起，一排才齐 */
+  display: flex;
+  flex-direction: column;
   padding: var(--space-3);
   margin: calc(var(--space-3) * -1);
   border-radius: var(--radius-card);
@@ -1230,6 +1235,11 @@ textarea.editable-input {
   text-align: right;
 }
 
+/* 一整行的不缩，缩了两头会晃，和点阵也对不上：按下时底色深一档 */
+:is(button.pick, .line, .cell, .menu button):active {
+  background: var(--bg-selected);
+}
+
 /* ---------- 管理空间 ---------- */
 
 .floating {
@@ -1254,7 +1264,7 @@ textarea.editable-input {
   display: block;
   overflow: visible;
   fill: var(--dot-core);
-  animation: figure 160ms var(--ease-out);
+  animation: fade var(--fade) var(--ease-out);
 }
 
 .figure [data-ink="line"] {
@@ -1266,7 +1276,7 @@ textarea.editable-input {
   display: none;
 }
 
-@keyframes figure {
+@keyframes fade {
   from {
     opacity: 0;
   }
@@ -1652,6 +1662,7 @@ textarea.editable-input {
   padding: 0 var(--space-2) var(--space-2);
   overscroll-behavior: contain;
   outline: none;
+  animation: fade var(--fade) var(--ease-out);
 }
 
 .context header {
@@ -1690,7 +1701,7 @@ textarea.editable-input {
 
 .tally strong {
   /* 位数变了，后面的字不挪 */
-  min-width: 5ch;
+  min-width: 4.5ch;
   font-variant-numeric: tabular-nums;
   color: var(--fg-primary);
   font-size: var(--text-title);

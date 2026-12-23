@@ -14,12 +14,15 @@ let keyed = false;
 /** 该不该直接到位：键盘按出来的变化一天几百次，等动画只会显得慢 */
 export const isInstant = () => keyed || isStill();
 
-/** 键盘引出的变化，还没画出来就先放完。已经在放的不动，一直循环的也不动 */
+/** 键盘引出的变化，还没画出来就先放完 */
 function settle() {
   keyed = false;
-  for (const a of document.getAnimations()) {
-    if (Number(a.currentTime ?? 0) < 1 && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
-  }
+  finish(document.getAnimations());
+}
+
+/** 刚冒出来的直接放完。已经在放的不动，一直循环的也不动 */
+export function finish(all: Animation[]) {
+  for (const a of all) if (Number(a.currentTime ?? 0) < 1 && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
 }
 
 function onKey(e: KeyboardEvent) {

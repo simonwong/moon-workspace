@@ -78,7 +78,7 @@ export function lineOf(wb: Workbench, p: Project, now: Date): Line | null {
   const base = { id: p.id, project: p };
   const review = reviewOf(p, now);
   if (review) return { ...base, ask: review, urgent: true };
-  const mine = tasksOf(wb, p.id).sort(byAge);
+  const mine = [...tasksOf(wb, p.id)].sort(byAge);
   const due = mine.find((t) => t.state === "waiting" && t.wait!.until <= toDay(now));
   if (due) return { ...base, task: due, ask: waitAsk(due), urgent: true };
 

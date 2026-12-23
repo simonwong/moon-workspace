@@ -130,7 +130,19 @@ export type Op =
 export interface Result { wb: Workbench; tell: string; refused?: true }
 
 export const isLive = (t: Task) => ["candidate", "proposed", "open", "waiting"].includes(t.state);
-export const tasksOf = (wb: Workbench, projectId: string) => Object.values(wb.tasks).filter((t) => t.projectId === projectId);
+
+/** 任务表按项目分好的组。一页里每个项目都要问好几遍，用了几年有几千条任务，不能每问一次扫一遍 */
+const grouped = new WeakMap<Workbench["tasks"], Map<string | undefined, Task[]>>();
+const NONE: readonly Task[] = [];
+export function tasksOf(wb: Workbench, projectId: string): readonly Task[] {
+  let groups = grouped.get(wb.tasks);
+  if (!groups) {
+    groups = new Map();
+    for (const t of Object.values(wb.tasks)) groups.get(t.projectId)?.push(t) ?? groups.set(t.projectId, [t]);
+    grouped.set(wb.tasks, groups);
+  }
+  return groups.get(projectId) ?? NONE;
+}
 export const nextOf = (wb: Workbench, projectId: string) => tasksOf(wb, projectId).find((t) => t.state === "open");
 export const isEnded = (p: Project) => !!stageOf(p.kind, p.stage).end;
 
@@ -181,6 +193,8 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
     if (!before.some((b) => b.table === table && b.id === id)) before.push({ table, id, was: rows[id] ?? null } as Before);
     if (row) rows[id] = row;
     else delete rows[id];
+    // 改动做到一半，表是原地改的，分好的组就不作数了
+    if (table === "tasks") grouped.delete(next.tasks);
   };
   const say = (text: string | undefined, on?: string) => {
     if (!text) return;

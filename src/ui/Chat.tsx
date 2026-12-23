@@ -5,7 +5,7 @@ import type { Talk } from "../ai/talk";
 import type { Entry } from "../domain/model";
 import { Button } from "./controls";
 import { Eyes, type Mood } from "./Eyes";
-import { EASE, isInstant } from "./motion";
+import { EASE, finish, isInstant } from "./motion";
 
 const GAP = 60 * 60_000;
 const GROW_MS = 220;
@@ -118,6 +118,9 @@ export function Chat({ open, onOpen, thread, now, placeholder, actions, live, bu
     if (!open || !from || from === to || isInstant()) return;
     growing.current = el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: GROW_MS, easing: EASE });
   }, [thread.length, thread.at(-1)?.undone, !!actions, refused, open, live?.talk.state, !!sheet]);
+
+  // 从上下文回来，说过的话早就在那儿了，不再弹一遍
+  useLayoutEffect(() => finish(list.current?.getAnimations({ subtree: true }) ?? []), [!!sheet]);
 
   // 回答一段段长出来时跟到最下面；自己往上翻了就不拽回来
   useLayoutEffect(() => {
