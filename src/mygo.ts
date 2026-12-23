@@ -47,7 +47,7 @@ export interface Snapshot {
 
 /** Sync 是同步的情况。 */
 export interface Sync {
-  /** State 是 none（没有 iCloud 云盘，或者开发版）、off、ok、newer（别的 Mac 更新）、split（两边都改过）或 failed */
+  /** State 是 none（没有 iCloud 云盘，或者测试版）、off、ok、newer（别的 Mac 更新）、split（两边都改过）或 failed */
   state: string;
   /** From 是另一边的名字，newer 和 split 时有 */
   from: string;

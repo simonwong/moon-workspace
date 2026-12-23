@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAssistant } from "./ai/useAssistant";
 import { listen } from "./domain/listen";
 import { type Op, type Workbench, apply, applyFor, ask, digest, memoriesOf } from "./domain/model";
-import type { Bench, Trouble } from "./domain/store";
+import { type Bench, type Trouble, isTest } from "./domain/store";
 import { spacesOf, threadOf } from "./domain/view";
 import { events } from "./mygo";
 import { useSync } from "./sync";
@@ -245,6 +245,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
             go({ page: route.page === "all" ? "all" : "home" });
           }}
         />
+        {isTest && <span className="edition">测试</span>}
         <div className="tools">
           <Seek
             open={query !== null}

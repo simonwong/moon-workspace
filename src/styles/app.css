@@ -141,6 +141,22 @@ ul {
   left: max(var(--space-5), calc(var(--mygo-titlebar-inset-left, 0px) + var(--space-2)));
 }
 
+/* 测试版的标记，免得和生产版弄混 */
+.edition {
+  position: absolute;
+  right: 100px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-chip);
+  background: var(--bg-selected);
+  color: var(--fg-secondary);
+  font-size: var(--text-xs);
+  line-height: 20px;
+}
+
+.bar:has(.seek[data-open="true"]) .edition {
+  display: none;
+}
+
 .tools {
   position: absolute;
   right: var(--space-5);

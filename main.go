@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/netproxy"
+	"moon-workspace/internal/edition"
 	"moon-workspace/internal/gemini"
 	"moon-workspace/internal/workbench"
 	"moon-workspace/modules/cloudkey"
@@ -23,24 +23,31 @@ import (
 
 // 试东西时换成假的，见 e2e.go
 var (
-	google             = gemini.Google
-	keys   gemini.Keys = &gemini.Synced{Cloud: cloudKeychain{}, Local: keychain{}}
+	google = gemini.Google
+	keys   = func(e edition.Edition) gemini.Keys {
+		return &gemini.Synced{Cloud: cloudKeychain{e.Service}, Local: keychain{}}
+	}
 )
 
 func main() {
-	svc := workbench.NewService(database())
-	workbench.MoveFrom(svc, oldDatabase())
-	workbench.Connect(svc, cloud())
+	here := where()
+	svc := workbench.NewService(here.Database)
+	workbench.MoveFrom(svc, here.Old)
+	workbench.Connect(svc, cloud(here))
 	mygo.Bind(svc)
 	mygo.App.OnQuit(func() { workbench.Shut(svc) })
 
-	ai := gemini.New(google, keys, transport())
+	ai := gemini.New(google, keys(here), transport())
 	mygo.Bind(ai)
 	// 要在开窗口之前登记，网页才能请求 ai://
 	if err := mygo.Protocol.Handle("ai", gemini.Relay(ai)); err != nil {
 		log.Fatal(err)
 	}
 
+	url := "/"
+	if !here.Production {
+		url = "/?edition=test"
+	}
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(menu())
 		mygo.NewWindow(mygo.WindowOptions{
@@ -53,7 +60,7 @@ func main() {
 			StateKey:        "main",
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
 			TitleBarHeight:  56, // 与 .bar 同高，红绿灯才居中
-			URL:             "/",
+			URL:             url,
 		})
 	})
 
@@ -105,56 +112,38 @@ func menu() *mygo.Menu {
 	})
 }
 
-// folder 是数据放在哪个文件夹。开发版和正式版分开，改代码时不会动到真的数据。
-func folder() string {
-	if mygo.IsDev() {
-		return "Moon Workspace Dev"
-	}
-	return "Moon Workspace"
-}
-
-// database 是数据库的位置。试东西时用 WORKBENCH_DB 换一个。
-func database() string {
-	if p := os.Getenv("WORKBENCH_DB"); p != "" {
-		return p
-	}
-	return filepath.Join(appData(), folder(), "workbench.db")
-}
-
-// oldDatabase 是改名以前的位置，只有正式版从那里搬。
-func oldDatabase() string {
-	if mygo.IsDev() || os.Getenv("WORKBENCH_DB") != "" {
-		return ""
-	}
-	return filepath.Join(appData(), "my-workspace", "workbench.db")
-}
-
-func appData() string {
-	dir, err := mygo.App.Path(mygo.PathAppData)
+// where 定下这个版本的数据、iCloud 和密钥放在哪，见 internal/edition。
+func where() edition.Edition {
+	data, err := mygo.App.Path(mygo.PathAppData)
 	if err != nil {
 		log.Fatal(err)
 	}
-	return dir
+	home, err := os.UserHomeDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	// mygo generate 只是跑一遍看绑定了什么，不该碰真的数据
+	real := production && os.Getenv("MYGO_GENERATE") == ""
+	e, err := edition.Of(real, edition.Machine{Dev: mygo.IsDev(), AppData: data, Home: home, Getenv: os.Getenv})
+	if err != nil {
+		log.Fatal(err)
+	}
+	return e
 }
 
 // Synced 在后台和 iCloud 对过以后发出。
 var Synced = mygo.NewEvent[workbench.Sync]("synced")
 
-// cloud 是 iCloud 云盘里的 Moon Workspace 文件夹。
-// 只有正式版同步；试东西时用 WORKBENCH_ICLOUD 指到别的文件夹，WORKBENCH_DEVICE 假装是另一台 Mac。
-func cloud() workbench.Cloud {
-	c := workbench.Cloud{Wait: 3 * time.Second, Notify: func(s workbench.Sync) { _ = Synced.Broadcast(s) }}
+// cloud 是 iCloud 云盘里的 Moon Workspace 文件夹。测试版默认不同步；WORKBENCH_DEVICE 让它假装是另一台 Mac。
+func cloud(e edition.Edition) workbench.Cloud {
+	c := workbench.Cloud{Root: e.CloudRoot, Folder: e.CloudFolder, Wait: 3 * time.Second, Notify: func(s workbench.Sync) { _ = Synced.Broadcast(s) }}
 	c.Device, c.Name = device()
-	c.Root = os.Getenv("WORKBENCH_ICLOUD")
-	if d := os.Getenv("WORKBENCH_DEVICE"); d != "" {
+	if d := os.Getenv("WORKBENCH_DEVICE"); d != "" && !e.Production {
 		c.Device, c.Name = d, d
 	}
-	if c.Root == "" && !mygo.IsDev() && os.Getenv("WORKBENCH_DB") == "" && c.Device != "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			c.Root = filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs")
-		}
+	if c.Device == "" {
+		c.Root = ""
 	}
-	c.Folder = filepath.Join(c.Root, "Moon Workspace")
 	return c
 }
 
@@ -183,9 +172,7 @@ func transport() *http.Transport {
 }
 
 // cloudKeychain 把密钥存进 iCloud 钥匙串。要带描述文件打包才有权限，见 scripts/profile.sh。
-type cloudKeychain struct{}
-
-const service = "app.moonunder.workspace"
+type cloudKeychain struct{ service string }
 
 var openCloud = sync.OnceValues(cloudkey.NewKeychain)
 
@@ -203,14 +190,14 @@ func (cloudKeychain) do(f func(cloudkey.Keychain) error) error {
 	return err
 }
 func (c cloudKeychain) Get() (key string, err error) {
-	err = c.do(func(k cloudkey.Keychain) (err error) { key, err = k.Get(service, geminiKey); return })
+	err = c.do(func(k cloudkey.Keychain) (err error) { key, err = k.Get(c.service, geminiKey); return })
 	return key, err
 }
 func (c cloudKeychain) Set(key string) error {
-	return c.do(func(k cloudkey.Keychain) error { return k.Set(service, geminiKey, key) })
+	return c.do(func(k cloudkey.Keychain) error { return k.Set(c.service, geminiKey, key) })
 }
 func (c cloudKeychain) Delete() error {
-	return c.do(func(k cloudkey.Keychain) error { return k.Delete(service, geminiKey) })
+	return c.do(func(k cloudkey.Keychain) error { return k.Delete(c.service, geminiKey) })
 }
 
 // keychain 把密钥存进这台 Mac 的钥匙串，不同步。
