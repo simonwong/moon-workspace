@@ -1,9 +1,10 @@
-import { ArrowUp, Check, Info, MessageCircle, Square, Undo2, X } from "lucide-react";
+import { ArrowUp, Check, Info, Square, Undo2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { stamp } from "../domain/dates";
 import type { Talk } from "../ai/talk";
 import type { Entry } from "../domain/model";
 import { Button } from "./controls";
+import { Eyes, type Mood } from "./Eyes";
 import { EASE, isStill } from "./motion";
 
 const GAP = 60 * 60_000;
@@ -21,8 +22,8 @@ interface Props {
   live?: { id: string; talk: Talk };
   /** 正在回答：发送换成停止，字先留着 */
   busy?: boolean;
-  /** 收起的时候有了新的回答 */
-  news?: boolean;
+  /** 收起的时候，入口上看得出 AI 在做什么 */
+  mood: Exclude<Mood, "open">;
   /** 没接 AI 时的提示 */
   hint?: ReactNode;
   /** 换掉整个面板的内容：看上下文 */
@@ -34,6 +35,18 @@ interface Props {
   /** 没听成就返回原因，字留在输入框里 */
   onSubmit: (text: string) => string | undefined;
 }
+
+/** 入口现在的样子，用话说一遍 */
+const SAYS: Record<Exclude<Mood, "open">, string> = {
+  rest: "对话",
+  think: "对话，正在想",
+  write: "对话，正在回答",
+  work: "对话，正在改",
+  ask: "对话，等你确认",
+  news: "对话，有新的回答",
+  failed: "对话，没有答上",
+  off: "对话，没接 AI",
+};
 
 /** 一句话的回应：AI 说了什么、要不要点头、工作台改了什么 */
 function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDecide: (yes: boolean) => void }) {
@@ -69,7 +82,7 @@ function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDeci
  * 右下角常驻的按钮，点开在它上方展开对话。只占内容需要的高度，不挤动页面；
  * 点外面就收起。面板一直在页面里，没发出去的字不会丢。
  */
-export function Chat({ open, onOpen, thread, now, placeholder, actions, live, busy, news, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
+export function Chat({ open, onOpen, thread, now, placeholder, actions, live, busy, mood, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
   const [text, setText] = useState("");
   const [refused, setRefused] = useState("");
   const root = useRef<HTMLDivElement>(null);
@@ -189,14 +202,13 @@ export function Chat({ open, onOpen, thread, now, placeholder, actions, live, bu
         type="button"
         id="chat-button"
         className="chat-btn"
-        aria-label={open ? "关闭对话" : news ? "对话，有新的回答" : "对话"}
-        data-news={!open && news}
-        title={open ? "关闭" : "对话 ⌘N"}
+        aria-label={open ? "关闭对话" : SAYS[mood]}
+        title={open ? "关闭" : `${SAYS[mood]} ⌘N`}
         aria-expanded={open}
         aria-controls="chat-panel"
         onClick={() => onOpen(!open)}
       >
-        {open ? <X key="x" size={20} /> : <MessageCircle key="chat" size={20} />}
+        <Eyes mood={open ? "open" : mood} />
       </button>
     </div>
   );

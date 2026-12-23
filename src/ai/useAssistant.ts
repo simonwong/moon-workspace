@@ -8,6 +8,8 @@ import type { Conversation, Talk } from "./talk";
 
 /** 再低就是估计本身错了 */
 const MIN_SCALE = 0.4;
+/** 改动一瞬间就完成，留够时间让人看见 */
+const ACT_MS = 900;
 
 export interface Live { id: string; spaceId: string; talk: Talk }
 /** 说下一句会带上多少，和现在能压几句 */
@@ -34,6 +36,9 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
   const [model, setModel] = useState("");
   const using = useRef(model);
   using.current = model;
+  /** 刚动手改了工作台 */
+  const [acting, setActing] = useState(false);
+  const acted = useRef(0);
   const talking = useRef<Conversation | null>(null);
   const pressing = useRef(false);
   const ratio = useRef(1);
@@ -98,6 +103,9 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
           const r = tryOut(changes);
           if (!r.ok) return r;
           commit(r.wb);
+          setActing(true);
+          clearTimeout(acted.current);
+          acted.current = window.setTimeout(() => setActing(false), ACT_MS);
           return { ok: true, tell: r.tell };
         },
         preview(changes) {
@@ -125,6 +133,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
   return {
     connected,
     live,
+    acting,
     busy: live?.talk.state === "running",
     start,
     decide: (yes: boolean) => talking.current?.decide(yes),

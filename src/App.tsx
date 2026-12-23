@@ -66,15 +66,22 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   const [sheet, setSheet] = useState<"context" | null>(null);
   /** 这次打开以后问过的最后一句 */
   const [asked, setAsked] = useState("");
-  const [news, setNews] = useState(false);
-  const chatOpen = useRef(chat);
-  chatOpen.current = chat;
-  const ai = useAssistant(box, setWb, () => setNews(!chatOpen.current));
+  /** 哪个空间里有还没看到的回答 */
+  const [news, setNews] = useState<string | null>(null);
+  /** 对话面板开着的时候，里面是哪个空间 */
+  const watching = useRef<string | null>(null);
+  const ai = useAssistant(box, setWb, (l) => l.spaceId !== watching.current && setNews(l.spaceId));
   const sync = useSync(bench, reopen, ai.busy || ai.squeezing || !!ai.live);
   const openChat = (on: boolean) => {
     setChat(on);
-    setNews(false);
-    if (!on) setSheet(null);
+    if (!on) return setSheet(null);
+    // 等着的事在另一个空间，就到那边去
+    const from = ai.live?.talk.state === "asking" ? ai.live.spaceId : news;
+    setNews(null);
+    if (from && from !== space.id && wb.spaces[from]) {
+      setWb({ ...wb, activeSpaceId: from });
+      go({ page: "home" });
+    }
   };
 
   const closeSheet = () => {
@@ -91,6 +98,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   const task = route.page === "task" ? wb.tasks[route.id!] : undefined;
   const spaces = spacesOf(wb);
   const space = wb.spaces[project?.spaceId ?? task?.spaceId ?? wb.activeSpaceId] ?? spaces[0]!;
+  watching.current = chat ? space.id : null;
 
   const main = useRef<HTMLElement>(null);
   useSlideIn(main, spaces.indexOf(space));
@@ -226,6 +234,13 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   ) : last?.spoken && (last.undo || last.asTask) ? <NoticeActions notice={last} {...answer} />
     : latest && latest.id === asked && !talk && wb.changes.at(-1)?.entries.includes(latest.id) ? <NoticeActions notice={{ tell: "", undo: true }} {...answer} onUndo={() => void runOn(wb, { do: "undo" }, { spoken: true })} />
     : undefined;
+  const state = ai.live?.talk.state;
+  const mood = state === "asking" ? "ask"
+    : ai.acting ? "work"
+    : state === "running" ? (ai.live!.talk.text ? "write" : "think")
+    : news ? (state === "failed" ? "failed" : "news")
+    : ai.connected === false ? "off"
+    : "rest";
   const meter = chat ? ai.meter(wb, space, route.id, now) : null;
   /** 看上下文时做的事，回应也留在那里 */
   const keep = (op: Op) => runOn(wb, op, { spoken: true });
@@ -283,7 +298,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
         actions={chatActions}
         live={ai.live ?? undefined}
         busy={ai.busy}
-        news={news}
+        mood={mood}
         hint={ai.connected === false && (
           <div className="chat-hint">
             <span>没接 AI，只听得懂固定说法</span>

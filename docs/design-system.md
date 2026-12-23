@@ -40,7 +40,7 @@
 
 ## 对话
 
-右下角常驻一个圆按钮，点开在它上方展开。用悬浮，不用侧栏：说一句话是临时的事，侧栏会一直占着宽度，打开时标题换行、点阵重排。
+右下角常驻一双点阵的眼睛（`src/ui/Eyes.tsx`），外面没有圆底，点开在它上方展开。用悬浮，不用侧栏：说一句话是临时的事，侧栏会一直占着宽度，打开时标题换行、点阵重排。
 
 - 面板宽 360，只占内容需要的高度，最高 560，不挤动页面。
 - 点外面、按 Esc 或再点按钮就收起；没发出去的字留着。
@@ -56,7 +56,21 @@
 - 改了什么由工作台自己写，一行一处，不靠 AI 复述。
 - 等的时候是三个点，发送键换成停止；停下时说到一半的留着。
 - 没答上就写明原因，给“重试”和“直接记下”。直接记下走本机规则，不联网。
-- 面板收起时有了新回答，按钮右上角出现一个蓝点，点开就消失。
+- 面板收起时，眼睛说明 AI 在做什么：
+
+| 眼睛 | 意思 |
+| --- | --- |
+| 半睁不动；指针靠近就睁开看过来 | 平时 |
+| 抬眼看三个轮流亮的点 | 正在想 |
+| 垂眼看着一行字写出来 | 正在回答 |
+| 盯住不动，外圈在转 | 正在改工作台；一瞬间就改完，至少留 0.9 秒 |
+| 睁到最大，变蓝 | 清单等你点头，一直等到答复 |
+| 笑眼，右上角一个蓝点 | 有新回答，点开就消失 |
+| 两个叉 | 没答上，点开就消失 |
+| 闭着，灰色 | 没接 AI |
+| 向下的箭头 | 面板开着，点一下收起 |
+
+- 等着的事在另一个空间，点眼睛就到那个空间。
 - 发送键左边的小圆环是上下文用了多少，点开在同一个面板里看详情。
 - 没接 AI 时，输入框上面一行说明，旁边是“接入 Gemini”。它打开设置页，密钥在那里填。
 
@@ -90,7 +104,8 @@
 - **搜索**：一直是同一个框，按 ⌘F 向左变宽，放大镜贴着框的左边走。
 - **菜单**：从按钮的位置长成，盖住按钮；各行依次落下，勾弹一下。往空的那边展开，不盖住旁边的按钮。
 - **切换**：选中块越快越长、越薄，到位就恢复。连点时接着当时的速度走，不从头来。
-- **对话**：从按钮的圆心长出来；多一句，面板从原来的高度长过去。
+- **眼睛**：换状态就是眨一次眼，0.25 秒；平时和靠近之间只抬眼皮。忙着的时候不理指针。画面没变就不重画。
+- **对话**：从眼睛那里长出来；多一句，面板从原来的高度长过去。
 - **点阵**：大圆的受光面转向指针，浅色下受光处变疏，深色下反过来、背光处变疏，两边看着都是受光处亮；压上去，整个圆朝指针偏 2px，走了弹回；划过光晕，沿路的点变密，一秒多退回；做完一件，圆往里收约 3% 再松开，0.7 秒内停稳。圆是一个整体，里面的点不各走各的，也不离开圆：不散开、不破洞。停手后不再重画。轻重由 `DotField.tsx` 的 `TUG`、`BREATH` 定。
 - **上下文**：换了归属的点从左到右依次长出来，数字只动变了的那几位；压缩完轻轻压一下。
 
@@ -134,14 +149,22 @@
 
 ## 替换点
 
-- `src/domain/store.ts`：存取只经过这里。窗口里存进 `~/Library/Application Support/Moon Workspace/workbench.db`，开发版（`bun run dev`）用旁边的 `Moon Workspace Dev`，两边互不影响；浏览器预览（`bun run dev:web`）仍用 localStorage。试东西时用 `WORKBENCH_DB=某个文件 bun run dev`，不碰正式数据。
+- `src/domain/store.ts`：存取只经过这里。窗口里存进 `~/Library/Application Support/` 下的 `workbench.db`，浏览器预览（`bun run dev:web`）用 localStorage。试东西时可以用 `WORKBENCH_DB=某个文件 bun run dev`。
+- `internal/edition`：生产版和测试版各用哪些文件，只在这里定，原因见 [adr/0007](adr/0007-default-is-test.md)。
+
+| | 怎么来 | 数据文件夹 | iCloud 和密钥 |
+| --- | --- | --- | --- |
+| 生产版 | `bun run install:mac` | `Moon Workspace` | 都同步 |
+| 测试版 | `bun run install:test` | `Moon Workspace Test` | 不同步，密钥另填 |
+| 开发时的窗口 | `bun run dev` | `Moon Workspace Dev` | 不同步，密钥另填 |
+
 - 没有保存时，页面底部一直留着原因和重试（`TroubleLine`）；数据打不开时整页只说明原因，不拿空白数据顶上。
 - `src/ai/model.ts`：没选过时用的模型；选过的存在本机数据库里，不同步。换一家时改 `src/ai/gemini.ts` 和 `internal/gemini`（转发到哪、怎么带密钥）。原因见 [adr/0004](adr/0004-chat-in-page-key-in-go.md)。
 - `src/ai/changes.ts`：AI 能做的改动都列在这里，每一种落到 `model.ts` 的一个操作，规则由那边把关。
 - `src/ai/context.ts`：每次发给模型的内容，只有当前空间的。上限 `LIMIT` 和留几句原文 `KEEP` 也在这里，原因见 [adr/0005](adr/0005-own-context-limit.md)。
 - `src/ai/compress.ts`：把更早的对话压成摘要。
 - `src/domain/listen.ts`：本机规则。没接 AI 或选“直接记下”时用。
-- `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。开发版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。
+- `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。测试版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。
 - 装到这台电脑：`bun run install:mac`。有 `signing/moon.provisionprofile` 时密钥才会同步，用 `scripts/profile.sh` 取得。
 - 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `GOFLAGS=-tags=e2e` 编译，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
 
@@ -150,5 +173,5 @@
 2026-12-22 看过 [Bencho](https://bencho.dev/blocks) 和 [affectUI](https://www.affectui.com/)。只学做法，没有复制代码；affectUI 的 Pro 组件不能照抄。
 
 - 学了：同一条缓动和分级时长、选中块的拉伸、按下的反馈、数字键回答、组件写明什么时候不用。
-- 后来又学了 Bencho 的八个组件，做法自己写：seek 用在搜索，liq-create 用在菜单，liq-toggle 用在切换，picker 用在菜单各行，ascii-wake、eye-tracker 用在点阵（particles 的散开试过，太猛，去掉了），context-meter 用在上下文。
-- 没学：液态的粘连变形、画眼睛、字符雨、声音、渐变按钮、三栏看板、状态标签。
+- 后来又学了 Bencho 的八个组件，做法自己写：seek 用在搜索，liq-create 用在菜单，liq-toggle 用在切换，picker 用在菜单各行，ascii-wake 用在点阵（particles 的散开试过，太猛，去掉了），eye-tracker 用在点阵和对话入口，context-meter 用在上下文。
+- 没学：液态的粘连变形、字符雨、声音、渐变按钮、三栏看板、状态标签。
