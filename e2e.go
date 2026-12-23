@@ -3,7 +3,10 @@
 package main
 
 import (
+	"log"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/plugins/automation"
@@ -19,6 +22,8 @@ func init() {
 	if os.Getenv("WORKBENCH_SHOW") == "" {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 		open = quietly
+		raise = (*mygo.Window).ShowInactive
+		notify = func(o mygo.NotificationOptions) error { log.Printf("通知：%s %q", o.Title, o.Body); return nil }
 	}
 }
 
@@ -32,6 +37,14 @@ func quietly(o mygo.WindowOptions) *mygo.Window {
 	w.SetOpacity(0)
 	w.SetIgnoreMouseEvents(true)
 	w.ShowInactive()
+	// 看不见的窗口不是当前窗口，菜单里的“关闭”管不到它，用信号代替点红灯
+	off := make(chan os.Signal, 1)
+	signal.Notify(off, syscall.SIGUSR1)
+	go func() {
+		for range off {
+			w.Close()
+		}
+	}()
 	return w
 }
 

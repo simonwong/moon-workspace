@@ -75,6 +75,27 @@ func TestKeepsRowsAndOrderAcrossReopen(t *testing.T) {
 	}
 }
 
+func TestTalkSurvivesReopenAndIsNotAChange(t *testing.T) {
+	s, path := newService(t)
+	if got, err := s.Talk(); err != nil || got != "" {
+		t.Fatalf("刚开始应该是空的：%q %v", got, err)
+	}
+	rev := mustSave(t, s, 0, []Row{{"entries", "x1", `{}`}}, nil)
+	if err := s.KeepTalk(`{"id":"x1"}`); err != nil {
+		t.Fatal(err)
+	}
+	Shut(s)
+	again := NewService(path)
+	t.Cleanup(func() { Shut(again) })
+	if got, err := again.Talk(); err != nil || got != `{"id":"x1"}` {
+		t.Fatalf("得到 %q %v", got, err)
+	}
+	got, err := again.Load()
+	if err != nil || got.Rev != rev || len(got.Rows) != 1 {
+		t.Fatalf("记下对话不该算改动，也不该进快照：%+v %v", got, err)
+	}
+}
+
 func TestSecondWriterDoesNotOverwrite(t *testing.T) {
 	a, path := newService(t)
 	b := NewService(path)

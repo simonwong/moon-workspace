@@ -192,6 +192,30 @@ func (s *Service) SetModel(id string) error {
 	return db.setLocal(modelKey, id)
 }
 
+const talkKey = "talk"
+
+// Talk 是上次没答完的那句，内容由前端定，没有就是空的。
+func (s *Service) Talk() (body string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, err := s.store()
+	if err != nil {
+		return "", err
+	}
+	return body, db.local(talkKey, &body)
+}
+
+// KeepTalk 记下没答完的那句，答完了换成空的。只记在这台 Mac：不同步，不进备份，也不算一次改动。
+func (s *Service) KeepTalk(body string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, err := s.store()
+	if err != nil {
+		return err
+	}
+	return db.setLocal(talkKey, body)
+}
+
 // Shut 退出前关掉数据库。前端用不到，所以不是 Service 的方法。
 // 还没写进 iCloud 的先写完，最多等三秒；没写成也不丢，下次打开会补。
 func Shut(s *Service) error {

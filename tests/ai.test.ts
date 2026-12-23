@@ -3,7 +3,7 @@ import { type Change, plan } from "../src/ai/changes";
 import { compress } from "../src/ai/compress";
 import { KEEP, MOST, brief, foldable, historyOf, isFull, tokens, total, weigh } from "../src/ai/context";
 import { adapter } from "../src/ai/gemini";
-import { Conversation, type Talk } from "../src/ai/talk";
+import { Conversation, type Job, type Talk } from "../src/ai/talk";
 import { type Op, type Workbench, answer, apply, ask, digest, empty, memoriesOf, nextOf, tasksOf } from "../src/domain/model";
 import { saidIn, threadOf } from "../src/domain/view";
 
@@ -201,7 +201,7 @@ beforeEach(() => { turns = []; got = []; aborted = 0; });
 const call = (name: string, args: unknown): Part => ({ functionCall: { id: `c${Math.random()}`, name, args }, thoughtSignature: "sig" });
 
 /** 跑一句话。decide 是看到清单以后怎么选 */
-function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean) {
+function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean, more: Pick<Job, "paused" | "changed" | "said"> = {}) {
   const q = ask(b.wb, b.mine, text, NOW);
   let wb = q.wb;
   const seen: Talk[] = [];
@@ -214,6 +214,7 @@ function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean) {
       change(c) { const r = plan(wb, b.mine, q.id, c, NOW); if (r.ok) wb = r.wb; return r.ok ? { ok: true, tell: r.tell } : r; },
       preview(c) { const r = plan(wb, b.mine, q.id, c, NOW); return r.ok ? r.says : null; },
       counted: (n) => counts.push(n),
+      ...more,
     }, (t) => {
       seen.push(t);
       if (t.state === "asking" && decide !== undefined) queueMicrotask(() => conv.decide(decide));
@@ -249,6 +250,31 @@ describe("和 Gemini 说话", () => {
     const back = got[1]!.contents.flatMap((c) => c.parts);
     expect(back.some((p) => p.thoughtSignature === "sig")).toBe(true);
     expect(JSON.stringify(back)).toContain("完成「剪头发」");
+  });
+  test("等点头时退出：存下来的清单重开后能接着点头，只做一次，不用再问一遍", async () => {
+    const b = bench();
+    const list = { changes: [{ do: "finish", id: b.hair }, { do: "add_task", project: "甲应用", say: "截三张图" }] };
+    turns = [[{ text: "两件：" }, call("change_many", list)]];
+    const first = talk(b, "排一下");
+    while (first.seen.at(-1)?.state !== "asking") await Bun.sleep(5);
+    const paused = JSON.parse(JSON.stringify(first.conv.pause()));
+    first.conv.leave();
+    expect(first.wb().changes).toEqual(b.wb.changes);
+
+    turns = [[{ text: "都好了。" }]];
+    const again = talk(b, "排一下", true, { paused });
+    expect(await again.end).toEqual({ state: "done", text: "两件：\n都好了。" });
+    expect(again.seen[0]).toMatchObject({ state: "asking", changes: ["完成「剪头发」", "甲应用：加候选任务「截三张图」"] });
+    expect(tasksOf(again.wb(), b.app).filter((t) => t.say === "截三张图").length).toBe(1);
+    expect(got.length).toBe(2);
+    expect(got[1]!.contents.flatMap((c) => c.parts).find((p) => p.functionCall)?.thoughtSignature).toBe("sig");
+  });
+  test("退出以前改过的，接着说时不能再直接改", async () => {
+    const b = bench();
+    turns = [[call("change", { do: "finish", id: b.hair })], [{ text: "说完了。" }]];
+    const t = talk(b, "接着说", undefined, { changed: true, said: "先前说的。" });
+    expect(await t.end).toEqual({ state: "done", text: "先前说的。\n说完了。" });
+    expect(t.wb().changes).toEqual(b.wb.changes);
   });
   test("用量只数第一轮，后面带着工具结果的不算", async () => {
     const b = bench();

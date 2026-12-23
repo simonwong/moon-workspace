@@ -6,7 +6,7 @@ import { listen } from "./domain/listen";
 import { type Op, type Workbench, apply, applyFor, ask, digest, memoriesOf } from "./domain/model";
 import { type Bench, type Trouble, isTest } from "./domain/store";
 import { spacesOf, threadOf } from "./domain/view";
-import { events } from "./mygo";
+import { Desk, events } from "./mygo";
 import { useSync } from "./sync";
 import { Chat } from "./ui/Chat";
 import { Context, Ring } from "./ui/Context";
@@ -70,7 +70,21 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   const [news, setNews] = useState<string | null>(null);
   /** 对话面板开着的时候，里面是哪个空间 */
   const watching = useRef<string | null>(null);
-  const ai = useAssistant(box, setWb, (l) => l.spaceId !== watching.current && setNews(l.spaceId));
+  const ai = useAssistant(box, setWb, (l) => {
+    setAsked(l.id);
+    if (l.spaceId !== watching.current) setNews(l.spaceId);
+    // 窗口收着的时候，用系统通知说一声；等确认的，窗口开着但人不在也说
+    const { talk } = l;
+    if (!isMyGo() || !(document.hidden || (talk.state === "asking" && !document.hasFocus()))) return;
+    if (talk.state === "asking") void Desk.tell(`${talk.changes.length} 处改动等你确认`, talk.changes.join("\n"));
+    else if (talk.state === "failed") void Desk.tell("没有答完", talk.why);
+    else if (talk.text) void Desk.tell("答完了", talk.text.slice(0, 80));
+  }, () => {
+    bench.save(box.current);
+    return bench.settled();
+  });
+  const waiting = ai.live?.talk.state === "asking";
+  useEffect(() => (isMyGo() ? void Desk.wait(waiting) : undefined), [waiting]);
   const sync = useSync(bench, reopen, ai.busy || ai.squeezing || !!ai.live);
   const openChat = (on: boolean) => {
     setChat(on);

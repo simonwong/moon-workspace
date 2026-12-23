@@ -63,6 +63,8 @@ export interface Sync {
 export const Service = {
   /** Backups 列出现有的备份，新的在前。 */
   backups: bind<[], Backup[]>("Service.Backups", () => []),
+  /** KeepTalk 记下没答完的那句，答完了换成空的。只记在这台 Mac：不同步，不进备份，也不算一次改动。 */
+  keepTalk: bind<[string], void>("Service.KeepTalk", (body: string) => [body]),
   /**
    * Load 读出全部数据。新数据库的 rev 是 0。
    * 新 Mac 上先等 iCloud 里的那份，免得从空白开始；已有数据的不久等，之后再对。
@@ -83,6 +85,8 @@ export const Service = {
    * "theirs"（用另一边的）或 "mine"（留这台的）。换掉的那份都会先进备份。换过以后要重新 Load。
    */
   sync: bind<[string], Sync>("Service.Sync", (keep: string) => [keep]),
+  /** Talk 是上次没答完的那句，内容由前端定，没有就是空的。 */
+  talk: bind<[], string>("Service.Talk", () => []),
 } as const;
 
 /** Gemini 绑定给前端。密钥只进不出。 */
@@ -97,6 +101,14 @@ export const Gemini = {
   models: bind<[], Model[]>("Gemini.Models", () => []),
   /** Shared 说明密钥会不会同步到其他 Mac。 */
   shared: bind<[], boolean>("Gemini.Shared", () => []),
+} as const;
+
+/** Desk 管窗口外面的事：窗口收着时，用通知和 Dock 图标叫你。 */
+export const Desk = {
+  /** Tell 发一条系统通知，新的换掉旧的。第一次系统会问要不要允许；不允许就只剩 Dock 角标。 */
+  tell: bind<[string, string], void>("Desk.Tell", (title: string, body: string) => [title, body]),
+  /** Wait 在 Dock 图标上标出有清单等着点头。 */
+  wait: bind<[boolean], void>("Desk.Wait", (on: boolean) => [on]),
 } as const;
 
 // ---- Events ----

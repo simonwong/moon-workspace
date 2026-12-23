@@ -1,5 +1,5 @@
 import { chat, chatParamsFromRequestBody, maxIterations, toolDefinition } from "@tanstack/ai";
-import { ChatClient, stream } from "@tanstack/ai-client";
+import { ChatClient, type ChatClientOptions, type UIMessage, stream } from "@tanstack/ai-client";
 import { z } from "zod";
 import { Change } from "./changes";
 import type { Said } from "./context";
@@ -19,6 +19,9 @@ const many = toolDefinition({
 
 const DEFS = [one, many] as const;
 
+/** 停在等点头那一步时的样子，重开后从这里接着，不用再问一遍 */
+export interface Paused { messages: UIMessage[]; resume: NonNullable<ChatClientOptions["initialResumeSnapshot"]> }
+
 export interface Job {
   adapter: ReturnType<typeof adapter>;
   threadId: string;
@@ -31,6 +34,12 @@ export interface Job {
   preview: (changes: Change[]) => string[] | null;
   /** Google 说这句话带上的一共多少 token */
   counted?: (tokens: number) => void;
+  /** 上次停在这里：有清单等着点头 */
+  paused?: Paused;
+  /** 这句话退出以前已经改过了，不能再直接改，只能列清单 */
+  changed?: boolean;
+  /** 退出以前已经说出来的，接着往下说 */
+  said?: string;
 }
 export type Talk =
   | { state: "running"; text: string }
@@ -53,6 +62,7 @@ export class Conversation {
   private answered = new Set<string>();
 
   constructor(private job: Job, private report: (t: Talk) => void) {
+    this.changedOnce = !!job.changed;
     const tools = [
       one.server((c) => {
         // 一次只改一处是规矩，不靠模型自觉
@@ -92,18 +102,22 @@ export class Conversation {
       threadId: job.threadId,
       connection: stream((_messages, _data, signal, input) => reply(input, signal)),
       tools: DEFS,
-      initialMessages: job.history.map((m, i) => ({ id: `before-${i}`, role: m.role, parts: [{ type: "text" as const, content: m.text }] })),
+      initialResumeSnapshot: job.paused?.resume,
+      initialMessages: job.paused ? (job.paused.messages as never) : job.history.map((m, i) => ({ id: `before-${i}`, role: m.role, parts: [{ type: "text" as const, content: m.text }] })),
     });
     this.client.subscribeSnapshot(() => this.look());
-    void this.client.sendMessage(job.text).then(() => { this.began = true; this.look(); });
+    const began = () => { this.began = true; this.look(); };
+    if (job.paused) queueMicrotask(began);
+    else void this.client.sendMessage(job.text).then(began);
   }
 
   /** 先给的字会一直留着，工具之后再说的另起一段 */
   private text(): string {
     const all = this.client.getSnapshot().messages;
-    return all.slice(all.map((m) => m.role).lastIndexOf("user") + 1)
+    const now = all.slice(all.map((m) => m.role).lastIndexOf("user") + 1)
       .filter((m) => m.role === "assistant")
-      .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.content.trim()] : [])))
+      .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.content.trim()] : [])));
+    return [this.job.said ?? "", ...now]
       .filter(Boolean)
       .join("\n")
       .replaceAll("**", "");
@@ -146,6 +160,21 @@ export class Conversation {
     this.now = { state: "running", text: this.now.text };
     this.report(this.now);
     ask.resolveInterrupt(yes);
+  }
+
+  /** 正等着点头时，可以存下来的样子 */
+  pause(): Paused | undefined {
+    const at = this.client.getResumeState();
+    const pendingInterrupts = [...this.client.getInterruptDescriptors()];
+    if (!at || !pendingInterrupts.length) return;
+    return { messages: this.client.getSnapshot().messages as UIMessage[], resume: { resumeState: at, pendingInterrupts } };
+  }
+
+  /** 页面要换掉了：放手，不算停止，存下的还在 */
+  leave() {
+    this.now = { state: "done", text: "" };
+    this.client.stop();
+    this.client.dispose();
   }
 
   stop() {

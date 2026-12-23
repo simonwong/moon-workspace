@@ -71,6 +71,9 @@
 | 向下的箭头 | 面板开着，点一下收起 |
 
 - 等着的事在另一个空间，点眼睛就到那个空间。
+- 关窗只是把窗口收起来，AI 接着答；点 Dock 图标回来，⌘Q 才退出。
+- 窗口收着时用系统通知说一声：等你确认、答完、没答上。等确认时窗口开着但人在别的应用里，也通知，Dock 图标上标 1。通知里不能直接采纳，清单要看完整再点。
+- 退出后重开：清单还在；没答完的，30 分钟内自己接着答，更久的等人点“重试”。原因见 [adr/0008](adr/0008-resume-by-asking-again.md)。
 - 发送键左边的小圆环是上下文用了多少，点开在同一个面板里看详情。
 - 没接 AI 时，输入框上面一行说明，旁边是“接入 Gemini”。它打开设置页，密钥在那里填。
 
@@ -167,7 +170,7 @@
 - `src/sync.ts` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。测试版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。
 - 装到这台电脑：`bun run install:mac`。有 `signing/moon.provisionprofile` 时密钥才会同步，用 `scripts/profile.sh` 取得。
 - 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `bun run dev:quiet`，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
-- 界面测试一律在后台静默跑：`bun run dev:quiet` 开的窗口看不见、不进 Dock、不抢焦点，页面照常动、照常能截图（用 `MYGO_AUTOMATION` 连上去操作）。要亲眼看再加 `WORKBENCH_SHOW=1`。
+- 界面测试一律在后台静默跑：`bun run dev:quiet` 开的窗口看不见、不进 Dock、不抢焦点，页面照常动、照常能截图（用 `MYGO_AUTOMATION` 连上去操作）。系统通知只写进日志，关窗用 `kill -USR1`。要亲眼看再加 `WORKBENCH_SHOW=1`。
 
 ## 参考
 

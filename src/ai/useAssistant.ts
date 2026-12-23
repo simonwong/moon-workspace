@@ -1,10 +1,11 @@
 import { isMyGo } from "mygo-runtime";
+import { dependencies } from "../../package.json";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { type Space, type Workbench, answer, digest } from "../domain/model";
 import { Gemini, Service } from "../mygo";
 import type { Change } from "./changes";
-import type { Load } from "./context";
-import type { Conversation, Talk } from "./talk";
+import type { Load, Said } from "./context";
+import type { Conversation, Paused, Talk } from "./talk";
 
 /** 再低就是估计本身错了 */
 const MIN_SCALE = 0.4;
@@ -15,6 +16,26 @@ export interface Live { id: string; spaceId: string; talk: Talk }
 /** 说下一句会带上多少，和现在能压几句 */
 export interface Meter { load: Load; limit: number; foldable: number }
 
+/** 没答完的那句，存在本机，重开后接着 */
+interface Kept {
+  id: string; spaceId: string; about?: string; at: number;
+  /** 那句话是什么时候说的。换过数据以后，同一个编号可能是另一句 */
+  asked: string;
+  /** 存的时候这句话已经改了什么。和工作台里的对不上，就是存过以后又改了：改动做没做，只看工作台 */
+  tell?: string;
+  reply?: string;
+  said: string;
+  paused?: Paused;
+  /** 清单是哪一版存的，换了版本格式可能不同，不敢接 */
+  by?: string;
+}
+/** 问了这么久还没答完的，重开后不自己接着问，等人点重试 */
+const FRESH_MS = 30 * 60_000;
+/** 边说边存，隔多久存一次 */
+const KEEP_MS = 2000;
+const BY = dependencies["@tanstack/ai-client"];
+const GO_ON = "（刚才应用退出了。上面说「已改」的都已经生效，不要再做一遍。把没说完的说完；没有要说的就回一个句号。）";
+
 /** 没接 AI 的人用不到，接了才载入 */
 const load = async () => {
   const [talk, gemini, changes, context, compress] = await Promise.all([import("./talk"), import("./gemini"), import("./changes"), import("./context"), import("./compress")]);
@@ -22,7 +43,7 @@ const load = async () => {
 };
 
 /** 对话里的 AI：接上没有、正在答哪一句。答案和改动都写回工作台，这里只留正在进行的 */
-export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) => void, onSettle: (live: Live) => void) {
+export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) => void, onSettle: (live: Live) => void, settled: () => Promise<void>) {
   /** null 表示还不知道，或者这里接不了（浏览器里预览） */
   const [connected, setConnected] = useState<boolean | null>(null);
   /** 密钥会不会同步到其他 Mac */
@@ -42,6 +63,9 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
   const talking = useRef<Conversation | null>(null);
   const pressing = useRef(false);
   const ratio = useRef(1);
+  const kept = useRef<Kept | null>(null);
+  const queue = useRef(Promise.resolve());
+  const resumed = useRef(false);
 
   useEffect(() => {
     if (!isMyGo()) return;
@@ -59,6 +83,35 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
   useEffect(() => {
     if (connected) void load().then(setKit);
   }, [connected]);
+
+  const entry = (id: string) => box.current.entries.find((e) => e.id === id);
+  /** 一次一次存，先后不乱。答完要等改动和答案都存进去了才清掉 */
+  const keep = (k: Kept | null) => {
+    kept.current = k;
+    if (isMyGo()) queue.current = queue.current.then(async () => { if (!k) await settled(); await Service.keepTalk(k ? JSON.stringify(k) : ""); }).catch(() => {});
+  };
+
+  // 重开以后接着上次没答完的
+  useEffect(() => {
+    if (!isMyGo() || !connected || resumed.current) return;
+    resumed.current = true;
+    void Service.talk().then((body) => {
+      if (!body || talking.current) return;
+      const k = JSON.parse(body) as Kept;
+      if (k.by !== BY) delete k.paused;
+      const e = entry(k.id);
+      const changed = !!e && e.tell !== k.tell;
+      // 那句话没了、撤销了、已经答完了，就没有可接的
+      if (!e || e.at !== k.asked || e.undone || e.reply !== k.reply || !box.current.spaces[k.spaceId]) return keep(null);
+      if ((!k.paused || changed) && Date.now() - k.at > FRESH_MS) {
+        if (changed && k.said) commit(answer(box.current, k.id, k.said));
+        return keep(null);
+      }
+      void start(k.id, k.spaceId, k.about, k);
+    }).catch(() => {});
+  }, [connected]);
+  // 换了一份数据，这一轮放手，由新的来接
+  useEffect(() => () => talking.current?.leave(), []);
 
   /** 把更早的对话压成摘要。没压成就返回原因，对话原样留着 */
   const squeeze = async (spaceId: string): Promise<string | undefined> => {
@@ -78,14 +131,22 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
   };
 
   /** 回答已经记下的一句原话 */
-  const start = async (id: string, spaceId: string, about?: string) => {
+  const start = async (id: string, spaceId: string, about?: string, from?: Kept) => {
     talking.current?.stop();
     const at = box.current;
-    const text = at.entries.find((e) => e.id === id)!.text;
+    const asked = entry(id)!;
+    /** 退出以前改动已经做了，只差把话说完 */
+    const goOn = !!from && !!asked.tell && asked.tell !== from.tell;
+    const paused = goOn ? undefined : from?.paused;
+    const text = goOn ? GO_ON : asked.text;
+    if (!from) keep({ id, spaceId, about, at: Date.now(), asked: asked.at, tell: asked.tell, reply: asked.reply, said: "" });
+    else kept.current = from;
     setLive({ id, spaceId, talk: { state: "running", text: "" } });
     const { Conversation, adapter, plan, brief, historyOf, tokens, TOOLS, isFull } = await load();
     const system = brief(at, at.spaces[spaceId]!, about, new Date());
-    const history = historyOf(at, spaceId, id);
+    const before: Said[] = goOn ? [{ role: "user", text: asked.text }, { role: "assistant", text: [from.said, `（已改：${asked.tell}）`].filter(Boolean).join("\n") }] : [];
+    const history = [...historyOf(at, spaceId, id), ...before];
+    let wrote = Date.now();
     const tryOut = (changes: Change[]) => plan(box.current, spaceId, id, changes, new Date().toISOString());
     /** 满了就在答完以后压，不让你等 */
     const tidy = () => {
@@ -99,6 +160,9 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
         text,
         system,
         history,
+        paused,
+        changed: !!from && !!asked.tell,
+        said: goOn ? from.said : undefined,
         change(changes) {
           const r = tryOut(changes);
           if (!r.ok) return r;
@@ -120,10 +184,21 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
       },
       (talk) => {
         if (talking.current !== conv && talk.state !== "done") return;
+        const k = kept.current?.id === id ? kept.current : null;
+        if (k) {
+          // 点了头但还没改成的，清单先留着
+          const moved = entry(id)?.tell !== k.tell;
+          if (talk.state === "asking") keep({ ...k, tell: entry(id)?.tell, said: talk.text, paused: conv.pause(), by: BY });
+          else if (talk.state === "running" && (!k.paused || moved) && Date.now() - wrote > KEEP_MS) {
+            wrote = Date.now();
+            keep({ ...k, said: talk.text });
+          }
+        }
         if (talk.text && (talk.state === "done" || talk.state === "failed")) commit(answer(box.current, id, talk.text));
         const next = { id, spaceId, talk };
         setLive((l) => (l && l.id !== id ? l : talk.state === "done" ? null : next));
         if (talk.state !== "running") onSettle(next);
+        if (k && (talk.state === "done" || talk.state === "failed")) keep(null);
         if (talk.state === "done") tidy();
       }
     );
@@ -136,7 +211,15 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
     acting,
     busy: live?.talk.state === "running",
     start,
-    decide: (yes: boolean) => talking.current?.decide(yes),
+    decide: (yes: boolean) => {
+      const l = live;
+      talking.current?.decide(yes);
+      // 不用的清单不留，重开后不会再问一遍
+      if (!yes && l?.talk.state === "asking") {
+        commit(answer(box.current, l.id, [l.talk.text, "没有改动。"].filter(Boolean).join("\n")));
+        keep(null);
+      }
+    },
     stop: () => talking.current?.stop(),
     /** 放下没答上的那句 */
     forget: () => setLive(null),

@@ -28,6 +28,16 @@ var (
 		return &gemini.Synced{Cloud: cloudKeychain{e.Service}, Local: keychain{}}
 	}
 	open = mygo.NewWindow
+	// raise 把窗口带到眼前
+	raise = func(w *mygo.Window) {
+		if w.IsMinimized() {
+			w.Restore()
+		}
+		w.Show()
+		mygo.App.Focus()
+	}
+	// notify 发系统通知，会等到用户答复要不要允许
+	notify = func(o mygo.NotificationOptions) error { return mygo.NewNotification(o).Show() }
 )
 
 func main() {
@@ -49,9 +59,28 @@ func main() {
 	if !here.Production {
 		url = "/?edition=test"
 	}
+	desk := &Desk{}
+	mygo.Bind(desk)
+	// 点 Dock 图标，或者点通知。要在 Run 以前登记
+	mygo.App.OnActivate(func(visible bool) {
+		if !visible {
+			desk.show()
+		}
+	})
+	mygo.App.OnNotificationClick(func(string) {
+		desk.show()
+		Command.Broadcast("chat")
+	})
+	mygo.App.OnDidBecomeActive(func() {
+		// 人已经来了，通知中心里不用再留着
+		if mygo.NotificationsSupported() {
+			mygo.ClearNotifications()
+		}
+	})
+
 	mygo.App.WhenReady(func() {
-		mygo.App.SetMenu(menu())
-		open(mygo.WindowOptions{
+		mygo.App.SetMenu(menu(desk))
+		desk.win = open(mygo.WindowOptions{
 			Title:           "Moon Workspace",
 			Width:           1280,
 			Height:          860,
@@ -62,6 +91,19 @@ func main() {
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
 			TitleBarHeight:  56, // 与 .bar 同高，红绿灯才居中
 			URL:             url,
+		})
+		// 关窗只是收起来：页面还在，AI 接着答完。退出应用时才真的关
+		desk.win.OnClose(func(e *mygo.CloseEvent) {
+			if !e.Quitting {
+				e.PreventDefault()
+				desk.hide()
+			}
+		})
+		desk.win.OnLeaveFullScreen(func() {
+			if desk.leaving {
+				desk.leaving = false
+				desk.win.Hide()
+			}
 		})
 	})
 
@@ -74,9 +116,10 @@ func main() {
 var Command = mygo.NewEvent[string]("command")
 
 // menu 是菜单栏。界面上的命令这里都有一份，快捷键也从这里看得到。
-func menu() *mygo.Menu {
+func menu(desk *Desk) *mygo.Menu {
 	item := func(label, key, name string) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: label, Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) {
+			desk.show()
 			Command.Broadcast(name)
 		}}
 	}
@@ -111,6 +154,49 @@ func menu() *mygo.Menu {
 		}},
 		{Role: mygo.RoleWindowMenu},
 	})
+}
+
+// Desk 管窗口外面的事：窗口收着时，用通知和 Dock 图标叫你。
+type Desk struct {
+	win *mygo.Window
+	// leaving 说明正在退出全屏，退完就收起来
+	leaving bool
+}
+
+// hide 收起窗口。全屏时直接藏会留下一块黑屏，要先退出全屏。
+func (d *Desk) hide() {
+	if d.win.IsFullScreen() {
+		d.leaving = true
+		d.win.SetFullScreen(false)
+		return
+	}
+	d.win.Hide()
+}
+
+func (d *Desk) show() {
+	if d.win == nil {
+		return // 还没开窗口，开了自然看得见
+	}
+	d.leaving = false
+	raise(d.win)
+}
+
+// Tell 发一条系统通知，新的换掉旧的。第一次系统会问要不要允许；不允许就只剩 Dock 角标。
+func (d *Desk) Tell(title, body string) {
+	go func() {
+		if err := notify(mygo.NotificationOptions{ID: "talk", Title: title, Body: body}); err != nil {
+			log.Printf("通知没有发出：%v", err)
+		}
+	}()
+}
+
+// Wait 在 Dock 图标上标出有清单等着点头。
+func (d *Desk) Wait(on bool) {
+	if on {
+		mygo.App.Dock.SetBadge("1")
+	} else {
+		mygo.App.Dock.SetBadge("")
+	}
 }
 
 // where 定下这个版本的数据、iCloud 和密钥放在哪，见 internal/edition。
