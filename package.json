@@ -11,7 +11,7 @@
     "install:test": "scripts/install.sh test",
     "generate": "mygo generate",
     "dev:web": "vite",
-    "dev:quiet": "GOFLAGS=-tags=e2e mygo dev -background",
+    "dev:quiet": "GOFLAGS=-tags=e2e mygo dev -background -sign -",
     "build:web": "tsc --noEmit && vite build",
     "check": "scripts/check.sh",
     "typecheck": "tsc --noEmit"

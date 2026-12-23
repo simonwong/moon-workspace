@@ -89,7 +89,7 @@ async function video(name: string, frames: { at: number; data: string }[]) {
   mkdirSync(dir);
   await Promise.all(frames.map((f, i) => Bun.write(join(dir, `${i}.jpg`), Buffer.from(f.data, "base64"))));
   await Bun.write(join(dir, "list"), frames.map((f, i) => `file '${i}.jpg'\nduration ${Math.max(0.01, (frames[i + 1]?.at ?? f.at + 0.5) - f.at)}`).join("\n"));
-  await $`ffmpeg -y -loglevel error -f concat -i ${join(dir, "list")} -vf ${"fps=30,pad=ceil(iw/2)*2:ceil(ih/2)*2"} -c:v libx264 -crf 20 -pix_fmt yuv420p -movflags +faststart ${join(out, `${name}.mp4`)}`;
+  await $`ffmpeg -y -loglevel error -f concat -i ${join(dir, "list")} -vf ${"fps=30,pad=ceil(iw/2)*2:ceil(ih/2)*2"} -c:v libx264 -preset veryfast -threads 2 -crf 20 -pix_fmt yuv420p -movflags +faststart ${join(out, `${name}.mp4`)}`;
   rmSync(dir, { recursive: true });
 }
 
