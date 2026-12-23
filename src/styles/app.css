@@ -1283,10 +1283,9 @@ time {
   overflow: hidden;
   padding: var(--space-2);
   border-radius: var(--radius-panel);
-  background: var(--glass);
+  /* 用实底：这么大一块、里面还会滚，WebKit 的背景模糊会错位，底下的字透上来，描边和阴影也没了 */
+  background: var(--bg-raised);
   box-shadow: var(--lift-float);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
   transform-origin: calc(100% - 32px) calc(100% + var(--space-3) + var(--control-xl) / 2);
   transition:
     opacity var(--fade) var(--ease-out),
@@ -1752,11 +1751,9 @@ time {
   min-height: var(--control-xl);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   border-radius: var(--radius-card);
-  background: var(--glass);
+  background: var(--bg-raised);
   box-shadow: var(--lift-float);
   translate: -50%;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
   animation: rise var(--rise) var(--ease-out);
 }
 

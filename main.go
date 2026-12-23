@@ -40,7 +40,9 @@ var (
 	}
 	// reveal 在访达里打开一个文件夹
 	reveal = mygo.Shell.OpenPath
-	// notify 发系统通知，会等到用户答复要不要允许
+	// permit 问系统让不让发通知，等到有答复
+	permit = askSystem
+	// notify 发系统通知
 	notify = func(o mygo.NotificationOptions) error { return mygo.NewNotification(o).Show() }
 )
 
@@ -77,7 +79,8 @@ func main() {
 		Command.Broadcast("chat")
 	})
 	mygo.App.OnDidBecomeActive(func() {
-		// 人已经来了，通知中心里不用再留着
+		// 人已经来了，通知中心里不用再留着，还没发的也不用发了
+		desk.notices.seen()
 		if mygo.NotificationsSupported() {
 			mygo.ClearNotifications()
 		}

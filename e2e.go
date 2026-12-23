@@ -24,6 +24,7 @@ func init() {
 		open = quietly
 		raise = (*mygo.Window).ShowInactive
 		reveal = func(path string) error { log.Printf("访达：%s", path); return nil }
+		permit = func() bool { log.Print("问了能不能发通知"); return true }
 		notify = func(o mygo.NotificationOptions) error { log.Printf("通知：%s %q", o.Title, o.Body); return nil }
 	}
 }
@@ -35,9 +36,15 @@ func quietly(o mygo.WindowOptions) *mygo.Window {
 	o.StateKey = ""
 	o.Page.BackgroundThrottling = mygo.ThrottlingOff
 	w := mygo.NewWindow(o)
-	w.SetOpacity(0)
+	if os.Getenv("WORKBENCH_FAR") == "" {
+		w.SetOpacity(0)
+	}
 	w.SetIgnoreMouseEvents(true)
 	w.ShowInactive()
+	// 模糊和阴影由系统合成，页面自己的截图里看不出对错。放到屏幕外面，再用 screencapture -l 截这个窗口
+	if os.Getenv("WORKBENCH_FAR") != "" {
+		w.SetPosition(-6000, 6000)
+	}
 	// 看不见的窗口不是当前窗口，菜单里的“关闭”管不到它，用信号代替点红灯
 	off := make(chan os.Signal, 1)
 	signal.Notify(off, syscall.SIGUSR1)

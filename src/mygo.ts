@@ -107,11 +107,13 @@ export const Gemini = {
 
 /** Desk 管窗口外面的事：窗口收着时用通知和 Dock 图标叫你，页面出了事把它找回来。 */
 export const Desk = {
+  /** Ask 趁人在窗口前，先问系统让不让发通知。等窗口收起来才问，询问容易错过，那条通知也就看不到了。 */
+  ask: bind<[], void>("Desk.Ask", () => []),
   /** Report 把页面里的错误写进日志。 */
   report: bind<[string], void>("Desk.Report", (what: string) => [what]),
   /** ShowBackups 在访达里打开备份所在的文件夹。 */
   showBackups: bind<[], void>("Desk.ShowBackups", () => []),
-  /** Tell 发一条系统通知，新的换掉旧的。第一次系统会问要不要允许；不允许就只剩 Dock 角标。 */
+  /** Tell 发一条系统通知，新的换掉旧的。不允许就只剩 Dock 角标。 */
   tell: bind<[string, string], void>("Desk.Tell", (title: string, body: string) => [title, body]),
   /** Wait 在 Dock 图标上标出有清单等着点头。 */
   wait: bind<[boolean], void>("Desk.Wait", (on: boolean) => [on]),

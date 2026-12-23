@@ -18,6 +18,7 @@ type Desk struct {
 	data string
 	// revived 是最近几次页面没了、重新载入的时间
 	revived []time.Time
+	notices notices
 }
 
 // hide 收起窗口。全屏时直接藏会留下一块黑屏，要先退出全屏。
@@ -57,14 +58,11 @@ func (d *Desk) revive(why string) {
 	d.win.Page().Reload()
 }
 
-// Tell 发一条系统通知，新的换掉旧的。第一次系统会问要不要允许；不允许就只剩 Dock 角标。
-func (d *Desk) Tell(title, body string) {
-	go func() {
-		if err := notify(mygo.NotificationOptions{ID: "talk", Title: title, Body: body}); err != nil {
-			log.Printf("通知没有发出：%v", err)
-		}
-	}()
-}
+// Ask 趁人在窗口前，先问系统让不让发通知。等窗口收起来才问，询问容易错过，那条通知也就看不到了。
+func (d *Desk) Ask() { go d.notices.allowed() }
+
+// Tell 发一条系统通知，新的换掉旧的。不允许就只剩 Dock 角标。
+func (d *Desk) Tell(title, body string) { d.notices.tell(title, body) }
 
 // Wait 在 Dock 图标上标出有清单等着点头。
 func (d *Desk) Wait(on bool) {

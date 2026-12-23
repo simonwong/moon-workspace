@@ -86,6 +86,10 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     bench.save(box.current);
     return bench.settled();
   });
+  // 一发消息就让系统问要不要允许通知，这时人还在窗口前；问过的，系统不会再问
+  useEffect(() => {
+    if (ai.busy && isMyGo()) void Desk.ask();
+  }, [ai.busy]);
   const waiting = ai.live?.talk.state === "asking";
   useEffect(() => (isMyGo() ? void Desk.wait(waiting) : undefined), [waiting]);
   const sync = useSync(bench, reopen, ai.busy || ai.squeezing || !!ai.live);
