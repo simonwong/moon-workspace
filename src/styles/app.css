@@ -638,8 +638,9 @@ ul {
   color: var(--fg-tertiary);
 }
 
+/* 标记比字高一点，上下让回去，有没有标记，下面的标题都在同一条线上 */
 .source .level {
-  margin-left: 0;
+  margin: calc(var(--space-1) * -1) 0;
 }
 
 /* 名字再长也不折行，也不把标记挤下去 */
@@ -1077,6 +1078,18 @@ textarea.editable-input {
   top: 172px;
   left: 50%;
   width: 184px;
+}
+
+/* 窗口矮时圆缩小，按钮不会落到窗口外面 */
+@media (max-height: 700px) {
+  [data-layout="task"] {
+    padding-top: 176px;
+  }
+
+  [data-layout="task"] .sky {
+    top: 116px;
+    width: 80px;
+  }
 }
 
 .task {

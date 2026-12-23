@@ -58,6 +58,7 @@ async function hard(url: string, ok: Check, size: string, w: number, h: number) 
     await page.size(w, h);
     await open();
     await step("首页", async () => {});
+    ok(`难${size} 并排的标题在同一条线上`, await ev("(() => { const rows = new Map(); for (const s of document.querySelectorAll('.plan section:not([data-out])')) { const y = Math.round(s.getBoundingClientRect().top); rows.set(y, [...(rows.get(y) ?? []), s.querySelector('h2').getBoundingClientRect().top]); } return [...rows.values()].every((r) => Math.max(...r) - Math.min(...r) < 0.5); })()"));
     await step("全部", all, true);
     await step("领域菜单", () => click("customer-feedback-from-enterprise的更多操作"));
     await step("新建项目", async () => { await all(); await click("新建项目"); await type("一个名字"); await click("领域："); });

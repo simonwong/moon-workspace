@@ -2,7 +2,7 @@ import { addDays, daysBetween, dayText, mondayOf, toDay } from "./dates";
 import { type Stage, LIFECYCLES, stageOf } from "./lifecycle";
 import {
   type Activity, type Entry, type Op, type Project, type Space, type Task, type Workbench,
-  activityOf, byAge, byWeight, isEnded, isLive, isNear, orderedIn, pickedAt, spaceOf, tasksOf, underwayOf, weight,
+  activityOf, byAge, byWeight, isEnded, isLive, orderedIn, pickedAt, soon, spaceOf, tasksOf, underwayOf, weight,
 } from "./model";
 
 /** 只读：从存下来的数据算出界面要显示的东西，不改任何东西 */
@@ -89,7 +89,8 @@ export function lineOf(wb: Workbench, p: Project, now: Date): Line | null {
     base.others--;
     const { quiet } = stageOf(p.kind, p.stage);
     const days = quietDays(wb, p, now);
-    if (quiet && days >= quiet)
+    // 标了高就是要做，不再问还做不做
+    if (quiet && days >= quiet && weight(next) < 1)
       return { ...base, task: next, ask: { say: `${days} 天没有进展，还继续吗？`, answers: [{ label: "继续", op: { do: "keep", id: p.id } }, pause] } };
     return { ...base, task: next };
   }
@@ -130,16 +131,25 @@ export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
     if (t.state === "waiting") return t.wait!.until <= toDay(now) ? [{ id, task: t, ask: waitAsk(t), urgent: true }] : [];
     return t.state === "open" && !isFolded(wb, t, now) ? [{ id, task: t }] : [];
   });
-  // 先看优先级。都是高：日子近的在前，再看最后提到高的，和项目里一样；
-  // 别的：你排过的不动，没排过的，日子近的在前
-  const near = (l: Line) => Number((weight(l.task) > 0 || !space.order.includes(l.id)) && isNear(l.task, toDay(now)));
-  const ranked = (l: Line) => Number(space.order.includes(l.id));
-  const sorted = [...lines].sort((a, b) => weight(b.task) - weight(a.task) ||
-    (weight(a.task) > 0 ? near(b) - near(a) || pickedAt(b.task!).localeCompare(pickedAt(a.task!)) : ranked(b) - ranked(a) || near(b) - near(a)));
-  const hero = sorted.find((l) => !l.ask) ?? sorted[0] ?? null;
-  // 优先级高的还在前面，接着是到日子的回访，其余照先后
-  const lead = (l: Line) => (weight(l.task) > 0 ? 2 : l.urgent ? 1 : 0);
+  // 先看优先级，再看今天到不到期，然后照你排过的，没排过的日子近的在前。
+  // 标高也算挑过一次：排完以后才提到高的，在排过的前面，刚挑中的在最前
+  const day = (l: Line) => soon(l.task, toDay(now));
+  const due = (l: Line) => Number(day(l) > 1);
+  const high = (l: Line) => weight(l.task) > 0;
+  const ranked = (l: Line) => Number(high(l) ? pickedAt(l.task!) <= (space.rankedAt ?? "") : space.order.includes(l.id));
+  const sorted = [...lines].sort((a, b) => weight(b.task) - weight(a.task) || due(b) - due(a) ||
+    (high(a) ? ranked(a) - ranked(b) : ranked(b) - ranked(a)) ||
+    (ranked(a) ? 0 : day(b) - day(a) || (high(a) ? pickedAt(b.task!).localeCompare(pickedAt(a.task!)) : 0)));
+  // 最前面放能动手的。只是它要是低，而有一件更要紧的正问你还做不做，就先问那件
+  const act = sorted.find((l) => !l.ask);
+  const hero = (act && sorted.find((l) => l.task?.state === "open" && weight(l.task) > weight(act.task))) ?? act ?? sorted[0] ?? null;
+  // 优先级高的还在前面，接着是今天到期的、到日子的回访，其余照先后
+  const lead = (l: Line) => (high(l) ? 3 : due(l) && !l.ask && weight(l.task) === 0 ? 2 : l.urgent ? 1 : 0);
   const others = sorted.filter((l) => l !== hero).sort((a, b) => lead(b) - lead(a));
+  // 标高的再多，也给到日子的回访留一格，靠前放，窗口小也看得到
+  const review = others.findIndex((l) => l.urgent);
+  const slot = Math.min(1, space.max - 1);
+  if (review > slot && slot >= 0) others.splice(slot, 0, ...others.splice(review, 1));
   return { hero, rest: others.slice(0, space.max), hidden: Math.max(0, others.length - space.max) };
 }
 

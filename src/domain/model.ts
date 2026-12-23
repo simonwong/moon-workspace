@@ -15,6 +15,8 @@ export interface Space {
   advice: boolean;
   /** 项目和独立任务的先后。没排过的接在后面 */
   order: string[];
+  /** 上次手动排先后的时间。之后才提到高的，不受那次排法限制 */
+  rankedAt?: string;
 }
 export interface Area { id: string; spaceId: string; name: string }
 export interface Visit { stage: string; at: string; note?: string }
@@ -115,10 +117,10 @@ export type Op =
   | { do: "drop-area"; id: string }
   | { do: "project"; spaceId: string; areaId?: string; name: string; kind: Kind; stage?: string; text?: string; first?: TaskInput }
   | { do: "edit-project"; id: string; patch: Partial<Pick<Project, "name" | "goal" | "stop" | "areaId" | "kind">>; text?: string }
-  | { do: "task"; spaceId: string; projectId?: string; draft: TaskInput; text?: string; /** true 放进候选，false 马上开始；不填就看手上有没有在做的 */ later?: boolean }
+  | { do: "task"; spaceId: string; projectId?: string; draft: TaskInput; text?: string; /** true 放进候选，false 马上开始；不填就看手上有没有在做的，优先级高的直接开始 */ later?: boolean }
   | { do: "edit-task"; id: string; patch: Partial<Pick<Task, "say" | "done" | "owner" | "priority">> }
   | { do: "assign"; id: string; projectId?: string }
-  | { do: "note"; on?: string; text: string }
+  | { do: "note"; on?: string; text: string; /** 没听明白时，要怎么说才行 */ hint?: string }
   | { do: "accept" | "decline" | "arrived"; id: string }
   | { do: "defer" | "drop-task"; id: string; text?: string }
   | { do: "finish"; id: string; text?: string }
@@ -151,14 +153,13 @@ export function tasksOf(wb: Workbench, projectId: string): readonly Task[] {
   return groups.get(projectId) ?? NONE;
 }
 export const weight = (t?: { priority?: Priority }) => (t?.priority === "high" ? 1 : t?.priority === "low" ? -1 : 0);
-/** 三天内要做的 */
-export const isNear = (t: Task | undefined, today: string) => !!t?.when && t.when.from <= addDays(today, 3);
+/** 日子有多近：2 是今天到期或已经过了，1 是三天内，0 是还早或没有日子 */
+export const soon = (t: Task | undefined, today: string) => (!t?.when ? 0 : t.when.to <= today ? 2 : t.when.from <= addDays(today, 3) ? 1 : 0);
 export const pickedAt = (t: Task) => t.picked ?? t.at;
-/** 一个项目里进行中的，按先后：优先级高的在前；一样高，三天内到期的在前；再一样，刚挑中的在前。所以总有一件是最优先的 */
+/** 一个项目里进行中的，按先后：优先级高的在前；一样高，今天到期的在前，再是三天内的；再一样，刚挑中的在前。所以总有一件是最优先的 */
 export function underwayOf(wb: Workbench, projectId: string, today: string): Task[] {
-  const near = (t: Task) => Number(isNear(t, today));
   return tasksOf(wb, projectId).filter((t) => t.state === "open").sort((a, b) =>
-    weight(b) - weight(a) || near(b) - near(a) || pickedAt(b).localeCompare(pickedAt(a)) || Number(b.id.slice(1)) - Number(a.id.slice(1)));
+    weight(b) - weight(a) || soon(b, today) - soon(a, today) || pickedAt(b).localeCompare(pickedAt(a)) || Number(b.id.slice(1)) - Number(a.id.slice(1)));
 }
 /** 下一步：进行中排在最前的那件 */
 export const nextOf = (wb: Workbench, projectId: string, today = toDay(new Date())): Task | undefined => underwayOf(wb, projectId, today)[0];
@@ -386,16 +387,21 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       if (op.projectId && !p) return no("没有这个项目");
       if (p && isEnded(p)) return no(`「${p.name}」已结束，不能再加任务`);
       if (!next.spaces[op.spaceId] || (p && p.spaceId !== op.spaceId)) return no("空间对不上");
-      const later = op.later ?? (!!p && !!first(p.id));
+      const later = op.later ?? (!!p && !!first(p.id) && weight(op.draft) < 1);
       const t = newTask(op.spaceId, op.projectId, op.draft, "candidate");
       say(op.text, t.id);
       if (!later) start(t.id);
       return ok(later ? "已加入候选任务" : p ? started(t.id) : "已记为独立任务");
     }
     case "edit-task": {
-      if (!next.tasks[op.id]) return no("没有这个任务");
-      setTask(op.id, op.patch.priority === "high" ? { ...op.patch, picked: now } : op.patch);
-      return ok("priority" in op.patch ? `优先级已改为${PRIORITIES[op.patch.priority ?? "normal"]}` : "已更新任务");
+      const t = next.tasks[op.id];
+      if (!t) return no("没有这个任务");
+      if (!("priority" in op.patch)) { setTask(t.id, op.patch); return ok("已更新任务"); }
+      if (!isLive(t)) return no("这个任务已经结束");
+      const { priority } = op.patch;
+      setTask(t.id, priority === "high" ? { ...op.patch, picked: now } : op.patch);
+      const idle = priority === "high" && (t.state === "candidate" || t.state === "proposed");
+      return ok(`优先级已改为${PRIORITIES[priority ?? "normal"]}${idle ? "，还没开始" : ""}`);
     }
     case "assign": {
       const t = next.tasks[op.id];
@@ -413,7 +419,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
     case "note": {
       if (op.on && !next.projects[op.on] && !next.tasks[op.on]) return no("没有这个对象");
       say(op.text, op.on);
-      return ok("已记录");
+      return ok(op.hint ? `已记录。${op.hint}` : "已记录");
     }
     case "accept": {
       const t = next.tasks[op.id];
@@ -522,8 +528,10 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       const on = t.projectId ? next.projects[t.projectId]! : undefined;
       if (on && isEnded(on)) return no(`「${on.name}」已结束`);
       setTask(t.id, { state: "candidate", closedAt: undefined });
-      if (!on || !first(on.id)) start(t.id);
-      return ok("任务已恢复");
+      // 点错了完成的，接着做；放弃过的，手上有别的事就先放进候选。项目暂停着，就不替你开始
+      if (on && (on.paused || (t.state !== "done" && first(on.id)))) return ok("已恢复到候选任务");
+      start(t.id);
+      return ok(on ? `任务已恢复，${started(t.id)}` : "任务已恢复");
     }
     case "end": {
       const p = next.projects[op.id];
@@ -549,9 +557,15 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       const all = spaceId ? orderedIn(next, spaceId) : [];
       if (!all.includes(op.id)) return no("这个任务跟着它的项目排，要改先后就改优先级");
       const rest = all.filter((x) => x !== op.id);
-      put("spaces", spaceId!, { ...next.spaces[spaceId!]!, order: op.where === "first" ? [op.id, ...rest] : [...rest, op.id] });
-      const above = op.where === "first" && Object.values(next.tasks).some((t) => t.spaceId === spaceId && t.state === "open" && weight(t) > 0 && t.id !== op.id && t.projectId !== op.id);
-      return ok(op.where === "first" ? `已排到最前${above ? "，优先级高的任务仍在前面" : ""}` : "已排到最后");
+      put("spaces", spaceId!, { ...next.spaces[spaceId!]!, order: op.where === "first" ? [op.id, ...rest] : [...rest, op.id], rankedAt: now });
+      // 手动只排得动同一档里的，排不动的照实说
+      const lead = (id: string) => { const p = next.projects[id]; const t = p ? (p.paused ? undefined : first(id)) : next.tasks[id]; return t?.state === "open" ? t : undefined; };
+      const mine = lead(op.id);
+      const others = rest.flatMap((x) => lead(x) ?? []);
+      const due = (t?: Task) => soon(t, today) > 1;
+      if (op.where === "last") return ok(`已排到最后${mine && others.some((t) => weight(t) < weight(mine)) ? "，优先级更低的仍在它后面" : ""}`);
+      const why = others.some((t) => weight(t) > weight(mine)) ? "优先级更高的" : !due(mine) && others.some((t) => weight(t) === weight(mine) && due(t)) ? "今天到期的" : "";
+      return ok(why ? `已往前排，${why}仍在前面` : "已排到最前");
     }
     case "remember": {
       const text = op.text.trim();

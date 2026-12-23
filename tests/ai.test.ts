@@ -62,6 +62,12 @@ describe("照 AI 说的改", () => {
     expect(underwayOf(r.wb, b.app, "2026-12-22").map((t) => [t.say, t.priority])).toEqual([["修闪退", "high"], ["补上邮箱", "low"]]);
     expect(r.wb.tasks[b.hair]!.priority).toBeUndefined();
   });
+  test("新加的写了高、没写放哪，就直接开始", () => {
+    const r = go({ do: "add_task", project: "甲应用", say: "修闪退", priority: "high" });
+    if (!r.ok) throw new Error(r.why);
+    expect(r.says).toEqual(["甲应用：开始「修闪退」，优先级高"]);
+    expect(nextOf(r.wb, b.app)?.say).toBe("修闪退");
+  });
   test("有一处做不成就都不做，并说明原因", () => {
     expect(go({ do: "finish", id: b.hair }, { do: "event", id: b.app, event: "found" })).toEqual({ ok: false, why: "「甲应用」现在没有「found」这个事件，能用的是：submitted、released、drop" });
     expect(go({ do: "add_task" })).toEqual({ ok: false, why: "缺少 say" });

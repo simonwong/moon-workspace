@@ -142,8 +142,9 @@ test("首页最前面的，优先级一定最高", () =>
   prop((_p, wb, _op, now) => {
     for (const s of Object.values(wb.spaces)) {
       const { hero, rest } = homeOf(wb, { ...s, max: 999 }, new Date(now));
-      const doable = [hero, ...rest].filter((l) => l && !l.ask);
-      if (doable.length) expect(weight(hero!.task)).toBe(Math.max(...doable.map((l) => weight(l!.task))));
+      // 手上在做的，不管这一格写的是任务还是一句提问，都算
+      const doable = [hero, ...rest].filter((l) => l?.task?.state === "open");
+      if (doable.some((l) => !l!.ask)) expect(weight(hero!.task)).toBe(Math.max(...doable.map((l) => weight(l!.task))));
       // 优先级高的，除非正要问你这件事本身，否则一定露出来
       for (const p of Object.values(wb.projects)) {
         const top = p.spaceId === s.id && activityOf(wb, p) === "doing" && underwayOf(wb, p.id, toDay(new Date(now)))[0];
@@ -235,6 +236,9 @@ test("首页每个项目最多一格（要问你的和优先级高的那件可�
       const projects = [h.hero, ...h.rest].flatMap((l) => (l?.project && (l.ask || weight(l.task) < 1) ? [l.project.id] : []));
       expect(new Set(projects).size).toBe(projects.length);
       expect(h.rest.length).toBeLessThanOrEqual(s.max);
+      // 有到日子的回访，前两格里一定看得到一个
+      const all = homeOf(wb, { ...s, max: 999 }, new Date(now));
+      if (s.max > 1 && [all.hero, ...all.rest].some((l) => l?.urgent)) expect([h.hero, ...h.rest.slice(0, 2)].some((l) => l?.urgent)).toBe(true);
     }
   }), LONG);
 

@@ -96,7 +96,14 @@ async function parallel(page: Page, ok: Check) {
   ok(`做完一件，轮到下一件：${await h1()}`, await page.until("document.querySelector('main h1').textContent === '先加上结束时的提示音。'"));
   await back();
   await page.click("给自行车打气");
+  const blue = () => page.ev<string>("document.querySelector('.orb.sky').dataset.current");
+  ok("不是最前面那件，任务页的圆不是蓝的", (await blue()) !== "true");
+  await page.size(720, 520);
+  ok("小窗口的任务页看得到按钮", await page.until("(() => { const r = document.querySelector('.task .answers').getBoundingClientRect(); return r.top > 0 && r.bottom <= innerHeight; })()"));
+  await page.shot("示例-任务小窗");
+  await page.size(1280, 860);
   await page.click("高");
+  ok("提到高就变蓝", await page.until("document.querySelector('.orb.sky').dataset.current === 'true'"));
   await back();
   ok(`独立任务提到高，也排到最前并标出来：${await h1()}`, (await h1()) === "先给自行车打气。" && (await page.ev("document.querySelector('.words .source').textContent")) === "独立任务高");
 }

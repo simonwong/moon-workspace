@@ -2,7 +2,7 @@ import { Ban, Ellipsis, FolderInput, FolderMinus, Hourglass } from "lucide-react
 import { type ReactNode, useState } from "react";
 import { dayText, toDay } from "../domain/dates";
 import { type Task, type Priority, type Workbench, isEnded, isLive, nextOf } from "../domain/model";
-import { deadline, entriesOf, spacesOf } from "../domain/view";
+import { deadline, entriesOf, homeOf, spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
@@ -28,7 +28,7 @@ export function TaskView({ wb, t, now, notice, run, open }: { wb: Workbench; t: 
   return (
     <section className="scene" data-layout="task">
       <DotField />
-      <Orb id={t.id} density={live ? 0.3 : 0.06} current={t.state === "open" && (!p || nextOf(wb, p.id, toDay(now))?.id === t.id)} className="sky" />
+      <Orb id={t.id} density={live ? 0.3 : 0.06} current={t.state === "open" && (p ? nextOf(wb, p.id, toDay(now)) : homeOf(wb, wb.spaces[t.spaceId]!, now).hero?.task)?.id === t.id} className="sky" />
       <div className="task" data-clear="24" data-band>
         {notice}
         <p className="source">

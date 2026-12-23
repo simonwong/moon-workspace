@@ -84,6 +84,7 @@ function onProject(wb: Workbench, p: Project, word: string, text: string, now: D
   // 手上不止一件时，只说“做完了”分不清是哪件，就只记录
   const done = DONE.test(left) ? (underway.length === 1 ? underway[0]!.id : undefined) : finished(wb, text, underway, [word, p.name]);
   if (done) return { op: { do: "finish", id: done, text } };
+  if (DONE.test(left) && underway.length > 1) return { op: { do: "note", on: p.id, text, hint: `手上有 ${underway.length} 件在做，说出是哪件才算完成` } };
   if (STOP.test(left)) return { op: { do: "pause", id: p.id, text } };
   if (END.test(left)) return { op: { do: "end", id: p.id, how: "dropped", text } };
 

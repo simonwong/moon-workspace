@@ -17,7 +17,7 @@ export const Change = z.object({
   project: z.string().optional().describe("add_task、assign：放进哪个项目。不填就是独立任务"),
   say: z.string().optional().describe("add_task、edit_task：任务，一件能做完的事，动词开头，不带句号"),
   done: z.string().optional().describe("add_task、edit_task：完成标准，看得见的结果"),
-  later: z.boolean().optional().describe("add_task：true 放进候选；false 马上开始，手上别的照样进行；不填则手上没有在做的才开始"),
+  later: z.boolean().optional().describe("add_task：true 放进候选；false 马上开始，手上别的照样进行；不填则手上没有在做的、或优先级是 high 才开始"),
   priority: z.enum(["high", "normal", "low"]).optional().describe("add_task、edit_task：优先级，不填就是 normal。用户说了更要紧或不急才填"),
   when: z.object({ text: z.string().describe("用户原话里的时间，如 周五前"), from: day, to: day }).optional().describe("add_task：用户说了时间才填"),
   name: z.string().optional().describe("add_project、edit_project、add_area：名字"),
@@ -85,7 +85,7 @@ function read(wb: Workbench, spaceId: string, c: Change): { op: Op; says: string
     case "add_task": {
       const p = c.project ? find.project(c.project) : undefined;
       const say = need(c.say, "say");
-      const later = c.later ?? (!!p && !!nextOf(wb, p.id));
+      const later = c.later ?? (!!p && !!nextOf(wb, p.id) && c.priority !== "high");
       return {
         op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when, priority: level(c.priority) }), later },
         says: `${p ? `${p.name}：` : ""}${later ? "加候选任务" : p ? "开始" : "加独立任务"}「${say}」${c.when ? `，${c.when.text}` : ""}${level(c.priority) ? `，优先级${PRIORITIES[c.priority!]}` : ""}`,
