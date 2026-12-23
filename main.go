@@ -66,7 +66,7 @@ func main() {
 	if !here.Production {
 		url = "/?edition=test"
 	}
-	desk := &Desk{data: filepath.Dir(here.Database)}
+	desk := &Desk{data: filepath.Dir(here.Database), saving: func() bool { return workbench.Saving(svc) }}
 	mygo.Bind(desk)
 	// 点 Dock 图标，或者点通知。要在 Run 以前登记
 	mygo.App.OnActivate(func(visible bool) {

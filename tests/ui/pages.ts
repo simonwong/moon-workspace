@@ -93,7 +93,7 @@ async function parallel(page: Page, ok: Check) {
   await page.click("试试深色的图标");
   await page.click("开始");
   await back();
-  ok("开始另一件，手上的都还在", (await h1()) === "先写上架要用的介绍。" && (await page.ev("document.querySelector('.facts').textContent.includes('同时进行加上结束时的提示音高试试深色的图标低')")));
+  ok("开始另一件，手上的都还在", (await h1()) === "先写上架要用的介绍。" && (await page.ev("document.querySelector('.facts').textContent.includes('同时进行加上结束时的提示音优先级高试试深色的图标优先级低')")));
   await page.click("完成");
   ok(`做完一件，轮到下一件：${await h1()}`, await page.until("document.querySelector('main h1').textContent === '先加上结束时的提示音。'"));
   await back();
@@ -107,7 +107,7 @@ async function parallel(page: Page, ok: Check) {
   await page.click("高");
   ok("提到高就变蓝", await page.until("document.querySelector('.orb.sky').dataset.current === 'true'"));
   await back();
-  ok(`独立任务提到高，也排到最前并标出来：${await h1()}`, (await h1()) === "先给自行车打气。" && (await page.ev("document.querySelector('.words .source').textContent")) === "独立任务高");
+  ok(`独立任务提到高，也排到最前并标出来：${await h1()}`, (await h1()) === "先给自行车打气。" && (await page.ev("document.querySelector('.words .source').textContent")) === "独立任务优先级高");
 }
 
 export async function pages(url: string, ok: Check) {

@@ -1,6 +1,6 @@
 import { Archive, ChevronLeft, Ellipsis, Layers, LayoutGrid, Settings } from "lucide-react";
 import { isMyGo } from "mygo-runtime";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAssistant } from "./ai/useAssistant";
 import { listen } from "./domain/listen";
 import { type Entry, type Op, type Workbench, answer as reply, apply, applyFor, ask, digest, memoriesOf } from "./domain/model";
@@ -29,8 +29,12 @@ import { TaskView } from "./views/TaskView";
 /** 做完了几件，多一件就让点阵呼吸一次 */
 const finished = (wb: Workbench) => Object.values(wb.tasks).filter((t) => t.state === "done").length;
 
-/** 正在输入框里写字 */
-const writing = (e: EventTarget | null) => (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) && e.value !== "";
+const isField = (e: EventTarget | null): e is HTMLInputElement | HTMLTextAreaElement => e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement;
+/** 刚被人删空的输入框。发出去以后变空的不算：那时要撤的是那句话做的事 */
+let emptied: EventTarget | null = null;
+window.addEventListener("input", (e) => void (emptied = isField(e.target) && e.target.value === "" ? e.target : null), true);
+/** 正在输入框里写字，⌘Z 归它 */
+const writing = (e: EventTarget | null) => isField(e) && (e.value !== "" || e === emptied);
 
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -109,10 +113,10 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     setNews(null);
     if (from && from !== space.id) visit(from);
   };
-  const visit = (id: string) => {
+  const visit = (id: string, page: "home" | "all" = "home") => {
     if (!wb.spaces[id]) return;
-    setWb({ ...wb, activeSpaceId: id });
-    go({ page: "home" });
+    enter(id);
+    go({ page });
   };
 
   const closeSheet = () => {
@@ -134,20 +138,58 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   const main = useRef<HTMLElement>(null);
   useSlideIn(main, spaces.indexOf(space));
 
-  // 对话里的回应跟着对话走，换页不清
-  const turn = () => {
+  const enter = (id: string) => id !== box.current.activeSpaceId && setWb({ ...box.current, activeSpaceId: id });
+  /** 画好以后滚到哪 */
+  const landing = useRef<number | null>(null);
+  /** 搜索结果底下那页滚到多高 */
+  const under = useRef(0);
+  const searching = !!query?.trim();
+  useLayoutEffect(() => {
+    if (landing.current !== null) window.scrollTo(0, landing.current);
+    landing.current = null;
+  });
+  // 刚才点的、写的那个东西没了，焦点别掉到页面外面，再按 Tab 从这页的开头走
+  useEffect(() => {
+    if (document.activeElement === document.body) main.current?.focus({ preventScroll: true });
+  });
+
+  /** 对话里的回应跟着对话走，换页不清 */
+  const turn = (to: Route[], left?: Route["left"]) => {
+    setStack(to.length ? to : [{ page: "home" }]);
     setLast((n) => (n?.spoken ? n : null));
-    setQuery(null);
-    window.scrollTo(0, 0);
+    setQuery(left?.query ?? null);
+    under.current = left?.under ?? 0;
+    landing.current = left?.y ?? 0;
   };
   const go = (r: Route) => {
-    setStack(r.page === "home" ? [r] : [...stack.filter((x) => exists(x) && !(x.page === r.page && x.id === r.id)), r]);
-    turn();
+    const home = r.id && (wb.projects[r.id] ?? wb.tasks[r.id])?.spaceId;
+    if (r.page === "home") turn([r]);
+    else {
+      const left = { y: window.scrollY, space: wb.activeSpaceId, ...(searching && { query: query!, under: under.current }) };
+      const past = stack.filter(exists);
+      turn([...past.map((x, i) => (i === past.length - 1 ? { ...x, left } : x)).filter((x) => !(x.page === r.page && x.id === r.id)), r]);
+    }
+    // 从别的空间搜到的，打开就换到它的空间；返回时再换回来
+    if (home) enter(home);
+  };
+  /** 收起搜索，底下那页还在原来的地方 */
+  const unseek = () => {
+    if (searching) landing.current = under.current;
+    setQuery(null);
+  };
+  const seek = (q: string) => {
+    if (!!q.trim() !== searching) {
+      if (q.trim()) under.current = window.scrollY;
+      landing.current = q.trim() ? 0 : under.current;
+    }
+    setQuery(q);
   };
   const back = () => {
+    if (searching) return unseek();
     const kept = stack.filter(exists).slice(0, -1);
-    setStack(kept.length ? kept : [{ page: "home" }]);
-    turn();
+    const left = kept.at(-1)?.left;
+    turn(kept, left);
+    if (route.id && left && wb.spaces[left.space]) enter(left.space);
   };
   const open: Open = (page, id) => go({ page, id });
 
@@ -164,11 +206,12 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     const here = task && r.wb.tasks[task.id];
     if (here && op.do !== "undo" && "id" in op && op.id === here.id && ["done", "dropped", "declined"].includes(here.state)) {
       const kept = stack.filter((x) => x.id !== here.id);
-      setStack(here.projectId && !kept.some((x) => x.id === here.projectId) ? [...kept, { page: "project", id: here.projectId }] : kept);
-      window.scrollTo(0, 0);
+      const to: Route[] = here.projectId && !kept.some((x) => x.id === here.projectId) ? [...kept, { page: "project", id: here.projectId }] : kept;
+      setStack(to);
+      landing.current = to.at(-1)?.left?.y ?? 0;
     }
   };
-  const run = (op: Op) => void runOn(wb, op);
+  const run = (op: Op) => runOn(wb, op);
   /** 对话收着时，结果写在页面上，不然撤销了也看不出来 */
   const undo = () => void runOn(wb, { do: "undo" }, { spoken: chat && last?.spoken });
 
@@ -207,9 +250,14 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
       // 先再存一次，存上了就走
       void bench.settled().then(() => Desk.leave(), () => setLeaving(true));
     } else if (name === "undo") {
-      // 正在打字就撤销打字，不然撤销上一处改动
-      if (writing(document.activeElement)) document.execCommand("undo");
-      else undo();
+      // 正在打字就撤销打字；打字没有可撤的了，再撤销上一处改动
+      const el = document.activeElement;
+      if (writing(el) && isField(el)) {
+        const was = el.value;
+        document.execCommand("undo");
+        if (el.value !== was) return;
+      }
+      undo();
     } else if (name === "chat") {
       openChat(true);
       document.getElementById("composer")?.focus();
@@ -244,16 +292,18 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
         // 窗口里归菜单的“撤销”管，两边都管会撤两次
         e.preventDefault();
         undo();
-      } else if (/^[1-9]$/.test(e.key) && !mod && !e.altKey && !(e.target instanceof HTMLElement && e.target.matches("input, textarea, [role^=menuitem]"))) {
+      } else if (/^[1-9]$/.test(e.key) && !mod && !e.altKey && !chat && query === null && !(e.target instanceof HTMLElement && e.target.closest("input, textarea, .menu, .segmented"))) {
         // 不用鼠标也能回答：数字对应第几个按钮
-        const answers = document.querySelectorAll<HTMLButtonElement>(":is(.words, .project-head, .task) > .answers > .btn:not([data-tone=ghost]), .project-bar > .answers > .btn:not([data-tone=ghost])");
-        answers[Number(e.key) - 1]?.click();
+        document.querySelector<HTMLButtonElement>(`main [data-digit="${e.key}"]`)?.click();
       } else if (e.key === "Escape" && !composing(e)) {
         if (sheet) closeSheet();
         else if (chat) {
           openChat(false);
           document.getElementById("chat-button")?.focus();
-        } else if (route.page !== "home") back();
+        } else if (searching) unseek();
+        // 正写着字，先只放下笔，写的还在；再按才离开
+        else if (isField(e.target)) e.target.blur();
+        else if (route.page !== "home") back();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -261,7 +311,6 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   });
 
   const answer = { onUndo: undo, onAsTask: (op: Op) => void runOn(apply(wb, { do: "undo" }, new Date().toISOString()).wb, op, { spoken: last?.spoken }) };
-  const notice = last && !last.spoken && <NoticeLine notice={last} {...answer} />;
   const menu: MenuItem[] = [
     { label: "全部项目", icon: LayoutGrid, onSelect: () => go({ page: "all" }) },
     { label: "已结束", icon: Archive, onSelect: () => go({ page: "ended" }) },
@@ -298,21 +347,23 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   const meter = chat ? ai.meter(wb, space, route.id, now) : null;
   /** 看上下文时做的事，回应也留在那里 */
   const keep = (op: Op) => runOn(wb, op, { spoken: true });
-  const shared = { wb, now, notice, run, open };
+  /** 说某个项目的下一步，就先到它那页，说的才算它的 */
+  const speak = (projectId?: string) => {
+    if (projectId && projectId !== project?.id) go({ page: "project", id: projectId });
+    command("chat");
+  };
+  const shared = { wb, now, run, open };
 
   return (
     <div className="app">
       <header className="bar">
-        {route.page !== "home" && <div className="back"><IconButton label="返回" icon={ChevronLeft} onClick={back} /></div>}
+        {(route.page !== "home" || searching) && <div className="back"><IconButton label="返回" icon={ChevronLeft} onClick={back} /></div>}
         <Segmented
           nav
           label="空间"
           items={spaces}
           value={space.id}
-          onPick={(id) => {
-            setWb({ ...wb, activeSpaceId: id });
-            go({ page: route.page === "all" ? "all" : "home" });
-          }}
+          onPick={(id) => visit(id, route.page === "all" ? "all" : "home")}
         />
         {isTest && <span className="edition">测试</span>}
         <div className="tools">
@@ -320,11 +371,8 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
             open={query !== null}
             query={query ?? ""}
             onOpen={() => command("search")}
-            onQuery={(q) => {
-              if (q.trim() && !query?.trim()) window.scrollTo(0, 0);
-              setQuery(q);
-            }}
-            onClose={() => setQuery(null)}
+            onQuery={seek}
+            onClose={unseek}
           />
           <Menu items={menu}>
             {(toggle, on) => <IconButton label="更多" icon={Ellipsis} aria-haspopup="menu" aria-expanded={on} onClick={toggle} />}
@@ -332,15 +380,16 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
         </div>
       </header>
 
-      <main ref={main}>
-        {query?.trim() ? <ListView key="search" kind="search" query={query} wb={wb} space={space} now={now} notice={notice} open={open} />
-          : project ? <ProjectView key={project.id} p={project} {...shared} />
+      <NoticeLine notice={last && !last.spoken ? last : undefined} {...answer} />
+      <main ref={main} tabIndex={-1}>
+        {searching ? <ListView key="search" kind="search" query={query!} wb={wb} space={space} now={now} open={open} />
+          : project ? <ProjectView key={project.id} p={project} {...shared} onSay={() => speak()} />
           : task ? <TaskView key={task.id} t={task} {...shared} />
           : route.page === "all" ? <AllView space={space} {...shared} />
-          : route.page === "spaces" ? <SpacesView wb={wb} notice={notice} run={run} />
+          : route.page === "spaces" ? <SpacesView wb={wb} run={run} />
           : route.page === "settings" ? <SettingsView ai={ai} sync={sync} now={now} place={place} />
-          : route.page === "ended" ? <ListView key="ended" kind="ended" wb={wb} space={space} now={now} notice={notice} open={open} />
-          : <HomeView space={space} {...shared} onAll={() => go({ page: "all" })} onSay={() => command("chat")} />}
+          : route.page === "ended" ? <ListView key="ended" kind="ended" wb={wb} space={space} now={now} open={open} />
+          : <HomeView space={space} {...shared} onAll={() => go({ page: "all" })} onSay={speak} />}
       </main>
 
       <Chat
@@ -363,7 +412,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
           </div>
         ) : ai.connected === false && (
           <div className="chat-hint">
-            <span>没接 AI，只听得懂固定说法</span>
+            <span>没接 AI，一次说一件，如“买牛奶”“首页写完了”</span>
             <Button tone="ghost" onClick={() => command("settings")}>接入 Gemini</Button>
           </div>
         )}

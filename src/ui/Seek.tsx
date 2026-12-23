@@ -18,6 +18,11 @@ interface Props {
 export function Seek({ open, query, onOpen, onQuery, onClose }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  /** 用键盘收起的，焦点还给放大镜 */
+  const close = () => {
+    onClose();
+    root.current?.querySelector("button")?.focus();
+  };
 
   // 窗口窄时别压到中间的空间切换
   useLayoutEffect(() => {
@@ -61,7 +66,7 @@ export function Seek({ open, query, onOpen, onQuery, onClose }: Props) {
         onKeyDown={(e) => {
           if (e.key !== "Escape" || composing(e.nativeEvent)) return;
           e.stopPropagation();
-          onClose();
+          close();
         }}
       />
     </div>

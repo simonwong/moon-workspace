@@ -12,7 +12,7 @@
   --line-strong: #1c1d2224;
   --fg-primary: #1c1d22;
   --fg-secondary: #5f6169;
-  --fg-tertiary: #70727b;
+  --fg-tertiary: #676972;
   --accent: #4159de;
   --accent-solid: #4159de;
   --accent-soft: #4159de14;
@@ -38,6 +38,7 @@
   --control: 28px;
   --control-lg: 36px;
   --control-xl: 44px;
+  --bar: 56px;
   --label: 88px;
   --label-lg: 144px;
 
@@ -117,7 +118,7 @@
   --line-strong: #ffffff26;
   --fg-primary: #f2f2f4;
   --fg-secondary: #a6a8b0;
-  --fg-tertiary: #8b8d96;
+  --fg-tertiary: #94969f;
   --accent: #7186ff;
   --accent-solid: #5068ea;
   --accent-soft: #7186ff24;

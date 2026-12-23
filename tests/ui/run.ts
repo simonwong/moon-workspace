@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, preview } from "vite";
 import { chat } from "./chat";
+import { daily } from "./daily";
 import { motion } from "./motion";
 import { pages } from "./pages";
 import { speed } from "./speed";
@@ -12,7 +13,7 @@ import { worstCase } from "./worst";
 /** 界面检查：后台开一个无界面的浏览器，不弹窗、不抢焦点。截图在 tests/ui/shots */
 export type Check = (what: string, pass: boolean) => void;
 
-const parts = { pages, chat, motion, trouble, worst: worstCase };
+const parts = { pages, chat, daily, motion, trouble, worst: worstCase };
 const only = process.argv.slice(2);
 // 查的是打包以后的页面，和装上的一样快，内容安全策略也在
 const out = mkdtempSync(join(tmpdir(), "moon-dist-"));

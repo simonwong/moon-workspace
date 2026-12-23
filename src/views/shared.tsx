@@ -6,7 +6,8 @@ import { type Answer, entriesOf } from "../domain/view";
 import type { Sync } from "../mygo";
 import { Button } from "../ui/controls";
 
-export type Run = (op: Op) => void;
+/** 做不成就返回原因 */
+export type Run = (op: Op) => string | undefined;
 export type Open = (page: "project" | "task", id: string) => void;
 
 export interface Notice {
@@ -27,7 +28,7 @@ export function Orb({ id, density, current = false, linked = false, className }:
 
 /** 只标高和低，中是平常的，不写 */
 export function Level({ task }: { task: Task }) {
-  return task.priority ? <small className="level" data-level={task.priority} title={`优先级${PRIORITIES[task.priority]}`}>{PRIORITIES[task.priority]}</small> : null;
+  return task.priority ? <small className="level" data-level={task.priority} title={`优先级${PRIORITIES[task.priority]}`}><span className="sr">优先级</span>{PRIORITIES[task.priority]}</small> : null;
 }
 
 export function NoticeActions({ notice, onUndo, onAsTask }: { notice: Notice; onUndo: () => void; onAsTask: (op: Op) => void }) {
@@ -40,12 +41,17 @@ export function NoticeActions({ notice, onUndo, onAsTask }: { notice: Notice; on
   );
 }
 
-export function NoticeLine({ notice, ...actions }: { notice: Notice; onUndo: () => void; onAsTask: (op: Op) => void }) {
+/** 刚做的事的回应，在顶栏下面，滚到哪都看得到。外框一直在，读屏才念得出后来写进去的字 */
+export function NoticeLine({ notice, ...actions }: { notice?: Notice; onUndo: () => void; onAsTask: (op: Op) => void }) {
   return (
-    <div key={notice.tell} className="notice" role="status">
-      {notice.refused ? <Info size={16} /> : <Check size={16} />}
-      <span title={notice.tell}>{notice.tell}</span>
-      <NoticeActions notice={notice} {...actions} />
+    <div className="notice-place" role="status">
+      {notice && (
+        <div key={notice.tell} className="notice">
+          {notice.refused ? <Info size={16} /> : <Check size={16} />}
+          <span title={notice.tell}>{notice.tell}</span>
+          <NoticeActions notice={notice} {...actions} />
+        </div>
+      )}
     </div>
   );
 }
@@ -74,12 +80,13 @@ export function SyncLine({ sync, onOpen }: { sync: Sync; onOpen: () => void }) {
   );
 }
 
-/** 可以直接点的回答。第一个是倾向的 */
-export function Answers({ answers, run, primary = false }: { answers: Answer[]; run: Run; primary?: boolean }) {
+/** 可以直接点的回答，按数字也行。primary 时第一个是倾向的；没有能选的，就让你说 */
+export function Answers({ answers, run, primary = false, digits = primary, onSay }: { answers: Answer[]; run: Run; primary?: boolean; digits?: boolean; onSay?: () => void }) {
   return (
     <>
+      {onSay && answers.every((a) => a.quiet) && <Button tone={primary ? "primary" : "secondary"} digit={digits ? 1 : undefined} onClick={onSay}>说下一步</Button>}
       {answers.map((a, i) => (
-        <Button key={a.label} tone={a.quiet ? "ghost" : primary && i === 0 ? "primary" : "secondary"} title={a.label.length > 12 ? a.label : undefined} onClick={() => run(a.op)}>
+        <Button key={`${i} ${a.label}`} tone={a.quiet ? "ghost" : primary && i === 0 ? "primary" : "secondary"} digit={digits && !a.quiet ? i + 1 : undefined} title={a.label.length > 12 ? a.label : undefined} onClick={() => run(a.op)}>
           {a.label}
         </Button>
       ))}

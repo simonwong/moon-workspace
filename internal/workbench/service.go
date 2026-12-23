@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -42,6 +43,8 @@ type Service struct {
 	// seen 是上次读到的各台 Mac 的快照，紧接着要换上时直接用，不再读一遍
 	seen   map[string]paper
 	seenAt time.Time
+	// saving 是正在写、还不知道成没成的次数
+	saving atomic.Int32
 
 	cloud Cloud
 	timer *time.Timer
@@ -54,6 +57,9 @@ func NewService(path string) *Service { return &Service{path: path, now: time.No
 
 // Connect 接上 iCloud，在第一次读写以前调用。
 func Connect(s *Service, c Cloud) { s.cloud = c }
+
+// Saving 说明有改动正在写，还不知道写没写成。
+func Saving(s *Service) bool { return s.saving.Load() > 0 }
 
 // MoveFrom 说明改名以前的库在哪，第一次打开时搬过来。
 func MoveFrom(s *Service, old string) { s.old = old }
@@ -155,6 +161,8 @@ func (s *Service) load() (Snapshot, error) {
 
 // Save 写入一次改动，要么全部写入，要么一行也不写。
 func (s *Service) Save(rev int64, put []Row, del []Key) (Saved, error) {
+	s.saving.Add(1)
+	defer s.saving.Add(-1)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, err := s.store()

@@ -22,6 +22,8 @@ type Desk struct {
 	notices notices
 	// unsaved 说明有改动没存上；told 说明为这个拦过一次退出
 	unsaved, told atomic.Bool
+	// saving 说明有改动正在写，还不知道成没成
+	saving func() bool
 }
 
 // hide 收起窗口。全屏时直接藏会留下一块黑屏，要先退出全屏。
@@ -73,6 +75,9 @@ func (d *Desk) Unsaved(on bool) {
 	d.unsaved.Store(on)
 	if !on {
 		d.told.Store(false)
+	} else if d.told.Load() {
+		// 正在写的时候要退出，等到的是没写成
+		d.show()
 	}
 }
 
@@ -82,14 +87,17 @@ func (d *Desk) Leave() {
 	go mygo.App.Quit()
 }
 
-// quitting 在还有改动没存上时拦下退出，让页面说清楚。只拦一次：页面卡住了，再退一次也得退得掉。
+// quitting 在还有改动没存上时拦下退出，让页面说清楚；正在写的，等写完再走。只拦一次：页面卡住了，再退一次也得退得掉。
 // 系统关机时拦不住，页面没了也不拦。
 func (d *Desk) quitting(e *mygo.QuitEvent) {
-	if e.SessionEnding || !d.unsaved.Load() || d.win == nil || d.win.Page().ProcessID() == 0 || d.told.Swap(true) {
+	failed := d.unsaved.Load()
+	if e.SessionEnding || !failed && !d.saving() || d.win == nil || d.win.Page().ProcessID() == 0 || d.told.Swap(true) {
 		return
 	}
 	e.PreventDefault()
-	d.show()
+	if failed {
+		d.show()
+	}
 	Command.Broadcast("unsaved")
 }
 

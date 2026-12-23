@@ -59,6 +59,22 @@ export function spring(at: number, v: number, to: number, stiffness: number, dam
 }
 const STEP = 1 / 240;
 
+/**
+ * 系统会收回放在后台的画布，睡眠醒来、显卡进程重启以后也会空着，而且不告诉页面。
+ * 所以窗口回到眼前、和每过一分钟，都重画一遍。返回的函数用来停下。
+ */
+export function redrawn(draw: () => void): () => void {
+  const again = () => void (document.hidden || draw());
+  const timer = setInterval(again, 60_000);
+  window.addEventListener("focus", again);
+  document.addEventListener("visibilitychange", again);
+  return () => {
+    clearInterval(timer);
+    window.removeEventListener("focus", again);
+    document.removeEventListener("visibilitychange", again);
+  };
+}
+
 /** 每帧跑一次 step，返回 false 就停；停着的时候再叫才重新开始，平时不占电 */
 export function loop(step: (dt: number, now: number) => boolean) {
   let frame = 0;

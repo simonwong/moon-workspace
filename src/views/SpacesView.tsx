@@ -1,12 +1,12 @@
 import { ArrowLeft, Ellipsis, Merge, Pencil, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { type Space, type Workbench, isEnded, isLive } from "../domain/model";
 import { spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
-import { composing } from "../ui/keys";
+import { Rename } from "../ui/Rename";
 import type { Run } from "./shared";
 
-export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNode; run: Run }) {
+export function SpacesView({ wb, run }: { wb: Workbench; run: Run }) {
   const spaces = spacesOf(wb);
   const [name, setName] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -15,7 +15,7 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
 
   return (
     <section className="scene" data-layout="spaces">
-      {notice && <div className="floating">{notice}</div>}
+      <h1 className="sr">管理空间</h1>
       <ul className="spaces">
         {spaces.map((s, i) => {
           const others = spaces.filter((x) => x.id !== s.id);
@@ -41,28 +41,7 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
                 <header>
                   <div>
                     {renaming === s.id ? (
-                      <input
-                        className="rename"
-                        autoFocus
-                        defaultValue={s.name}
-                        aria-label="空间名称"
-                        maxLength={12}
-                        onFocus={(e) => e.target.select()}
-                        onBlur={(e) => {
-                          const v = e.target.value.trim();
-                          if (v && !others.some((o) => o.name === v)) edit(s.id, { name: v });
-                          setRenaming(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (composing(e.nativeEvent)) return;
-                          if (e.key === "Enter") e.currentTarget.blur();
-                          if (e.key === "Escape") {
-                            e.stopPropagation();
-                            e.currentTarget.value = s.name;
-                            e.currentTarget.blur();
-                          }
-                        }}
-                      />
+                      <Rename className="rename" name={s.name} label="空间名称" max={12} onSave={(v) => edit(s.id, { name: v })} onDone={() => setRenaming(null)} />
                     ) : (
                       <h2>{s.name}</h2>
                     )}
@@ -81,15 +60,15 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
                   </Menu>
                 </header>
                 <Setting
-                  label="首页另外最多"
+                  label="首页除最前一件，再列"
                   value={s.max}
-                  options={[3, 5, 8, 10].map((n) => [n, `${n} 件`])}
+                  options={[3, 5, 8, 10].map((n) => [n, `最多 ${n} 件`])}
                   onChange={(max) => edit(s.id, { max })}
                 />
                 <Setting
-                  label="独立任务收起"
+                  label="独立任务没动静多久收起"
                   value={s.foldAfterDays ?? 0}
-                  options={[[0, "从不"], ...[14, 30, 60, 90].map((n): [number, string] => [n, `${n} 天后`])]}
+                  options={[[0, "从不"], ...[14, 30, 60, 90].map((n): [number, string] => [n, `${n} 天`])]}
                   onChange={(n) => edit(s.id, { foldAfterDays: n || null })}
                 />
                 <Setting
@@ -106,7 +85,7 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (name.trim() && !taken) run({ do: "space", name: name.trim() });
+              if (name.trim() && !taken && run({ do: "space", name: name.trim() }) === undefined) setName("");
             }}
           >
             <div className="new-space">

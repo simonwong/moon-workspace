@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { toDay } from "../domain/dates";
 import type { Space, Workbench } from "../domain/model";
 import { endedIn, findText } from "../domain/view";
@@ -6,15 +5,15 @@ import type { Open } from "./shared";
 
 interface RowProps { name: string; note: string; day?: string; onOpen: () => void }
 
-export function ListView({ kind, query = "", wb, space, now, notice, open }: { kind: "search" | "ended"; query?: string; wb: Workbench; space: Space; now: Date; notice: ReactNode; open: Open }) {
+export function ListView({ kind, query = "", wb, space, now, open }: { kind: "search" | "ended"; query?: string; wb: Workbench; space: Space; now: Date; open: Open }) {
   const go = (id: string) => open(wb.projects[id] ? "project" : "task", id);
   const found = kind === "search" ? findText(wb, query) : [];
   const months = kind === "ended" ? byMonth(endedIn(wb, space.id)) : [];
   const empty = kind === "ended" ? !months.length : !found.length;
   return (
-    <section className="scene page" aria-label={kind === "search" ? "搜索结果" : undefined}>
-      {notice}
-      {kind === "ended" && <h1>已结束</h1>}
+    <section className="scene page">
+      {kind === "ended" ? <h1>已结束</h1> : <h1 className="sr">搜索结果</h1>}
+      {kind === "search" && <p className="sr" role="status">{found.length ? `找到 ${found.length} 个` : "没有找到"}</p>}
       {found.length > 0 && <ul className="lines">{found.map((r) => <Row key={r.id} name={r.name} note={r.note} onOpen={() => go(r.id)} />)}</ul>}
       {months.map(([month, rows]) => (
         <section key={month} className="month">

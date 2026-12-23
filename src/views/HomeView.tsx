@@ -1,12 +1,12 @@
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { type Space, type Workbench, activityOf } from "../domain/model";
 import { type Line, DENSITY, deadline, heroLine, homeOf } from "../domain/view";
 import { Button } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { type Open, type Run, Answers, Level, Orb } from "./shared";
 
-export function HomeView({ wb, space, now, notice, run, open, onAll, onSay }: { wb: Workbench; space: Space; now: Date; notice: ReactNode; run: Run; open: Open; onAll: () => void; onSay: () => void }) {
+export function HomeView({ wb, space, now, run, open, onAll, onSay }: { wb: Workbench; space: Space; now: Date; run: Run; open: Open; onAll: () => void; onSay: (projectId?: string) => void }) {
   const { hero, rest, hidden } = homeOf(wb, space, now);
   const [fit, setFit] = useState(Infinity);
   const more = hidden + Math.max(0, rest.length - fit);
@@ -19,11 +19,10 @@ export function HomeView({ wb, space, now, notice, run, open, onAll, onSay }: { 
         <DotField />
         <Orb id="empty" density={0.06} className="sky" />
         <div className="words" data-clear="80" data-up>
-          {notice}
           <h1>现在没有要做的。</h1>
           <div className="answers">
-            <Button tone="primary" onClick={onSay}>说一件</Button>
-            <Button onClick={onAll}>全部项目</Button>
+            <Button tone="primary" digit={1} onClick={() => onSay()}>说一件</Button>
+            <Button digit={2} onClick={onAll}>全部项目</Button>
           </div>
         </div>
       </section>
@@ -36,13 +35,12 @@ export function HomeView({ wb, space, now, notice, run, open, onAll, onSay }: { 
       <DotField />
       <Orb id={hero.id} density={1} current className="sky" />
       <div className="words" data-clear="80" data-up>
-        {notice}
         <Source line={hero} open={open} />
         <h1 key={`${hero.id} ${heroLine(hero, now)}`}>
           <button type="button" className="pick" onClick={() => go(hero)}><span className="clamp" title={heroLine(hero, now)}>{heroLine(hero, now)}</span></button>
         </h1>
         {note && <p key={note} className="hero-note clamp" title={note}>{note}</p>}
-        {hero.ask && <div className="answers"><Answers answers={hero.ask.answers} run={run} primary /></div>}
+        {hero.ask && <div className="answers"><Answers answers={hero.ask.answers} run={run} primary onSay={() => onSay(hero.project?.id)} /></div>}
       </div>
 
       {rest.length > 0 && (
@@ -58,7 +56,7 @@ export function HomeView({ wb, space, now, notice, run, open, onAll, onSay }: { 
                     <button type="button" className="pick" onClick={() => go(l)}><span className="clamp" title={l.ask?.say ?? l.task!.say}>{l.ask?.say ?? l.task!.say}</span></button>
                   </h2>
                   {sub && <p className="clamp" title={sub}>{sub}</p>}
-                  {l.ask && <div className="answers"><Answers answers={l.ask.answers} run={run} /></div>}
+                  {l.ask && <div className="answers"><Answers answers={l.ask.answers} run={run} onSay={() => onSay(l.project?.id)} /></div>}
                 </div>
               </section>
             );

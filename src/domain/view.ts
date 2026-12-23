@@ -72,6 +72,9 @@ function waitAsk(t: Task): Ask {
   };
 }
 
+/** 不要这条提议：还有别的候选才叫“换一件” */
+export const skipLabel = (wb: Workbench, t: Task) => (tasksOf(wb, t.projectId!).some((x) => x.state === "candidate") ? "换一件" : "跳过");
+
 /** 候选里有日子的，最晚到前一天就得问，不然过了都不知道 */
 const dueSoon = (t: Task, now: Date) => t.state === "candidate" && !!t.when && t.when.to <= addDays(toDay(now), 1);
 function dueAsk(t: Task, now: Date): Ask {
@@ -114,7 +117,7 @@ export function lineOf(wb: Workbench, p: Project, now: Date): Line | null {
   if (proposed)
     return {
       ...base, task: proposed,
-      ask: { say: `${proposed.say}？`, note: proposed.why, answers: [{ label: "采纳", op: { do: "accept", id: proposed.id } }, { label: "换一件", op: { do: "decline", id: proposed.id } }, pause] },
+      ask: { say: `${proposed.say}？`, note: proposed.why, answers: [{ label: "采纳", op: { do: "accept", id: proposed.id } }, { label: skipLabel(wb, proposed), op: { do: "decline", id: proposed.id } }, pause] },
     };
   if (activity !== "deciding") return null;
   return {

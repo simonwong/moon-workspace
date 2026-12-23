@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { MOVE_MS, isInstant, isStill, loop, spring } from "./motion";
+import { MOVE_MS, isInstant, isStill, loop, redrawn, spring } from "./motion";
 
 /**
  * 点阵背景。位置都从页面上量：
@@ -342,6 +342,7 @@ export function DotField() {
     const root = canvas.parentElement!;
     const f = (field.current = create(canvas, root));
     f.sync(false);
+    const rest = redrawn(f.redraw);
     const resize = new ResizeObserver(() => f.sync(false));
     resize.observe(root);
     const theme = new MutationObserver(() => f.sync(false));
@@ -351,6 +352,7 @@ export function DotField() {
     root.addEventListener("pointermove", move, { passive: true });
     root.addEventListener("pointerleave", leave);
     return () => {
+      rest();
       resize.disconnect();
       theme.disconnect();
       root.removeEventListener("pointermove", move);
@@ -456,6 +458,12 @@ function create(canvas: HTMLCanvasElement, root: HTMLElement) {
       from ??= hand;
       if (!hand) from = null;
       live.wake();
+    },
+    /** 画布可能已经空了：丢掉旧的，照现在的样子重画 */
+    redraw() {
+      if (!scene || !cells || morph) return;
+      canvas.width = 0;
+      paint(canvas, scene, cells, bodies, light);
     },
     stop: live.stop,
   };

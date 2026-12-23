@@ -11,7 +11,6 @@ html {
 }
 
 body {
-  min-width: 720px;
   background: var(--bg-canvas);
   color: var(--fg-primary);
   font: 400 var(--text-md) / 1.4 var(--font-ui);
@@ -47,6 +46,7 @@ ul {
   outline-offset: 2px;
 }
 
+main:focus-visible,
 .composer textarea:focus-visible,
 .seek input:focus-visible,
 .new-space input:focus-visible {
@@ -75,7 +75,7 @@ ul {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 56px;
+  height: var(--bar);
   background: linear-gradient(var(--bg-canvas) 72%, transparent);
   /* 没有系统标题栏，拖顶栏就是拖窗口 */
   --app-region: drag;
@@ -88,7 +88,7 @@ ul {
   gap: 2px;
   width: max-content;
   /* 居中，两边都给返回、测试标记和右边的按钮留出位置 */
-  max-width: min(60vw, 100vw - 304px);
+  max-width: max(96px, min(60vw, 100vw - 304px));
   padding: var(--space-1);
   overflow-x: auto;
   border-radius: var(--radius-full);
@@ -116,7 +116,7 @@ ul {
 
 /* 搜索框展开时最少也要 160，窄的窗口里切换让一让 */
 .bar:has(.seek[data-open="true"]) .segmented {
-  max-width: min(60vw, 100vw - 472px);
+  max-width: max(72px, min(60vw, 100vw - 472px));
 }
 
 .segmented button {
@@ -584,7 +584,8 @@ ul {
 }
 
 .scene h1 {
-  font-size: clamp(30px, 3.125vw, var(--text-hero));
+  /* 窗口矮时也小一点，几行长的主句才不把下面的挤没 */
+  font-size: clamp(30px, min(3.125vw, 5.2vh), var(--text-hero));
   font-weight: 600;
   line-height: 1.28;
   letter-spacing: -0.017em;
@@ -688,13 +689,18 @@ ul {
   margin-left: var(--space-1);
 }
 
-/* 标题不因为提示出现而移动 */
-:is(.words, .project-head, .task) > .notice {
-  position: absolute;
-  bottom: calc(100% + var(--space-2));
-  left: 0;
-  width: max-content;
+/* 固定在顶栏下面，标题不因为它出现而移动。底色往外淡开，滚到内容上也看得清，空的地方看不出边 */
+.notice-place {
+  position: fixed;
+  top: var(--bar);
+  left: 6.25vw;
+  z-index: 19;
   max-width: min(640px, 87.5vw);
+}
+
+.notice {
+  background: var(--bg-canvas);
+  box-shadow: 0 0 12px 12px var(--bg-canvas);
 }
 
 .answers {
@@ -764,8 +770,10 @@ time {
    窗口高，主句就占得多；圆点的中心跟着主句的中线走 */
 [data-layout="home"] {
   --top: clamp(104px, 15.8vh, 136px);
-  --hero: clamp(192px, 30vh, 320px);
-  --small: 64px;
+  /* 680 到 840 高之间慢慢松开，拖窗口时不会忽然跳一下 */
+  --loose: clamp(0px, 100vh - 680px, 160px);
+  --hero: clamp(112px, max(34vh - 65px, min(53.75vh - 199.5px, 30vh)), 320px);
+  --small: calc(40px + var(--loose) * 0.15);
   --lines: 4;
   display: flex;
   flex-direction: column;
@@ -781,7 +789,7 @@ time {
 [data-layout="home"] .sky {
   top: calc(var(--top) - 32px + var(--hero) / 2);
   left: 77%;
-  width: clamp(152px, 16.25vw, 240px);
+  width: min(clamp(152px, 16.25vw, 240px), max(120px, var(--hero)));
 }
 
 /* 最多几行，全文在点进去的那页 */
@@ -806,7 +814,7 @@ time {
   align-content: start;
   gap: var(--space-10) var(--space-8);
   min-height: 0;
-  margin-top: var(--space-12);
+  margin-top: calc(var(--space-6) + var(--loose) * 0.15);
 }
 
 .plan [data-out] {
@@ -816,7 +824,7 @@ time {
 .plan .orb {
   width: var(--small);
   height: var(--small);
-  margin-bottom: var(--space-5);
+  margin-bottom: calc(var(--space-3) + var(--loose) * 0.05);
 }
 
 .plan h2 {
@@ -835,7 +843,7 @@ time {
   display: flex;
   /* 固定在底边，和眼睛同一排，换空间时不上下跳 */
   margin: auto 0 0 calc(var(--space-3) * -1);
-  padding-top: var(--space-6);
+  padding-top: calc(var(--space-4) + var(--loose) * 0.05);
 }
 
 .plan-foot .btn {
@@ -844,26 +852,25 @@ time {
 
 @media (max-height: 760px) {
   [data-layout="home"] {
-    --hero: clamp(112px, 34vh - 65px, 192px);
-    --small: 40px;
     --lines: 3;
-  }
-
-  [data-layout="home"] .sky {
-    width: max(120px, var(--hero));
   }
 
   .plan {
     --lines: 2;
-    margin-top: var(--space-6);
   }
+}
 
-  .plan .orb {
-    margin-bottom: var(--space-3);
+@media (max-height: 600px) {
+  [data-layout="home"] {
+    --lines: 2;
   }
+}
 
-  .plan-foot {
-    padding-top: var(--space-4);
+/* 窗口本来不会这么矮，是字放大了：一屏放不下，就让它滚 */
+@media (max-height: 479px) {
+  [data-layout="home"] {
+    height: auto;
+    min-height: 100vh;
   }
 }
 
@@ -913,14 +920,15 @@ time {
   height: 160px;
 }
 
+/* 窗口窄时圆也小，几站不会叠到一起 */
 .path .orb {
-  width: 64px;
-  height: 64px;
+  width: min(64px, 9vw);
+  height: min(64px, 9vw);
 }
 
 .path [aria-current] .orb {
-  width: 152px;
-  height: 152px;
+  width: min(152px, 22vw);
+  height: min(152px, 22vw);
 }
 
 .path li > div {
@@ -1013,14 +1021,14 @@ time {
   gap: var(--space-8);
 }
 
-.facts h3 {
+.facts h2 {
   margin-bottom: var(--space-1);
   color: var(--fg-secondary);
   font-size: var(--text-md);
   font-weight: 400;
 }
 
-.facts :is(ul, .editable, .editable-input, .aside) + h3 {
+.facts :is(ul, .editable, .editable-input, .aside) + h2 {
   margin-top: var(--space-5);
 }
 
@@ -1058,6 +1066,21 @@ time {
   border-radius: var(--radius-chip);
   font: inherit;
   letter-spacing: inherit;
+}
+
+/* 项目名写在标题上面那行，字原地变成输入框 */
+.rename-project {
+  display: block;
+  width: min(480px, 100%);
+  border-radius: var(--radius-chip);
+}
+
+.why {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--risk);
+  font: 400 var(--text-sm) / 1.4 var(--font-ui);
+  letter-spacing: 0;
 }
 
 /* 比 .pick 宽出两边的内边距，字正好在原来的位置 */
@@ -1238,7 +1261,7 @@ textarea.editable-input {
   gap: var(--space-4);
 }
 
-.row h3 {
+.row h2 {
   color: var(--fg-secondary);
   font-size: var(--text-md);
   font-weight: 400;
@@ -1363,13 +1386,6 @@ textarea.editable-input {
 }
 
 /* ---------- 管理空间 ---------- */
-
-.floating {
-  position: absolute !important;
-  top: 64px;
-  left: 6.25vw;
-  z-index: 1;
-}
 
 .spaces {
   display: grid;
@@ -1553,7 +1569,7 @@ textarea.editable-input {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  width: 360px;
+  width: min(360px, 100vw - var(--space-6) * 2);
   max-height: min(560px, 100vh - 152px);
   overflow: hidden;
   padding: var(--space-2);
@@ -1832,9 +1848,10 @@ textarea.editable-input {
 }
 
 .sr {
-  position: absolute;
-  width: 1px;
+  position: absolute !important;
+  width: 1px !important;
   height: 1px;
+  margin: 0 !important;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
@@ -2110,6 +2127,35 @@ textarea.editable-input {
 
   .spaces {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 窗口最窄 720，更窄是字放大了：都排成一列 */
+@media (max-width: 640px) {
+  :is(.plan, .spaces, .facts, .area, .row, .month) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .words {
+    max-width: 100%;
+  }
+
+  [data-layout="home"] .sky {
+    left: 80%;
+    width: 96px;
+  }
+
+  .project-bar {
+    flex-wrap: wrap;
+  }
+
+  .new-form {
+    flex-wrap: wrap;
+    height: auto;
+  }
+
+  .edition {
+    display: none;
   }
 }
 

@@ -6,10 +6,13 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   tone?: "primary" | "secondary" | "ghost";
   /** 字会换的，写上最长的那个：宽度按它留，换的时候旁边不动 */
   widest?: string;
+  /** 按哪个数字等于点它 */
+  digit?: number;
 }
 
-export function Button({ tone = "secondary", widest, children, ...rest }: ButtonProps) {
-  return <button type="button" className="btn" data-tone={tone} {...rest}>{widest ? <span className="widest" data-widest={widest}>{children}</span> : children}</button>;
+export function Button({ tone = "secondary", widest, digit, title, children, ...rest }: ButtonProps) {
+  const says = [title, digit && `按 ${digit}`].filter(Boolean).join("，");
+  return <button type="button" className="btn" data-tone={tone} data-digit={digit} aria-keyshortcuts={digit?.toString()} title={says || undefined} {...rest}>{widest ? <span className="widest" data-widest={widest}>{children}</span> : children}</button>;
 }
 
 interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -124,11 +127,14 @@ export function Menu({
       close();
       return;
     }
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    e.preventDefault();
+    // 先把焦点还给按钮，再由 Tab 自己走到下一个
+    if (e.key === "Tab") return close();
     const all = [...(menu.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])];
     const i = all.indexOf(document.activeElement as HTMLElement);
-    all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+    const to = { ArrowDown: (i + 1) % all.length, ArrowUp: (i - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    all[to]?.focus();
   };
 
   return (
@@ -143,7 +149,7 @@ export function Menu({
           <div className="menu-list" role="none" style={{ maxHeight: most }}>
             {items.map(({ label, icon: Icon, risk, on, onSelect }, i) => (
               <button
-                key={label}
+                key={`${i} ${label}`}
                 type="button"
                 role={on === undefined ? "menuitem" : "menuitemradio"}
                 aria-checked={on}

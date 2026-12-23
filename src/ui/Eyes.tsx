@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { isStill, spring } from "./motion";
+import { isStill, redrawn, spring } from "./motion";
 
 /**
  * 对话入口：一双点阵的眼睛，和 DotField 同一种点（4px 一格、3px 一点）。
@@ -290,7 +290,10 @@ export function Eyes({ mood }: { mood: Mood }) {
     };
     window.addEventListener("pointermove", point, { passive: true });
     document.documentElement.addEventListener("pointerleave", away);
-    document.addEventListener("visibilitychange", wake);
+    const rest = redrawn(() => {
+      el.width = 0;
+      wake();
+    });
     button.addEventListener("focus", onFocus);
     button.addEventListener("blur", onBlur);
     theme.observe(document.documentElement, { attributeFilter: ["data-theme"] });
@@ -300,7 +303,7 @@ export function Eyes({ mood }: { mood: Mood }) {
       clearTimeout(timer);
       window.removeEventListener("pointermove", point);
       document.documentElement.removeEventListener("pointerleave", away);
-      document.removeEventListener("visibilitychange", wake);
+      rest();
       button.removeEventListener("focus", onFocus);
       button.removeEventListener("blur", onBlur);
       theme.disconnect();

@@ -6,7 +6,7 @@ import type { Check } from "./run";
 /** 撑破的、跑出窗口的、省略了又看不到全文的、伸到窗口外面的菜单 */
 const LOOK = `(() => {
   const name = (e) => ((e.className?.baseVal ?? e.className) || e.tagName) + "「" + e.textContent.slice(0, 14) + "」";
-  const all = [...document.querySelectorAll("main *, header *, .chat *")].filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest(".dots, .week"));
+  const all = [...document.querySelectorAll("main *, header *, .chat *")].filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest(".dots, .week, .sr"));
   const box = (e) => e.getBoundingClientRect();
   const wide = all.filter((e) => box(e).width && (box(e).right > innerWidth + 1 || box(e).left < -1) && !e.closest(".segmented")).map((e) => "出窗 " + name(e));
   const menu = all.filter((e) => e.matches(".menu") && (box(e).bottom > innerHeight + 1 || box(e).top < 0)).map((e) => "菜单被切 " + name(e));
@@ -29,7 +29,7 @@ async function oneScreen(url: string, ok: Check) {
     const page = await browser(url, { data: { ...full, activeSpaceId: id } });
     const { rest, hidden } = of(id);
     try {
-      for (const [w, h] of [[720, 520], [720, 860], [1000, 640], [1280, 700], [1280, 760], [1280, 860], [2560, 1300]] as const) {
+      for (const [w, h] of [[720, 520], [1280, 520], [1600, 520], [720, 860], [1000, 640], [1280, 700], [1280, 760], [1280, 860], [2560, 1300]] as const) {
         await page.size(w, h);
         await Bun.sleep(150);
         const at = `${full.spaces[id]!.name} ${w}×${h}`;

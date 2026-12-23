@@ -1,5 +1,5 @@
-import { ArrowDownToLine, ArrowUpToLine, Ban, Check, CircleDot, CircleStop, Ellipsis, FolderInput, Pause, Play } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { ArrowDownToLine, ArrowUpToLine, Ban, Check, CircleDot, CircleStop, Ellipsis, FolderInput, Pause, Pencil, Play } from "lucide-react";
+import { useRef, useState } from "react";
 import { dayText, toDay } from "../domain/dates";
 import { type Kind, KINDS, stageOf } from "../domain/lifecycle";
 import { type Project, type Task, type Workbench, activityOf, isEnded, tasksOf, underwayOf } from "../domain/model";
@@ -8,6 +8,7 @@ import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls"
 import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
 import { useSlideIn } from "../ui/motion";
+import { Rename } from "../ui/Rename";
 import { Segmented } from "../ui/Segmented";
 import { YearDots } from "../ui/YearDots";
 import { type Open, type Run, Answers, Entries, Level, Orb } from "./shared";
@@ -17,9 +18,10 @@ const VIEWS: { id: View; name: string }[] = [{ id: "path", name: "生命周期" 
 /** 记住上次看的那个，换项目、重开都沿用 */
 const VIEW_KEY = "workbench-project-view";
 
-export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; p: Project; now: Date; notice: ReactNode; run: Run; open: Open }) {
+export function ProjectView({ wb, p, now, run, open, onSay }: { wb: Workbench; p: Project; now: Date; run: Run; open: Open; onSay: () => void }) {
   const [said, setSaid] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === "year" ? "year" : "path"));
   const stageRef = useRef<HTMLDivElement>(null);
   useSlideIn(stageRef, VIEWS.findIndex((v) => v.id === view));
@@ -58,10 +60,15 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
             ? `维护中，${dayText(review!)}回访。`
             : `等待${stage.waits ? stage.waits.on : waiting[0]!.wait!.on}，${dayText(stage.waits ? review! : waiting[0]!.wait!.until)}回访。`;
 
+  /** 只是在等，那些结果直接做成按钮 */
+  const eventful = !ask && !next && !held && !isEnded(p) && !!stage.waits;
+
   const menu: MenuItem[] = isEnded(p)
     ? []
     : [
-        ...(ask?.answers.some((a) => a.op.do === "happen") ? [] : events.filter((e) => e.op.do === "happen" && e.op.on !== "drop").map((e) => ({ label: e.label, icon: CircleDot, onSelect: () => run(e.op) }))),
+        // 已经是按钮的不再列一遍
+        ...(ask?.answers.some((a) => a.op.do === "happen") || eventful ? [] : events.filter((e) => e.op.do === "happen" && e.op.on !== "drop").map((e) => ({ label: e.label, icon: CircleDot, onSelect: () => run(e.op) }))),
+        { label: "改名", icon: Pencil, onSelect: () => setRenaming(true) },
         { label: "排到最前", icon: ArrowUpToLine, onSelect: () => run({ do: "rank", id: p.id, where: "first" }) },
         { label: "排到最后", icon: ArrowDownToLine, onSelect: () => run({ do: "rank", id: p.id, where: "last" }) },
         ...spacesOf(wb).filter((s) => s.id !== p.spaceId).map((s) => ({ label: `移到${s.name}空间`, icon: FolderInput, onSelect: () => run({ do: "move-space", id: p.id, spaceId: s.id }) })),
@@ -77,25 +84,28 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
     <section className="scene" data-layout="project">
       <DotField />
       <div className="project-head" data-clear="40" data-band data-up>
-        {notice}
-        <p className="source">{area ? `${area} · ${p.name}` : p.name}{next && !ask && <Level task={next} />}</p>
+        {renaming ? (
+          <Rename className="source rename-project" name={p.name} label="项目名称" max={24} onSave={(name) => run({ do: "edit-project", id: p.id, patch: { name } })} onDone={() => setRenaming(false)} />
+        ) : (
+          <p className="source">{area ? `${area} · ${p.name}` : p.name}{next && !ask && <Level task={next} />}</p>
+        )}
         <h1 key={title}>{next && !ask ? <button type="button" className="pick" onClick={() => open("task", next.id)}>{title}</button> : title}</h1>
         {ask?.note && <p key={ask.note} className="hero-note">{ask.note}</p>}
         <div className="project-bar">
           <div className="answers">
             {ask ? (
-              <Answers answers={ask.answers} run={run} primary />
+              <Answers answers={ask.answers} run={run} primary onSay={onSay} />
             ) : next ? (
               <>
-                <Button tone="primary" onClick={() => run({ do: "finish", id: next.id })}>完成</Button>
-                <Button onClick={() => run({ do: "defer", id: next.id })}>放回候选</Button>
+                <Button tone="primary" digit={1} onClick={() => run({ do: "finish", id: next.id })}>完成</Button>
+                <Button digit={2} onClick={() => run({ do: "defer", id: next.id })}>放回候选</Button>
               </>
             ) : activity === "paused" ? (
-              <Button tone="primary" onClick={() => run({ do: "resume", id: p.id })}>恢复</Button>
+              <Button tone="primary" digit={1} onClick={() => run({ do: "resume", id: p.id })}>恢复</Button>
             ) : activity === "ended" ? (
-              <Button onClick={() => run({ do: "reopen", id: p.id })}>重新开始</Button>
-            ) : stage.waits ? (
-              <Answers answers={events} run={run} />
+              <Button digit={1} onClick={() => run({ do: "reopen", id: p.id })}>重新开始</Button>
+            ) : eventful ? (
+              <Answers answers={events} run={run} digits />
             ) : null}
             {entries > 0 && <Button tone="ghost" widest="收起原话" aria-expanded={said} onClick={() => setSaid(!said)}>{said ? "收起原话" : "看原话"}</Button>}
             {menu.length > 0 && (
@@ -139,11 +149,11 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
       <div className="below" data-clear="20" data-band>
         <div className="facts">
           <section>
-            <h3>目标</h3>
+            <h2>目标</h2>
             <Editable label="目标" value={p.goal} hint="写一句目标" onSave={(goal) => run({ do: "edit-project", id: p.id, patch: { goal: goal || undefined } })} />
             {(p.stop || stopping) && (
               <>
-                <h3>停止条件</h3>
+                <h2>停止条件</h2>
                 <Editable label="停止条件" value={p.stop} hint="到什么程度就停" start={!p.stop} onSave={(stop) => run({ do: "edit-project", id: p.id, patch: { stop: stop || undefined } })} />
               </>
             )}
@@ -171,7 +181,7 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
 function TaskList({ title, tasks, open }: { title: string; tasks: Task[]; open: Open }) {
   return (
     <>
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       {tasks.length ? (
         <ul>
           {tasks.map((t) => (

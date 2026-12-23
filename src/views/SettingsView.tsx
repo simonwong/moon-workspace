@@ -45,6 +45,7 @@ interface Props {
 export function SettingsView({ ai, sync, now, place }: Props) {
   return (
     <section className="scene" data-layout="spaces">
+      <h1 className="sr">设置</h1>
       <ul className="spaces settings">
         <GeminiPart ai={ai} />
         <SyncPart sync={sync} now={now} shared={ai.shared} />
@@ -88,6 +89,8 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
   const [key, setKey] = useState("");
   /** 已经接上，正在换密钥 */
   const [changing, setChanging] = useState(false);
+  /** 移除不能撤销，还会带上别的 Mac，先问一句 */
+  const [removing, setRemoving] = useState(false);
   const [models, setModels] = useState<Model[] | null>(null);
   const connect = useDoing();
   const list = useDoing();
@@ -118,7 +121,7 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
       ) : (
         <Menu items={[
           { label: "更换密钥", icon: KeyRound, onSelect: () => setChanging(true) },
-          { label: ai.shared ? "从所有 Mac 移除密钥" : "移除密钥", icon: Trash2, risk: true, onSelect: () => void connect.go(ai.disconnect).then(() => setChanging(false)) },
+          { label: ai.shared ? "从所有 Mac 移除密钥" : "移除密钥", icon: Trash2, risk: true, onSelect: () => setRemoving(true) },
         ]}>
           {(toggle, open) => <IconButton label="Gemini 的更多操作" icon={Ellipsis} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />}
         </Menu>
@@ -162,7 +165,16 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
         </div>
       )}
       <Note why={connect.why || (form ? "" : list.why || (models && !known ? `这个密钥用不了 ${using}，换一个型号。` : ""))}>对话时，当前空间的项目、任务和原话会发给 Google。免费额度下，Google 会用这些内容改进产品。</Note>
-      {!form && list.why && <div className="answers"><Button tone="ghost" disabled={list.busy} onClick={look}>重试</Button></div>}
+      {!form && removing && (
+        <>
+          <p className="aside">{ai.shared ? "移除后，每台 Mac 都要重新粘贴密钥才能对话。" : "移除后，要重新粘贴密钥才能对话。"}</p>
+          <div className="answers">
+            <Button disabled={connect.busy} onClick={() => void connect.go(ai.disconnect).then(() => { setRemoving(false); setChanging(false); })}>移除</Button>
+            <Button tone="ghost" onClick={() => setRemoving(false)}>取消</Button>
+          </div>
+        </>
+      )}
+      {!form && !removing && list.why && <div className="answers"><Button tone="ghost" disabled={list.busy} onClick={look}>重试</Button></div>}
     </Part>
   );
 }

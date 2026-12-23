@@ -1,4 +1,9 @@
-export interface Route { page: "home" | "all" | "ended" | "spaces" | "settings" | "project" | "task"; id?: string }
+export interface Route {
+  page: "home" | "all" | "ended" | "spaces" | "settings" | "project" | "task";
+  id?: string;
+  /** 离开时停在哪：滚到多高，在哪个空间，正搜着什么。返回时照原样 */
+  left?: { y: number; space: string; query?: string; /** 搜索结果底下那页滚到多高 */ under?: number };
+}
 
 /**
  * 换了一份数据、或者页面的进程没了又重新载入以后，还要记得的：人在哪页，写了一半的话。
