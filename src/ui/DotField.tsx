@@ -150,23 +150,26 @@ function raster(s: Scene): Cells {
   const orb = new Int16Array(max);
   const far = new Float32Array(max);
   const chain = s.orbs.filter((o) => o.linked);
+  const all = s.orbs.map((o, i) => ({ o, i, halo: spread(o.r) }));
   let n = 0;
 
   for (let cy = 0; cy * PITCH < s.h; cy++) {
     const py = (cy + 0.5) * PITCH;
+    // 项目多时页面很长，一行只看够得着的圆和文字区
+    const near = all.filter(({ o, halo }) => Math.abs(py - o.y) <= o.r + halo);
+    if (!near.length && chain.length < 2) continue;
+    const clears = s.clears.filter((c) => Math.max(c.y - py, py - c.y - c.h) < c.fade);
     for (let cx = 0; cx * PITCH < s.w; cx++) {
       const px = (cx + 0.5) * PITCH;
       let v = 0;
       let on = -1;
       let dist = 0;
       let inside = false;
-      for (let i = 0; i < s.orbs.length; i++) {
-        const o = s.orbs[i]!;
+      for (const { o, i, halo } of near) {
         const qx = px - o.x;
         const qy = py - o.y;
-        const halo = spread(o.r);
         const limit = o.r + halo;
-        if (qx > limit || qx < -limit || qy > limit || qy < -limit) continue;
+        if (qx > limit || qx < -limit) continue;
         const len = Math.hypot(qx, qy);
         const glow = (0.18 + 0.32 * o.density) * clamp01(1 - (len - o.r) / halo) ** 1.8;
         if (len >= o.r && (inside || glow <= v)) continue;
@@ -180,7 +183,7 @@ function raster(s: Scene): Cells {
           if (segment(px, py, chain[i - 1]!, chain[i]!) < PITCH * 0.6) v = Math.max(v, 0.8);
         }
         if (v < FAINT) continue;
-        for (const c of s.clears) {
+        for (const c of clears) {
           const mx = Math.max(c.x - px, px - c.x - c.w, 0);
           const my = Math.max(c.y - py, py - c.y - c.h, 0);
           v *= smooth(0, c.fade, Math.hypot(mx, my));
