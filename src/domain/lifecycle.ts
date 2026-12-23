@@ -1,8 +1,9 @@
-/** 四种项目的生命周期：阶段、事件、转移。表就是数据，docs/two-layer.md 里的表由 scripts/print-lifecycle.ts 生成 */
-export type Kind = "app" | "site" | "tool" | "ongoing";
+/** 每种类型的生命周期：阶段、事件、转移。表就是数据，docs/two-layer.md 里的表由 scripts/print-lifecycle.ts 生成 */
+export type Kind = "app" | "site" | "tool" | "ongoing" | "other";
 export type Owner = "me" | "ai";
 
-export const KINDS: Record<Kind, string> = { app: "APP", site: "站点", tool: "工具", ongoing: "长期项目" };
+/** 项目的类型，只决定走哪套生命周期 */
+export const KINDS: Record<Kind, string> = { app: "APP", site: "站点", tool: "工具", ongoing: "长期", other: "其他" };
 
 export interface Draft {
   say: string;
@@ -43,6 +44,7 @@ const BROKEN = ["闪退", "崩溃", "打不开", "用不了", "挂了", "报错"
 
 const scope: Draft = { say: "确定 {name} 下一版的范围", done: "写下要改的一两处，其余明确不做" };
 const repairApp: Draft = { say: "修复 {name} 的问题并重新提交", done: "新版已提交审核", fires: "submitted" };
+const begin: Draft = { say: "确定 {name} 接下来要做的一件事", done: "写成一件能做完的任务" };
 const completed: Stage = { id: "completed", name: "完结", end: "completed", moves: [] };
 const dropped: Stage = { id: "dropped", name: "终止", end: "dropped", moves: [] };
 const drop: Move = { on: "drop", label: "终止", to: "dropped" };
@@ -158,8 +160,13 @@ export const LIFECYCLES: Record<Kind, Stage[]> = {
   ],
   // 没有终点，只能由你结束；没有进展也不催
   ongoing: [
-    { id: "active", name: "进行", propose: { say: "确定 {name} 接下来要做的一件事", done: "写成一件能做完的任务" }, moves: [{ on: "steady", label: "转入维护", to: "care" }] },
+    { id: "active", name: "进行", propose: begin, moves: [{ on: "steady", label: "转入维护", to: "care" }] },
     care([{ on: "resume", label: "继续推进", to: "active", said: ["继续"] }]),
+    completed, dropped,
+  ],
+  // 哪种都不像，但做得完
+  other: [
+    { id: "active", name: "进行", quiet: QUIET, propose: begin, moves: [{ on: "finished", label: "已完成", to: "completed" }, drop] },
     completed, dropped,
   ],
 };

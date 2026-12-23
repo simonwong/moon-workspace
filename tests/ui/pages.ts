@@ -32,6 +32,45 @@ async function tour(page: Page, name: string, ok: Check) {
   await page.esc();
 }
 
+/** 管理空间那页底部：建一个领域，再建一个项目归进去，然后在项目页改类型 */
+async function create(page: Page, ok: Check) {
+  const pick = async (label: string, item: string) => {
+    await page.click(`${label}：`);
+    const [x, y] = await page.ev<[number, number]>(`(() => { const r = [...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => b.textContent === ${JSON.stringify(item)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await page.at(x, y);
+  };
+  const name = async (made: string, text: string) => {
+    await page.ev(`[...document.querySelectorAll(".new-project .segmented button")].find((b) => b.textContent === "${made}").click()`);
+    await page.ev("document.querySelector('.new-project input').focus()");
+    await page.type(text);
+  };
+  await page.open();
+  await page.click("更多");
+  await page.click("全部项目");
+  await name("领域", "试验田");
+  ok("建领域时没有类型可选", !(await page.has("类型：")));
+  await page.shot("示例-新建领域");
+  await page.enter();
+  ok("领域建好了", await page.until("[...document.querySelectorAll('.area h2')].some((h) => h.textContent === '试验田')"));
+  await name("项目", "装书架");
+  await page.click("类型：");
+  ok("类型里没有领域", (await page.ev<string>("[...document.querySelectorAll('.menu [role^=menuitem]')].map((b) => b.textContent).join()")) === "APP,站点,工具,长期,其他");
+  await page.shot("示例-新建项目");
+  await page.esc();
+  await pick("类型", "其他");
+  await pick("领域", "试验田");
+  await page.click("新建");
+  ok("项目建在选的领域里", await page.until("[...document.querySelectorAll('.area')].find((a) => a.querySelector('h2')?.textContent === '试验田')?.textContent.includes('装书架')"));
+  await page.click("装书架");
+  await page.until("document.querySelector('.traits')");
+  await page.click("生命周期");
+  await pick("类型", "站点");
+  ok("项目页能改类型，阶段跟着换", await page.until("document.querySelector('.path')?.textContent.includes('等收录')"));
+  await pick("领域", "无");
+  ok("项目页能移出领域", await page.until("document.querySelector('.source')?.textContent === '装书架'"));
+  await page.shot("示例-改类型");
+}
+
 export async function pages(url: string, ok: Check) {
   const sets = { 示例: sample(), 空的: blank(), 很长: long(), 很多: heavy() };
   await Promise.all(Object.entries(sets).map(async ([name, data], i) => {
@@ -49,6 +88,7 @@ export async function pages(url: string, ok: Check) {
         await page.click("近一年");
         await page.shot(`${name}-近一年`);
       }
+      if (name === "示例") await create(page, ok);
       await page.size(720, 520);
       await page.open();
       await tour(page, `${name}小窗`, ok);

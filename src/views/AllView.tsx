@@ -5,6 +5,7 @@ import { type Space, type Task, type Workbench, activityOf, nextOf } from "../do
 import { ACTIVITY, DENSITY, allOf, areasOf, lineOf } from "../domain/view";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
+import { Segmented } from "../ui/Segmented";
 import { type Open, type Run, Orb } from "./shared";
 
 export function AllView({ wb, space, now, notice, run, open }: { wb: Workbench; space: Space; now: Date; notice: ReactNode; run: Run; open: Open }) {
@@ -78,7 +79,7 @@ export function AllView({ wb, space, now, notice, run, open }: { wb: Workbench; 
             <ul>{all.paused.map((p) => <li key={p.id}><button type="button" className="pick" onClick={() => open("project", p.id)}>{p.name}</button></li>)}</ul>
           </div>
         )}
-        <NewProject wb={wb} space={space} run={run} />
+        <Create wb={wb} space={space} run={run} />
       </div>
     </section>
   );
@@ -94,9 +95,14 @@ function Row({ title, tasks, open }: { title: string; tasks: Task[]; open: Open 
   );
 }
 
-function NewProject({ wb, space, run }: { wb: Workbench; space: Space; run: Run }) {
+type Made = "project" | "area";
+const MADE: { id: Made; name: string }[] = [{ id: "project", name: "项目" }, { id: "area", name: "领域" }];
+
+/** 能新建的只有项目和领域。类型是项目才有的 */
+function Create({ wb, space, run }: { wb: Workbench; space: Space; run: Run }) {
+  const [made, setMade] = useState<Made>("project");
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<Kind | "area">("app");
+  const [kind, setKind] = useState<Kind>("app");
   const [areaId, setAreaId] = useState("");
   const areas = areasOf(wb, space.id);
   const ready = name.trim();
@@ -106,14 +112,15 @@ function NewProject({ wb, space, run }: { wb: Workbench; space: Space; run: Run 
       onSubmit={(e) => {
         e.preventDefault();
         if (!ready) return;
-        run(kind === "area" ? { do: "area", spaceId: space.id, name: ready } : { do: "project", spaceId: space.id, name: ready, kind, areaId: areaId || undefined });
+        run(made === "area" ? { do: "area", spaceId: space.id, name: ready } : { do: "project", spaceId: space.id, name: ready, kind, areaId: areaId || undefined });
         setName("");
       }}
     >
-      <input value={name} maxLength={24} placeholder="新项目或新领域" aria-label="名称" onChange={(e) => setName(e.target.value)} />
-      <Select up label="类型" value={kind} items={[...(Object.entries(KINDS) as [Kind, string][]), ["area", "领域"]]} onPick={setKind} />
-      {kind !== "area" && areas.length > 0 && (
-        <Select up label="归入领域" value={areaId} items={[["", "不分领域"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={setAreaId} />
+      <Segmented label="新建什么" items={MADE} value={made} onPick={setMade} />
+      <input value={name} maxLength={made === "area" ? 12 : 24} placeholder={made === "area" ? "新领域" : "新项目"} aria-label="名称" onChange={(e) => setName(e.target.value)} />
+      {made === "project" && <Select up named label="类型" value={kind} items={Object.entries(KINDS) as [Kind, string][]} onPick={setKind} />}
+      {made === "project" && areas.length > 0 && (
+        <Select up named label="领域" value={areaId} items={[["", "无"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={setAreaId} />
       )}
       <Button type="submit" tone="primary" disabled={!ready}>新建</Button>
     </form>

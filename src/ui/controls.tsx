@@ -136,8 +136,10 @@ export function Menu({
 }
 
 /** 几选一，选项多或不常改时用；两三个常用的用 Segmented */
-export function Select<T extends string | number>({ label, items, value, up, placeholder = "", onPick }: {
+export function Select<T extends string | number>({ label, named, items, value, up, placeholder = "", onPick }: {
   label: string;
+  /** 旁边没有别的字说明它是什么时，把 label 也写出来 */
+  named?: boolean;
   items: readonly (readonly [value: T, name: string])[];
   value: T;
   up?: boolean;
@@ -150,7 +152,8 @@ export function Select<T extends string | number>({ label, items, value, up, pla
     <Menu up={up} items={items.map(([v, text]) => ({ label: text, on: v === value, onSelect: () => v !== value && onPick(v) }))}>
       {(toggle, open) => (
         <button type="button" className="select" aria-label={`${label}：${name}`} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
-          {name}
+          {named && <small>{label}</small>}
+          <span>{name}</span>
           <ChevronsUpDown size={14} />
         </button>
       )}

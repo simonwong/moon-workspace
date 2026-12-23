@@ -20,7 +20,7 @@ export const Change = z.object({
   later: z.boolean().optional().describe("add_task：true 放进候选；false 直接成为下一步，原来的下一步退为候选；不填则下一步空着才补上"),
   when: z.object({ text: z.string().describe("用户原话里的时间，如 周五前"), from: day, to: day }).optional().describe("add_task：用户说了时间才填"),
   name: z.string().optional().describe("add_project、edit_project、add_area：名字"),
-  kind: z.enum(["app", "site", "tool", "ongoing"]).optional().describe("add_project：APP、网站、自用工具，或一直做下去的长期项目"),
+  kind: z.enum(["app", "site", "tool", "ongoing", "other"]).optional().describe("add_project、edit_project：项目的类型。APP、网站、自用工具、一直做下去没有终点的（ongoing）；都不是就用 other"),
   area: z.string().optional().describe("add_project、edit_project：领域的名字，要已经有"),
   goal: z.string().optional().describe("edit_project：目标"),
   stop: z.string().optional().describe("edit_project：出现什么情况就停"),
@@ -36,7 +36,7 @@ export const Change = z.object({
 export type Change = z.infer<typeof Change>;
 
 export const GUIDE = `add_task 加任务；edit_task 改任务的说法或完成标准；finish 任务做完了；start 把候选或提议设为下一步；decline 跳过一条提议；defer 把下一步放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
-add_project 新建项目；edit_project 改名、领域、目标、停止条件；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目；reopen 重新开始；
+add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目；reopen 重新开始；
 move_space 移到别的空间；rank 调先后；add_area 新建领域；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
 remember 长期记住一句话；edit_memory 改一条记忆；forget 删一条记忆。`;
 
@@ -117,12 +117,12 @@ function read(wb: Workbench, spaceId: string, c: Change): { op: Op; says: string
     case "add_project": {
       const name = need(c.name, "name");
       const kind = need(c.kind, "kind");
-      return { op: { do: "project", spaceId, name, kind, areaId: c.area ? find.area(c.area) : undefined }, says: `新建${KINDS[kind]}「${name}」` };
+      return { op: { do: "project", spaceId, name, kind, areaId: c.area ? find.area(c.area) : undefined }, says: `新建项目「${name}」，类型「${KINDS[kind]}」` };
     }
     case "edit_project": {
       const p = find.project(c.id);
-      const patch = cut({ name: c.name, goal: c.goal, stop: c.stop, areaId: c.area ? find.area(c.area) : undefined });
-      const parts = [c.name && `改名为「${c.name}」`, c.area && `归入领域「${c.area}」`, c.goal && `目标改为「${c.goal}」`, c.stop && `停止条件改为「${c.stop}」`].filter(Boolean);
+      const patch = cut({ name: c.name, goal: c.goal, stop: c.stop, kind: c.kind, areaId: c.area ? find.area(c.area) : undefined });
+      const parts = [c.name && `改名为「${c.name}」`, c.kind && `类型改为「${KINDS[c.kind]}」`, c.area && `归入领域「${c.area}」`, c.goal && `目标改为「${c.goal}」`, c.stop && `停止条件改为「${c.stop}」`].filter(Boolean);
       if (!parts.length) throw new Unclear("没有说要改什么");
       return { op: { do: "edit-project", id: p.id, patch }, says: `${p.name}：${parts.join("，")}` };
     }

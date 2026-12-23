@@ -1,5 +1,5 @@
 import { addDays, type When, toDay } from "./dates";
-import { type Draft, type Kind, type Move, type Owner, firstStage, stageOf } from "./lifecycle";
+import { type Draft, KINDS, type Kind, LIFECYCLES, type Move, type Owner, firstStage, stageOf } from "./lifecycle";
 
 /** 空间 > 领域（可不填）> 项目 > 任务。原话单独一张表，只往后加。用词见 GLOSSARY.md */
 export interface Space {
@@ -107,7 +107,7 @@ export type Op =
   | { do: "rename-area"; id: string; name: string }
   | { do: "drop-area"; id: string }
   | { do: "project"; spaceId: string; areaId?: string; name: string; kind: Kind; stage?: string; text?: string; first?: TaskInput }
-  | { do: "edit-project"; id: string; patch: Partial<Pick<Project, "name" | "goal" | "stop" | "areaId">>; text?: string }
+  | { do: "edit-project"; id: string; patch: Partial<Pick<Project, "name" | "goal" | "stop" | "areaId" | "kind">>; text?: string }
   | { do: "task"; spaceId: string; projectId?: string; draft: TaskInput; text?: string; /** true 放进候选，false 直接成为下一步；不填就看下一步空不空 */ later?: boolean }
   | { do: "edit-task"; id: string; patch: Partial<Pick<Task, "say" | "done" | "owner">> }
   | { do: "assign"; id: string; projectId?: string }
@@ -330,8 +330,16 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       if (!p) return no("没有这个项目");
       if (op.patch.areaId && next.areas[op.patch.areaId]?.spaceId !== p.spaceId) return no("领域不在这个空间里");
       say(op.text, p.id);
-      setProject(p.id, op.patch);
-      return ok(`已更新「${op.patch.name ?? p.name}」`);
+      const { kind, ...rest } = op.patch;
+      setProject(p.id, rest);
+      if (!kind || kind === p.kind) return ok(`已更新「${op.patch.name ?? p.name}」`);
+      // 换了类型就换一套阶段：两边都有的留在原地，回访的日子也不动；没有的从头开始
+      const stay = LIFECYCLES[kind].some((s) => s.id === p.stage);
+      withdraw(p.id);
+      setProject(p.id, { kind, stage: stay ? p.stage : firstStage(kind) });
+      if (!stay) setProject(p.id, { since: now, visits: [...p.visits, { stage: firstStage(kind), at: now }] });
+      propose(p.id);
+      return ok(`「${op.patch.name ?? p.name}」的类型已改为「${KINDS[kind]}」，阶段是「${stageOf(kind, next.projects[p.id]!.stage).name}」`);
     }
     case "task": {
       const p = op.projectId ? next.projects[op.projectId] : undefined;

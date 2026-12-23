@@ -18,7 +18,7 @@ const phrases = ["做完了", "先停一停", "不做了", "等小王回复", "�
 /** 随机操作只带序号，执行时才落到当时存在的对象上，这样大多数操作真的会生效 */
 type Raw = { k: string; a: number; b: number; t: string; d: Draft; on: string; kind: Kind };
 const KS = [
-  "space", "edit-space", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project",
+  "space", "edit-space", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-kind",
   "task", "task", "loose", "later", "force", "edit-task", "assign", "note", "accept", "accept", "decline", "defer", "drop-task", "arrived", "finish", "finish", "finish",
   "wait", "happen", "happen", "happen", "set-stage", "pause", "resume", "keep", "reopen", "end", "move-space", "rank", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
 ];
@@ -43,6 +43,7 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
     case "drop-area": return { do: "drop-area", id: pick(Object.values(wb.areas), r.a) };
     case "project": return { do: "project", spaceId, name: r.t, kind: r.kind, stage: LIFECYCLES[r.kind][r.b % LIFECYCLES[r.kind].length]!.id, text: r.t, first: r.b % 2 ? r.d : undefined, areaId: r.b % 3 ? undefined : Object.values(wb.areas).find((x) => x.spaceId === spaceId)?.id };
     case "edit-project": return { do: "edit-project", id: p, patch: { goal: r.t, stop: r.t } };
+    case "set-kind": return { do: "edit-project", id: p, patch: { kind: r.kind } };
     case "loose": return { do: "task", spaceId, draft: r.d, text: r.t };
     case "task": case "later": case "force": return { do: "task", spaceId: q?.spaceId ?? spaceId, projectId: p, draft: r.d, text: r.t, later: r.k === "task" ? undefined : r.k === "later" };
     case "edit-task": return { do: "edit-task", id: t, patch: { done: r.t, owner: "ai" } };
@@ -83,7 +84,7 @@ function walk(raws: Raw[], check: (prev: Workbench, next: Workbench, op: Op, now
     const now = clock(i);
     const op = toOp(wb, r, now);
     const { wb: next, refused } = apply(wb, op, now);
-    if (!refused) count(`做成 ${op.do}`);
+    if (!refused) count(`做成 ${op.do === "edit-project" && op.patch.kind && op.patch.kind !== wb.projects[op.id]!.kind ? "set-kind" : op.do}`);
     for (const p of Object.values(next.projects)) if (next.projects[p.id] !== wb.projects[p.id]) count(`走到 ${p.kind}/${p.stage}`);
     check(wb, next, op, now, refused);
     wb = next;

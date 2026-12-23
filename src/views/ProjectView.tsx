@@ -1,10 +1,10 @@
-import { ArrowDownToLine, ArrowUpToLine, Ban, Check, CircleDot, CircleStop, Ellipsis, FolderInput, FolderMinus, Pause, Play } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, Ban, Check, CircleDot, CircleStop, Ellipsis, FolderInput, Pause, Play } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { dayText } from "../domain/dates";
-import { stageOf } from "../domain/lifecycle";
+import { type Kind, KINDS, stageOf } from "../domain/lifecycle";
 import { type Project, type Workbench, activityOf, isEnded, nextOf, tasksOf } from "../domain/model";
 import { type Answer, areasOf, candidatesOf, entriesOf, lineOf, pathOf, reviewDay, spacesOf, yearOf } from "../domain/view";
-import { Button, IconButton, Menu, type MenuItem } from "../ui/controls";
+import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
 import { useSlideIn } from "../ui/motion";
@@ -39,6 +39,7 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
   const done = tasksOf(wb, p.id).filter((t) => t.state === "done").sort((a, b) => b.closedAt!.localeCompare(a.closedAt!));
   const events: Answer[] = stage.moves.map((m) => ({ label: m.label, op: { do: "happen", id: p.id, on: m.on } }));
   const review = reviewDay(p);
+  const areas = areasOf(wb, p.spaceId);
 
   const title = ask
     ? ask.say
@@ -58,8 +59,6 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
         ...(ask?.answers.some((a) => a.op.do === "happen") ? [] : events.filter((e) => e.op.do === "happen" && e.op.on !== "drop").map((e) => ({ label: e.label, icon: CircleDot, onSelect: () => run(e.op) }))),
         { label: "排到最前", icon: ArrowUpToLine, onSelect: () => run({ do: "rank", id: p.id, where: "first" }) },
         { label: "排到最后", icon: ArrowDownToLine, onSelect: () => run({ do: "rank", id: p.id, where: "last" }) },
-        ...areasOf(wb, p.spaceId).filter((a) => a.id !== p.areaId).map((a) => ({ label: `归入${a.name}`, icon: FolderInput, onSelect: () => run({ do: "edit-project", id: p.id, patch: { areaId: a.id } }) })),
-        ...(p.areaId ? [{ label: "移出领域", icon: FolderMinus, onSelect: () => run({ do: "edit-project", id: p.id, patch: { areaId: undefined } }) }] : []),
         ...spacesOf(wb).filter((s) => s.id !== p.spaceId).map((s) => ({ label: `移到${s.name}空间`, icon: FolderInput, onSelect: () => run({ do: "move-space", id: p.id, spaceId: s.id }) })),
         ...(p.stop ? [] : [{ label: "设定停止条件", icon: CircleStop, onSelect: () => setStopping(true) }]),
         p.paused
@@ -143,6 +142,12 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
                 <Editable label="停止条件" value={p.stop} hint="到什么程度就停" start={!p.stop} onSave={(stop) => run({ do: "edit-project", id: p.id, patch: { stop: stop || undefined } })} />
               </>
             )}
+            <div className="traits">
+              <Select up named label="类型" value={p.kind} items={Object.entries(KINDS) as [Kind, string][]} onPick={(kind) => run({ do: "edit-project", id: p.id, patch: { kind } })} />
+              {areas.length > 0 && (
+                <Select up named label="领域" value={p.areaId ?? ""} items={[["", "无"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={(id) => run({ do: "edit-project", id: p.id, patch: { areaId: id || undefined } })} />
+              )}
+            </div>
           </section>
           <section>
             {ask && next && <TaskList title="下一步" tasks={[next]} open={open} />}
