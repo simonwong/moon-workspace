@@ -94,12 +94,12 @@ function Fit({ onFit }: { onFit: (n: number) => void }) {
 /** 这件事来自哪个项目 */
 function Source({ line, open }: { line: Line; open: Open }) {
   const { project, task, others } = line;
-  if (!project) return <p className="source">独立任务</p>;
+  if (!project) return <p className="source">独立任务{task && <Level task={task} />}</p>;
   return (
     <p className="source">
       <button type="button" className="pick" title={project.name} onClick={() => open("project", project.id)}>{project.name}</button>
       {task?.state === "proposed" && <span>提议</span>}
-      {task?.priority && <Level task={task} />}
+      {task && <Level task={task} />}
       {!!others && <span>{`另有 ${others} 件进行中`}</span>}
     </p>
   );
