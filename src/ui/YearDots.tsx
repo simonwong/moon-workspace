@@ -34,14 +34,12 @@ export function YearDots({ weeks, commits }: { weeks: Week[]; commits?: Commits 
         })}
       </div>
       <figcaption>
-        {on ? (
-          <span>{`${dayText(on.monday)}当周：${counts(on.commits, on.records)}${doneText(on)}`}</span>
-        ) : (
-          <>
-            {commits && <span data-key="core">{`近一年仓库提交 ${total} 次，截至 ${dayText(commits.until)}${scale > 1 ? `，每点 ${scale} 次` : ""}`}</span>}
-            <span data-key="accent">{`工作台记录 ${records} 条`}</span>
-          </>
-        )}
+        {/* 叠在一起，指到哪周都不会把下面推开 */}
+        <p data-hidden={!!on || undefined}>
+          {commits && <span data-key="core">{`近一年仓库提交 ${total} 次，截至 ${dayText(commits.until)}${scale > 1 ? `，每点 ${scale} 次` : ""}`}</span>}
+          <span data-key="accent">{`工作台记录 ${records} 条`}</span>
+        </p>
+        {on && <p>{`${dayText(on.monday)}当周：${counts(on.commits, on.records)}${doneText(on)}`}</p>}
       </figcaption>
     </figure>
   );

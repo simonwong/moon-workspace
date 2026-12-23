@@ -95,7 +95,7 @@ export function ProjectView({ wb, p, now, notice, run, open }: { wb: Workbench; 
             ) : stage.waits ? (
               <Answers answers={events} run={run} />
             ) : null}
-            {entries > 0 && <Button tone="ghost" aria-expanded={said} onClick={() => setSaid(!said)}>{said ? "收起原话" : "看原话"}</Button>}
+            {entries > 0 && <Button tone="ghost" widest="收起原话" aria-expanded={said} onClick={() => setSaid(!said)}>{said ? "收起原话" : "看原话"}</Button>}
             {menu.length > 0 && (
               <Menu items={menu}>
                 {(toggle, on) => <IconButton label="更多操作" icon={Ellipsis} aria-haspopup="menu" aria-expanded={on} onClick={toggle} />}

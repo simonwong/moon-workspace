@@ -1,9 +1,8 @@
 import { ArrowLeft, Ellipsis, Merge, Pencil, Trash2 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { type Space, type Workbench, isEnded, isLive } from "../domain/model";
 import { spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
-import { Icon, spaceShape } from "../ui/icons";
 import type { Run } from "./shared";
 
 export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNode; run: Run }) {
@@ -37,7 +36,6 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
           const loose = Object.values(wb.tasks).filter((t) => t.spaceId === s.id && !t.projectId && isLive(t)).length;
           return (
             <li key={s.id}>
-              <SpaceIcon name={s.name} before={spaces.slice(0, i).map((x) => x.name)} empty={projects + loose === 0} />
               <div>
                 <header>
                   <div>
@@ -104,7 +102,6 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
           );
         })}
         <li>
-          <SpaceIcon name={name.trim()} before={spaces.map((s) => s.name)} empty />
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -129,11 +126,6 @@ export function SpacesView({ wb, notice, run }: { wb: Workbench; notice: ReactNo
       </ul>
     </section>
   );
-}
-
-function SpaceIcon({ name, before, empty }: { name: string; before: string[]; empty: boolean }) {
-  const shape = useMemo(() => spaceShape(name, before, empty), [name, before.join("\n"), empty]);
-  return <Icon shape={shape} />;
 }
 
 function Setting({ label, value, options, onChange }: { label: string; value: number; options: [number, string][]; onChange: (n: number) => void }) {

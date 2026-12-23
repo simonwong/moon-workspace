@@ -18,9 +18,10 @@ function useDoing() {
   const [why, setWhy] = useState("");
   const go = async (doing: () => Promise<unknown>) => {
     setBusy(true);
-    setWhy("");
+    // 上次的原因留到有结果再换，不先收起来
     try {
       await doing();
+      setWhy("");
       return true;
     } catch (e) {
       setWhy(reason(e));
@@ -72,6 +73,16 @@ function Part({ as, shape, name, state, menu, children }: { as: string | null; s
   );
 }
 
+/** 说明和出错的原因占同一块地方，出了错不把别的推开 */
+function Note({ why, children }: { why?: string; children: ReactNode }) {
+  return (
+    <div className="stack">
+      <p className="aside" data-hidden={!!why || undefined}>{children}</p>
+      {why && <p className="aside" role="alert">{why}</p>}
+    </div>
+  );
+}
+
 function GeminiPart({ ai }: { ai: Props["ai"] }) {
   const [key, setKey] = useState("");
   /** 已经接上，正在换密钥 */
@@ -97,8 +108,13 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
       as={connected === null ? null : connected ? "on" : "off"}
       shape={() => gemini(!!connected)}
       name="Gemini"
-      state={connected ? "已接入" : connected === null ? "" : "没有接入"}
-      menu={connected && (
+      state={connect.busy ? "正在核对…" : connected ? "已接入" : connected === null ? "" : "没有接入"}
+      // 主体不管接没接都是一行高，换状态时下面不动
+      menu={connected === null ? null : changing ? (
+        <Button tone="ghost" onClick={() => { setChanging(false); setKey(""); connect.setWhy(""); }}>取消</Button>
+      ) : !connected ? (
+        <a className="btn" data-tone="ghost" href={KEY_PAGE} target="_blank" rel="noreferrer">获取密钥</a>
+      ) : (
         <Menu items={[
           { label: "更换密钥", icon: KeyRound, onSelect: () => setChanging(true) },
           { label: ai.shared ? "从所有 Mac 移除密钥" : "移除密钥", icon: Trash2, risk: true, onSelect: () => void connect.go(ai.disconnect).then(() => setChanging(false)) },
@@ -107,7 +123,7 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
         </Menu>
       )}
     >
-      {form ? (
+      {connected === null ? <div className="setting" /> : form ? (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -135,12 +151,7 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
                 connect.setWhy("");
               }}
             />
-            <Button type="submit" tone="primary" disabled={connect.busy || !key.trim()}>{connect.busy ? "正在核对" : connected ? "更换" : "接入"}</Button>
-          </div>
-          {connect.why && <p className="aside" role="alert">{connect.why}</p>}
-          <div className="answers">
-            <a className="btn" data-tone="ghost" href={KEY_PAGE} target="_blank" rel="noreferrer">获取密钥</a>
-            {changing && <Button tone="ghost" onClick={() => { setChanging(false); setKey(""); connect.setWhy(""); }}>取消</Button>}
+            <Button type="submit" tone="primary" disabled={connect.busy || !key.trim()}>{connected ? "更换" : "接入"}</Button>
           </div>
         </form>
       ) : (
@@ -149,14 +160,8 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
           <Select label="模型" value={using} items={items} onPick={(id) => void list.go(() => ai.pickModel(id))} />
         </div>
       )}
-      {!form && list.why && (
-        <>
-          <p className="aside" role="alert">{list.why}</p>
-          <div className="answers"><Button tone="ghost" onClick={look}>重试</Button></div>
-        </>
-      )}
-      {!form && models && !known && <p className="aside" role="alert">{`这个密钥用不了 ${using}，换一个型号。`}</p>}
-      <p className="aside">对话时，当前空间的项目、任务和原话会发给 Google。免费额度下，Google 会用这些内容改进产品。</p>
+      <Note why={connect.why || (form ? "" : list.why || (models && !known ? `这个密钥用不了 ${using}，换一个型号。` : ""))}>对话时，当前空间的项目、任务和原话会发给 Google。免费额度下，Google 会用这些内容改进产品。</Note>
+      {!form && list.why && <div className="answers"><Button tone="ghost" disabled={list.busy} onClick={look}>重试</Button></div>}
     </Part>
   );
 }
@@ -182,10 +187,10 @@ function SyncPart({ sync, now, shared }: { sync: Props["sync"]; now: Date; share
   const look = !s ? null : s.state === "split" || s.state === "failed" ? s.state : s.state === "ok" || s.state === "newer" ? "on" : "off";
   return (
     <Part as={look} shape={() => cloud(look!)} name="iCloud 同步" state={syncText(s, now)}>
-      {s && s.state !== "none" && (
+      {s?.state !== "none" && (
         <div className="setting">
           <span>同步</span>
-          <Select label="同步" value={s.state === "off" ? 0 : 1} items={[[1, "开"], [0, "关"]]} onPick={(v) => void act.go(() => sync.turn(v === 1))} />
+          {s && <Select label="同步" value={s.state === "off" ? 0 : 1} items={[[1, "开"], [0, "关"]]} onPick={(v) => void act.go(() => sync.turn(v === 1))} />}
         </div>
       )}
       {s?.state === "split" && (
@@ -197,13 +202,12 @@ function SyncPart({ sync, now, shared }: { sync: Props["sync"]; now: Date; share
           </div>
         </>
       )}
-      {(act.why || s?.state === "failed") && (
-        <>
-          <p className="aside" role="alert">{act.why || s?.why}</p>
-          <div className="answers"><Button tone="ghost" disabled={act.busy} onClick={() => void act.go(sync.look)}>重试</Button></div>
-        </>
+      {s && (
+        <Note why={act.why || (s.state === "failed" ? s.why : "")}>
+          {s.state === "split" ? null : s.state === "none" ? s.why || "在“系统设置”里登录 iCloud 并打开云盘后，会自动开始。" : `存在 iCloud 云盘的 Moon Workspace 文件夹。密钥${shared ? "由 iCloud 钥匙串同步" : "不同步"}。`}
+        </Note>
       )}
-      {s?.state !== "split" && <p className="aside">{s?.state === "none" ? s.why || "在“系统设置”里登录 iCloud 并打开云盘后，会自动开始。" : `存在 iCloud 云盘的 Moon Workspace 文件夹。密钥${shared ? "由 iCloud 钥匙串同步" : "不同步"}。`}</p>}
+      {(act.why || s?.state === "failed") && <div className="answers"><Button tone="ghost" disabled={act.busy} onClick={() => void act.go(sync.look)}>重试</Button></div>}
     </Part>
   );
 }
@@ -240,15 +244,14 @@ function BackupPart({ sync, now, place }: { sync: Props["sync"]; now: Date; plac
             const b = all.find((x) => x.name === n)!;
             restore(b, stamp(b.at, now));
           }} />
-        ) : <span>还没有</span>}
+        ) : all && <span>还没有</span>}
       </div>
-      {act.why && <p className="aside" role="alert">{act.why}</p>}
       {place.restored && last ? (
         <>
-          <p className="aside" role="status">{`已恢复到${place.restored}。`}</p>
+          <Note why={act.why}>{`已恢复到${place.restored}。`}</Note>
           <div className="answers"><Button tone="ghost" disabled={act.busy} onClick={() => restore(last)}>撤销</Button></div>
         </>
-      ) : <p className="aside">恢复前，现在的数据也会留一份。</p>}
+      ) : <Note why={act.why}>恢复前，现在的数据也会留一份。</Note>}
     </Part>
   );
 }

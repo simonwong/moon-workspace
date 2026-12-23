@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 
 /**
- * 点阵图标，只用在“设置”和“管理空间”。实心是在用，空心是没在用。
+ * 点阵图标，只用在“设置”。实心是在用，空心是没在用。
  *
  * 每个图标是一个函数，收状态，还一个 Shape；`Icon` 把它量成 4px 一格、3px 一点的 SVG，
  * 和 DotField 是同一种点。没有画布，也没有计时器。
@@ -13,7 +13,6 @@ interface Layer {
   d: Edge;
   /** line 只画最外一圈 */
   fill: "solid" | "line";
-  tone?: "core" | "line";
   /** 明暗按哪一块算：左 上 右 下。不写就按整张 */
   area?: readonly [number, number, number, number];
   /** 挖出来的记号，周围不分明暗才看得清 */
@@ -88,77 +87,6 @@ export function cloud(state: "on" | "off" | "failed" | "split"): Shape {
 /** 台历，一天一格。kept 有 30 项，最后一项是今天 */
 export const calendar = (kept: boolean[]): Shape => ({ w: 92, layers: [], kept });
 
-function briefcase(empty: boolean): Shape {
-  const body = box(0, 28, 132, H, 10);
-  const handle = cut(box(40, 8, 92, 40, 8), box(48, 16, 84, 60, 2));
-  const belt = join(box(0, 64, 56, 68), box(76, 64, 132, 68), cut(box(56, 56, 76, 76), box(60, 60, 72, 72)));
-  const whole = join(body, handle);
-  return { w: 132, layers: [{ d: empty ? whole : cut(whole, belt), fill: empty ? "line" : "solid" }] };
-}
-
-function person(empty: boolean): Shape {
-  const body = both(box(0, 60, 108, 180, 44), (_, y) => y - H);
-  return { w: 108, layers: [ball(54, 26, 26), body].map((d) => ({ d, fill: empty ? "line" : "solid" })) };
-}
-
-const plus: Shape = { w: 76, layers: [{ d: join(box(28, 36, 48, H), box(0, 64, 76, 84)), fill: "line" }] };
-
-/** 一个字，墨迹从系统字体上量来 */
-function letter(ch: string, empty: boolean): Shape | null {
-  const S = 160;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = S;
-  const c = canvas.getContext("2d", { willReadFrequently: true })!;
-  c.font = `600 112px -apple-system, "PingFang SC", sans-serif`;
-  c.fillText(ch, 16, 120);
-  const px = c.getImageData(0, 0, S, S).data;
-  const ink = (x: number, y: number) => (x < 0 || y < 0 || x >= S || y >= S ? 0 : px[(Math.floor(y) * S + Math.floor(x)) * 4 + 3]! / 255);
-  let l = S;
-  let t = S;
-  let r = 0;
-  let b = 0;
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      if (ink(x, y) <= 0.5) continue;
-      l = Math.min(l, x);
-      r = Math.max(r, x + 1);
-      t = Math.min(t, y);
-      b = Math.max(b, y + 1);
-    }
-  }
-  if (r <= l) return null;
-  // 墨迹撑满高度；“一”这种扁的不硬撑
-  const k = Math.max((b - t) / H, (r - l) / 120);
-  const top = H - (b - t) / k;
-  const near = [-1.3, 0, 1.3];
-  const d: Edge = (x, y) => {
-    let sum = 0;
-    for (const dx of near) for (const dy of near) sum += ink(l + (x + dx) * k, t + (y + dy - top) * k);
-    return 0.48 - sum / 9;
-  };
-  // 笔画只有三个点宽，掏空就糊了，所以没东西的空间用浅墨
-  return { w: Math.ceil((r - l) / k / PITCH) * PITCH, flat: true, layers: [{ d, fill: "solid", tone: empty ? "line" : "core" }] };
-}
-
-const letters = (name: string) => [...name.toUpperCase()].filter((c) => /[\p{L}\p{N}]/u.test(c));
-const drawn = (name: string) => name === "工作" || name === "个人";
-
-/** 空间的图标用哪个字：第一个字，和前面的空间撞了就往后挑一个没用过的。null 是没有字可用 */
-export function letterOf(name: string, before: string[]): string | null {
-  const used = new Set<string | null>();
-  before.filter((n) => !drawn(n)).forEach((n, i, all) => used.add(letterOf(n, all.slice(0, i))));
-  const mine = letters(name);
-  return mine.find((c) => !used.has(c)) ?? mine[0] ?? null;
-}
-
-/** “工作”“个人”有自己的图标，别的用名字里的一个字。before 是排在前面的空间 */
-export function spaceShape(name: string, before: string[], empty: boolean): Shape {
-  if (name === "工作") return briefcase(empty);
-  if (name === "个人") return person(empty);
-  const ch = letterOf(name, before);
-  return (ch && letter(ch, empty)) || plus;
-}
-
 const bayer2 = (x: number, y: number) => (x / 2 + y * y * 0.75) % 1;
 const BAYER = Array.from({ length: 64 }, (_, i) => {
   const x = i % 8;
@@ -213,7 +141,7 @@ function dots(s: Shape): Record<Ink, string> {
         const gate = BAYER[(y % 8) * 8 + (x % 8)]! + 0.008;
         const light = shade(s, l, mid(x), mid(y), false) >= gate;
         const dark = shade(s, l, mid(x), mid(y), true) >= gate;
-        if (light && dark) put(l.tone ?? "core", x, y);
+        if (light && dark) put("core", x, y);
         else if (light) put("light", x, y);
         else if (dark) put("dark", x, y);
       }

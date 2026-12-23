@@ -8,8 +8,8 @@
 
 - 没有 sidebar。先后靠字号和位置表示；不用复选框、等级标签、日期列。
 - 圆点越密越有动静：推进中 > 待决定 > 等待中 > 已暂停。蓝色只给最优先的那件、当前阶段和主按钮。点阵由 `src/ui/DotField.tsx` 按页面元素的位置画，文字区用 `data-clear` 让开。光晕贴着形状的边，最宽 96px，到边上收尽，不铺到标题和别的圆点上。
-- 设置页和管理空间用点阵图标，不用圆：一个 3px 方点、4px 一格的小图，外面没有光晕和底框，写在 `src/ui/icons.tsx`。
-  - 图标要说明现状，不做纯装饰，几项并排时一眼分得开。Gemini 没接时右边那根柱子只剩轮廓；iCloud 两边都改过时是两朵云；备份是最近 30 天，留了的是小月亮，没留的一个点；空间是公文包、人像，或名字里的一个字。
+- 设置页用点阵图标，不用圆：一个 3px 方点、4px 一格的小图，外面没有光晕和底框，写在 `src/ui/icons.tsx`。
+  - 图标要说明现状，不做纯装饰，几项并排时一眼分得开。Gemini 没接时右边那根柱子只剩轮廓；iCloud 两边都改过时是两朵云；备份是最近 30 天，留了的是小月亮，没留的一个点。空间和项目不配图标，名字就够了。
   - 一屏只有一种主角：有大圆的页面不放点阵图标，按钮和菜单里仍用线条图标。用多了会腻。
 - 颜色、间距、圆角、字号只用 `src/styles/tokens.css` 里的变量，与设计稿同名。
 - 标签在左、内容在右的地方，标签列只有两种宽：`--label`（88px）和全部项目用的 `--label-lg`（144px）。
@@ -183,6 +183,7 @@
 - 装到这台电脑：`bun run install:mac`。有 `signing/moon.provisionprofile` 时密钥才会同步，用 `scripts/profile.sh` 取得。
 - 试对话时不用真密钥：`tests/ai.test.ts` 里有一个假的 Gemini；真窗口用 `bun run dev:quiet`，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
 - 改完跑 `bun run check`，全在后台，不到一分钟。其中 `bun tests/ui/run.ts [pages|chat|trouble|worst|speed]` 用无界面的浏览器查打包后的页面：示例、空的、名字很长、用了几年、最难摆的几套数据，大小两种窗口；截图在 `tests/ui/shots`。数据都是编的。
+- 动过版面，再跑 `bun tests/ui/shift.ts after`（约 50 秒）：放慢网络和电脑，查有没有东西自己挪位置，每段都录像，报告在 `tests/ui/shots/shift`。
 - 要用真窗口试，也一律在后台静默：`bun run dev:quiet` 开的窗口看不见、不进 Dock、不抢焦点，页面照常动、照常能截图（用 `MYGO_AUTOMATION` 连上去操作）。系统通知只写进日志，关窗用 `kill -USR1`。要亲眼看再加 `WORKBENCH_SHOW=1`。
 - 背景模糊和阴影由系统合成，页面自己的截图里看不出对错。加 `WORKBENCH_FAR=1`，窗口放到屏幕外的角上，再用 `screencapture -l<窗口号>` 截真实的样子；锁屏时截不了。
 

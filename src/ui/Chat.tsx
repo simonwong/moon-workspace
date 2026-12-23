@@ -71,7 +71,8 @@ function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDeci
           </div>
         </>
       )}
-      {talk?.state === "running" && <span className="thinking" role="status" aria-label="正在回答"><i /><i /><i /></span>}
+      {/* 第一个字正好落在三个点的位置；还在说的时候，发送键是停止 */}
+      {talk?.state === "running" && !talk.text && <span className="thinking" role="status" aria-label="正在回答"><i /><i /><i /></span>}
       {talk?.state === "failed" && <small role="alert"><Info size={16} /><span>{talk.why}</span></small>}
       {!talk && !entry.tell && !entry.undone && !entry.reply && <small><Info size={16} /><span>没有回答</span></small>}
     </>

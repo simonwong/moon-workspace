@@ -6,6 +6,8 @@
 
 html {
   background: var(--bg-canvas);
+  /* 系统设成一直显示滚动条时，短页和长页之间切换，内容不左右挪 */
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -260,6 +262,32 @@ ul {
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
+}
+
+/* 宽度按最长的那个字留 */
+.widest {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.widest::after {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  content: attr(data-widest);
+}
+
+/* 几段轮流出现的字叠在一格里，高度按最高的算 */
+.stack {
+  display: grid;
+}
+
+.stack > * {
+  grid-area: 1 / 1;
+}
+
+[data-hidden] {
+  visibility: hidden;
 }
 
 .btn[data-tone="secondary"] {
@@ -768,7 +796,7 @@ time {
 
 /* 两个视图一样高，切换时下面不动 */
 .view {
-  min-height: 248px;
+  min-height: 256px;
   margin-top: var(--space-10);
 }
 
@@ -854,11 +882,20 @@ time {
 }
 
 .year figcaption {
-  display: flex;
-  gap: var(--space-6);
+  display: grid;
+  /* 完成的事写得长时会到两行 */
+  min-height: 2lh;
   margin-top: var(--space-2);
   color: var(--fg-secondary);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.year figcaption p {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: 1 / 1;
+  gap: 0 var(--space-6);
 }
 
 .year [data-key]::before {
@@ -916,11 +953,23 @@ time {
   color: var(--fg-tertiary);
 }
 
+.editable {
+  display: block;
+}
+
 .editable-input {
   width: 100%;
   border-radius: var(--radius-chip);
   font: inherit;
   letter-spacing: inherit;
+}
+
+/* 比 .pick 宽出两边的内边距，字正好在原来的位置 */
+textarea.editable-input {
+  width: calc(100% + var(--space-2) * 2);
+  overflow: hidden;
+  resize: none;
+  text-wrap: inherit;
 }
 
 /* ---------- 任务页 ---------- */
@@ -1255,6 +1304,8 @@ time {
 }
 
 .spaces header p {
+  /* 状态还没问到时先占着一行 */
+  min-height: 1lh;
   color: var(--fg-secondary);
 }
 
@@ -1650,6 +1701,9 @@ time {
 }
 
 .tally strong {
+  /* 位数变了，后面的字不挪 */
+  min-width: 5ch;
+  font-variant-numeric: tabular-nums;
   color: var(--fg-primary);
   font-size: var(--text-title);
   font-weight: 600;

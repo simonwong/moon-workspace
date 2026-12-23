@@ -35,9 +35,11 @@ export async function browser(url: string, { dark = false, data, still = false }
   /** 页面自己报的错，跑完要是空的 */
   const errors: string[] = [];
   const waiting = new Map<number, (r: any) => void>();
+  const heard = new Map<string, (params: any) => void>();
   ws.onmessage = (m) => {
     const d = JSON.parse(String(m.data));
     if (d.id) waiting.get(d.id)?.(d.result ?? d);
+    else if (heard.has(d.method)) heard.get(d.method)!(d.params);
     else if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
     else if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") errors.push(d.params.args.map((a: any) => a.value ?? a.description).join(" "));
     else if (d.method === "Log.entryAdded" && d.params.entry.level === "error") errors.push(d.params.entry.text);
@@ -62,6 +64,7 @@ export async function browser(url: string, { dark = false, data, still = false }
 
   const page = {
     errors, send, ev, until, size,
+    on: (method: string, f: (params: any) => void) => void heard.set(method, f),
     async at(x: number, y: number) {
       for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
       await Bun.sleep(260);

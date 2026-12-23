@@ -4,10 +4,12 @@ import { EASE, isStill } from "./motion";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   tone?: "primary" | "secondary" | "ghost";
+  /** 字会换的，写上最长的那个：宽度按它留，换的时候旁边不动 */
+  widest?: string;
 }
 
-export function Button({ tone = "secondary", ...rest }: ButtonProps) {
-  return <button type="button" className="btn" data-tone={tone} {...rest} />;
+export function Button({ tone = "secondary", widest, children, ...rest }: ButtonProps) {
+  return <button type="button" className="btn" data-tone={tone} {...rest}>{widest ? <span className="widest" data-widest={widest}>{children}</span> : children}</button>;
 }
 
 interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

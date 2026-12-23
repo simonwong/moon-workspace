@@ -1,0 +1,49 @@
+import type { Workbench } from "../../src/domain/model";
+import { diff } from "../../src/domain/rows";
+
+/** 装作在真窗口里：Go 那边每问一次隔 wait 毫秒才答，AI 一段段地说。密钥填 good 才对。
+ *  页面开之前放进去，不碰真的数据、钥匙串和网络 */
+export function inWindow(data: Workbench, { wait = 600, connected = false }: { wait?: number; connected?: boolean } = {}): string {
+  const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  const backups = Array.from({ length: 12 }, (_, i) => ({ name: `b${i}`, at: day(i), daily: true }));
+  return `(() => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const heard = {};
+  const on = (name, f) => { (heard[name] ??= new Set()).add(f); return () => heard[name].delete(f); };
+  let linked = ${connected}, model = "", rev = 1;
+  const sync = { state: "ok", from: "", at: ${JSON.stringify(day(0))}, why: "" };
+  const answers = {
+    "Service.Load": () => ({ rev, rows: ${JSON.stringify(diff(null, data).put)} }),
+    "Service.Save": () => ({ rev: ++rev, conflict: false }),
+    "Service.Backups": () => ${JSON.stringify(backups)},
+    "Service.Model": () => model,
+    "Service.SetModel": (id) => { model = id; },
+    "Service.Sync": () => sync,
+    "Service.SetSync": (v) => Object.assign(sync, { state: v ? "ok" : "off" }),
+    "Service.Talk": () => "",
+    "Gemini.Connected": () => linked,
+    "Gemini.Shared": () => true,
+    "Gemini.Connect": (key) => { if (key !== "good") throw new Error("Google 不认这个密钥。检查有没有复制完整，或者重新建一个。"); linked = true; },
+    "Gemini.Disconnect": () => { linked = false; },
+    "Gemini.Models": () => [{ id: "gemini-helium", name: "Gemini Helium" }, { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite" }],
+  };
+  const callWith = async (method, args) => { await sleep(${wait}); return answers[method]?.(...args); };
+  globalThis.mygo = { call: (m, ...a) => callWith(m, a), callWith, on, once: on, preferences: { reduceTransparency: false }, windowActive: true, locale: "zh-CN", dir: "ltr" };
+  const real = globalThis.fetch;
+  globalThis.fetch = async (to, init) => {
+    const url = String(to?.url ?? to);
+    if (!url.startsWith("ai://")) return real(to, init);
+    const parts = "先补隐私政策里的联系邮箱。它挡着提交审核，补完当天就能送审；其余两件都可以等，这周之内看一眼就行，不急着今天做。".match(/.{1,4}/gs);
+    const text = new TextEncoder();
+    return new Response(new ReadableStream({ async start(c) {
+      await sleep(${wait} * 2);
+      for (const [i, t] of parts.entries()) {
+        const end = i === parts.length - 1;
+        c.enqueue(text.encode("data: " + JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: t }] }, ...(end ? { finishReason: "STOP" } : {}) }], ...(end ? { usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 40, totalTokenCount: 3040 } } : {}) }) + "\\n\\n"));
+        await sleep(60);
+      }
+      c.close();
+    } }), { headers: { "content-type": "text/event-stream" } });
+  };
+})();`;
+}

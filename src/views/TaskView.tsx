@@ -80,7 +80,7 @@ export function TaskView({ wb, t, now, notice, run, open }: { wb: Workbench; t: 
             </>
           )}
           {!live && !(p && isEnded(p)) && <Button onClick={() => run({ do: "reopen", id: t.id })}>恢复</Button>}
-          {entriesOf(wb, t.id).length > 0 && <Button tone="ghost" aria-expanded={said} onClick={() => setSaid(!said)}>{said ? "收起原话" : "看原话"}</Button>}
+          {entriesOf(wb, t.id).length > 0 && <Button tone="ghost" widest="收起原话" aria-expanded={said} onClick={() => setSaid(!said)}>{said ? "收起原话" : "看原话"}</Button>}
           {live && (
             <Menu items={menu} up>
               {(toggle, on) => <IconButton label="更多操作" icon={Ellipsis} aria-haspopup="menu" aria-expanded={on} onClick={toggle} />}
