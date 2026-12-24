@@ -291,6 +291,11 @@ export function unseenOf(wb: Workbench, spaceId: string, today: string): Task[] 
   const saw = plan.saw && new Set(plan.saw.map((x) => `${x.id} ${x.born}`));
   return turnOf(wb, spaceId, today).filter((t) => (saw ? !saw.has(`${t.id} ${t.at}`) : t.at > plan.at));
 }
+/** 没说现在做不做的新任务，要不要先放候选。手上有事就先放着；要紧的、三天内到日子的直接开始。暂停着的项目不替你恢复 */
+export function goesLater(wb: Workbench, projectId: string | undefined, draft: { priority?: Priority; when?: When }, today: string): boolean {
+  const p = projectId ? wb.projects[projectId] : undefined;
+  return !!p && (!!p.paused || (!!nextOf(wb, p.id, today) && weight(draft) < 1 && !soon(draft, today)));
+}
 /** 下一步：进行中排在最前的那件 */
 export const nextOf = (wb: Workbench, projectId: string, today = toDay(new Date())): Task | undefined => underwayOf(wb, projectId, today)[0];
 export const isEnded = (p: Project) => !!stageOf(p.kind, p.stage).end;
@@ -594,8 +599,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       if (op.projectId && !p) return no("没有这个项目");
       if (p && isEnded(p)) return no(`「${p.name}」已结束，不能再加任务`);
       if (!next.spaces[op.spaceId] || (p && p.spaceId !== op.spaceId)) return no("空间对不上");
-      // 手上有事就先放候选；要紧的、三天内到日子的直接开始。暂停着的项目不替你恢复
-      const later = op.later ?? (!!p && (!!p.paused || (!!first(p.id) && weight(op.draft) < 1 && !soon(op.draft, today))));
+      const later = op.later ?? goesLater(next, op.projectId, op.draft, today);
       const t = newTask(op.spaceId, op.projectId, op.draft, "candidate");
       say(op.text, t.id);
       if (!later) start(t.id);

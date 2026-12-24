@@ -1,10 +1,10 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { type Change, plan } from "../src/ai/changes";
+import { type Change, isBig, plan, seenOf } from "../src/ai/changes";
 import { compress } from "../src/ai/compress";
 import { KEEP, MOST, brief, foldable, historyOf, isFull, tokens, total, weigh } from "../src/ai/context";
 import { adapter } from "../src/ai/gemini";
 import { Conversation, type Job, type Talk } from "../src/ai/talk";
-import { type Op, type Workbench, answer, apply, ask, digest, empty, memoriesOf, nextOf, underwayOf, tasksOf } from "../src/domain/model";
+import { type Op, type Workbench, answer, apply, ask, digest, empty, isEnded, isLive, memoriesOf, nextOf, underwayOf, tasksOf } from "../src/domain/model";
 import { saidIn, threadOf } from "../src/domain/view";
 
 const NOW = "2026-12-22T10:00:00.000Z";
@@ -139,6 +139,54 @@ describe("你能改的，AI 都能改", () => {
     expect(links("乙站", did(r.wb, { do: "add_link", id: "乙站", url: "b.example.com", name: "首页" }).wb)).toEqual([{ url: "https://b.example.com/", name: "首页" }]);
     expect(links("乙站", did(r.wb, { do: "drop_link", id: "乙站", name: "官网" }).wb) ?? []).toEqual([]);
     expect(why(r.wb, { do: "drop_link", id: "乙站", url: "c.example.com" })).toContain("没有");
+  });
+  test("没说现在做不做的新任务，和界面上加的一个结果", () => {
+    const when = (d: string) => ({ text: d, from: d, to: d });
+    const idle = run(b.wb, { do: "finish", id: nextOf(b.wb, b.app)!.id });
+    const cases: [string, Workbench, Partial<Change>, string][] = [
+      ["手上有事", b.wb, {}, "candidate"],
+      ["手上没事", idle, {}, "open"],
+      ["三天内到日子", b.wb, { when: when("2026-12-23") }, "open"],
+      ["还早", b.wb, { when: when("2027-01-20") }, "candidate"],
+      ["要紧", b.wb, { priority: "high" }, "open"],
+      ["暂停着", run(idle, { do: "pause", id: b.app }), {}, "candidate"],
+      ["暂停着又要紧", run(idle, { do: "pause", id: b.app }), { priority: "urgent" }, "candidate"],
+    ];
+    for (const [name, wb, more, state] of cases) {
+      const r = did(wb, { do: "add_task", project: "甲应用", say: "截图", ...more });
+      const mine = run(wb, { do: "task", spaceId: b.mine, projectId: b.app, draft: { say: "截图", when: more.when, priority: more.priority as never } });
+      for (const x of [r.wb, mine]) {
+        expect([name, Object.values(x.tasks).find((t) => t.say === "截图")!.state]).toEqual([name, state]);
+        expect([name, !!x.projects[b.app]!.paused]).toEqual([name, name.startsWith("暂停")]);
+      }
+      expect(r.says[0]).toContain(state === "open" ? "开始「截图」" : "加候选任务「截图」");
+    }
+    // 说了现在就做，才恢复
+    expect(did(cases[5]![1], { do: "add_task", project: "甲应用", say: "截图", later: false }).wb.projects[b.app]!.paused).toBeUndefined();
+  });
+  test("AI 答到一半，你改了说明或背景，它的旧稿盖不掉", () => {
+    const wb = run(b.wb, { do: "edit-project", id: b.app, patch: { memo: "旧的" } }, { do: "set-background", id: b.mine, background: "旧背景" });
+    const q = ask(wb, b.mine, "改写一下", NOW);
+    const eyes = seenOf(q.wb, b.mine);
+    const go = (w: Workbench, seen: typeof eyes, ...c: Change[]) => plan(w, b.mine, q.id, c, NOW, seen);
+    const memo = { do: "edit_project", id: b.app, memo: "AI 写的" } as const;
+    const back = { do: "set_background", background: "AI 写的" } as const;
+    expect(go(q.wb, eyes, memo, back).ok).toBe(true);
+    const mid = run(q.wb, { do: "edit-project", id: b.app, patch: { memo: "旧的\n我刚补的" } }, { do: "set-background", id: b.mine, background: "我刚改的" });
+    expect(go(mid, eyes, memo)).toMatchObject({ ok: false, why: expect.stringContaining("刚被改过") });
+    expect(go(mid, eyes, back)).toMatchObject({ ok: false, why: expect.stringContaining("刚被改过") });
+    // 原来空着，你中途写上了，也不能盖
+    const blank = ask(b.wb, b.mine, "写一下", NOW);
+    expect(plan(run(blank.wb, { do: "edit-project", id: b.app, patch: { memo: "我写的" } }), b.mine, blank.id, [memo], NOW, seenOf(blank.wb, b.mine)).ok).toBe(false);
+    // 接在后面的不会丢东西，照做；可是没因此看全
+    const more = go(mid, eyes, { do: "add_memo", id: b.app, memo: "补一句" });
+    if (!more.ok) throw new Error(more.why);
+    expect(more.wb.projects[b.app]!.memo).toBe("旧的\n我刚补的\n补一句");
+    expect(go(more.wb, more.seen, memo).ok).toBe(false);
+    // AI 自己刚写的，它接着改没问题
+    const own = go(q.wb, eyes, memo, back);
+    if (!own.ok) throw new Error(own.why);
+    expect(go(own.wb, JSON.parse(JSON.stringify(own.seen)), { ...memo, memo: "再改" }, { ...back, background: "再改" }).ok).toBe(true);
   });
   test("说明：能写、能补、能清空；没看全的不许整段换掉", () => {
     const wb = did(b.wb, { do: "edit_project", id: b.app, memo: "先做安卓" }, { do: "add_memo", id: b.app, memo: "- 图标找人画" }).wb;
@@ -381,6 +429,7 @@ const call = (name: string, args: unknown): Part => ({ functionCall: { id: `c${M
 function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean | ((wb: Workbench) => Workbench), more: Pick<Job, "paused" | "changed" | "said"> = {}) {
   const q = ask(b.wb, b.mine, text, NOW);
   let wb = q.wb;
+  let eyes = seenOf(wb, b.mine);
   const seen: Talk[] = [];
   const counts: number[] = [];
   let conv!: Conversation;
@@ -388,8 +437,9 @@ function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean | ((wb
     conv = new Conversation({
       adapter: adapter(undefined, server.url.href), threadId: q.id, text,
       system: brief(wb, wb.spaces[b.mine]!, undefined, now), history: historyOf(wb, b.mine, now, q.id),
-      change(c) { const r = plan(wb, b.mine, q.id, c, NOW); if (r.ok) wb = r.wb; return r.ok ? { ok: true, tell: r.tell } : r; },
-      preview: (c) => plan(wb, b.mine, q.id, c, NOW),
+      change(c) { const r = plan(wb, b.mine, q.id, c, NOW, eyes); if (r.ok) { wb = r.wb; eyes = r.seen; } return r.ok ? { ok: true, tell: r.tell } : r; },
+      preview: (c) => plan(wb, b.mine, q.id, c, NOW, eyes),
+      isBig: (c) => isBig(wb, b.mine, c),
       counted: (n) => counts.push(n),
       ...more,
     }, (t) => {
@@ -406,6 +456,33 @@ function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean | ((wb
 }
 
 describe("和 Gemini 说话", () => {
+  test("结束项目会连带放弃任务的，先列清单；没有剩下任务的直接结束", async () => {
+    const b = bench();
+    const end = { do: "end", id: b.app, how: "dropped" };
+    turns = [[call("change", end)], [call("change_many", { changes: [end] })], [{ text: "。" }]];
+    const t = talk(b, "甲应用不做了", true);
+    await t.end;
+    expect(t.seen.find((s) => s.state === "asking")).toMatchObject({ changes: ["终止 甲应用，放弃剩下的 1 个任务"] });
+    expect(isEnded(t.wb().projects[b.app]!)).toBe(true);
+    let wb = run(b.wb, { do: "drop-task", id: nextOf(b.wb, b.app)!.id });
+    // 放弃了手上的，会再提议一件
+    wb = run(wb, ...tasksOf(wb, b.app).filter(isLive).map((x): Op => ({ do: "drop-task", id: x.id })));
+    turns = [[call("change", end)], [{ text: "。" }]];
+    const s = talk({ ...b, wb }, "甲应用不做了");
+    await s.end;
+    expect(s.seen.some((x) => x.state === "asking")).toBe(false);
+    expect(isEnded(s.wb().projects[b.app]!)).toBe(true);
+  });
+  test("清单等着点头时你改了说明，点头也不会盖掉", async () => {
+    const b = bench();
+    b.wb = run(b.wb, { do: "edit-project", id: b.app, patch: { memo: "旧的" } });
+    turns = [[call("change_many", { changes: [{ do: "edit_project", id: b.app, memo: "AI 写的" }, { do: "finish", id: b.hair }] })], [{ text: "。" }]];
+    const t = talk(b, "改写说明，头发剪了", (wb) => run(wb, { do: "edit-project", id: b.app, patch: { memo: "我刚写的" } }));
+    const r = await t.end;
+    expect(r.text).toContain("没有改动");
+    expect(t.wb().projects[b.app]!.memo).toBe("我刚写的");
+    expect(t.wb().tasks[b.hair]!.state).toBe("open");
+  });
   test("只是问：一段段出来，什么都不改", async () => {
     const b = bench();
     turns = [[{ text: "先补" }, { text: "邮箱。" }]];

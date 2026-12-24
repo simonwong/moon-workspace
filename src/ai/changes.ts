@@ -2,7 +2,7 @@ import { z } from "zod";
 import { dayText, toDay } from "../domain/dates";
 import { KINDS, LIFECYCLES, stageOf } from "../domain/lifecycle";
 import { linkName, webUrl } from "../domain/memo";
-import { type Op, type Priority, type Project, type Space, type Workbench, PRIORITIES, apply, applyFor, isEnded, isLive, memoriesOf, nextOf, orderedIn, planOf, tasksOf, tellOn, turnOf, weight } from "../domain/model";
+import { type Op, type Priority, type Project, type Space, type Workbench, PRIORITIES, apply, applyFor, goesLater, isEnded, isLive, memoriesOf, orderedIn, planOf, tasksOf, tellOn, turnOf, weight } from "../domain/model";
 
 /** AI 能改什么：你在界面上能改的，它都能改。每一种都落到 model.ts 的一个操作上，规则由那边把关 */
 const DO = [
@@ -22,8 +22,18 @@ export const COVERS = {
   "set-background": "set_background", "note-stage": "note_stage", space: "add_space", "rename-space": "rename_space", "space-up": "space_up", "merge-space": "merge_space", "remove-space": "remove_space",
   undo: "undo",
 } satisfies Record<Op["do"], (typeof DO)[number]>;
-/** 一下子动整个空间的，只有一处也先给你看 */
-export const isBig = (c: { do: string }) => c.do === "merge_space" || c.do === "remove_space";
+/** 一下子动整个空间的，和结束项目时会连带放弃任务的，只有一处也先给你看 */
+export function isBig(wb: Workbench, spaceId: string, c: Change): boolean {
+  if (c.do === "merge_space" || c.do === "remove_space") return true;
+  if (c.do !== "end" || !wb.spaces[spaceId]) return false;
+  try {
+    return tasksOf(wb, finder(wb, spaceId).project(c.id).id).some(isLive);
+  } catch (e) {
+    // 没找到是哪个项目，照着做的时候会说
+    if (e instanceof Unclear) return false;
+    throw e;
+  }
+}
 /** 空间和领域的名字，和界面上一样长 */
 const MAX_NAME = 12;
 /** 正看着的项目，说明全带上；别的每个最多这么长，加起来也有个头 */
@@ -43,6 +53,20 @@ export function memosSeen(wb: Workbench, spaceId: string, about?: string): Map<s
   }
   return seen;
 }
+/** 回答这句话时，AI 眼里的背景和说明各是什么。整段换掉以前拿它比：你中途改过的，不能被旧稿盖掉。会存下来，所以只放普通对象 */
+export interface Seen { background?: string; memos: Record<string, string> }
+export const seenOf = (wb: Workbench, spaceId: string, about?: string): Seen =>
+  ({ background: wb.spaces[spaceId]?.background, memos: Object.fromEntries(memosSeen(wb, spaceId, about)) });
+/** AI 自己改过以后，新的样子它也知道。改以前就没看全的，还是没看全 */
+function learn(seen: Seen, spaceId: string, was: Workbench, now: Workbench): Seen {
+  const [before, after] = [was.spaces[spaceId]?.background, now.spaces[spaceId]?.background];
+  const memos = { ...seen.memos };
+  for (const p of Object.values(now.projects)) {
+    const old = was.projects[p.id]?.memo;
+    if (p.memo && p.memo !== old && (!old || memos[p.id] === old)) memos[p.id] = p.memo;
+  }
+  return { background: !before || seen.background === before ? after : seen.background, memos };
+}
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const Change = z.object({
@@ -51,7 +75,7 @@ export const Change = z.object({
   project: z.string().optional().describe("add_task、assign：放进哪个项目。不填就是独立任务"),
   say: z.string().optional().describe("add_task、edit_task：任务，一件能做完的事，动词开头，不带句号，也不写“明天”这类日子"),
   done: z.string().optional().describe("add_task、edit_task：完成标准，看得见的结果"),
-  later: z.boolean().optional().describe("add_task：true 放进候选；false 马上开始，手上别的照样进行；不填则手上没有在做的、或优先级是 high、urgent 才开始。reopen 任务：true 恢复到候选"),
+  later: z.boolean().optional().describe("add_task：true 放进候选；false 马上开始，手上别的照样进行，项目暂停着也会恢复。用户说了先放着或现在就做才填；不填就照规则：项目暂停着的放候选，手上没有在做的、优先级是 high 或 urgent 的、三天内到日子的直接开始。reopen 任务：true 恢复到候选"),
   priority: z.enum(["urgent", "high", "normal", "low", "none"]).optional().describe("add_task、edit_task、edit_project、lead：优先级。urgent 是急事，比如线上出了故障，马上开始，排在 high 前面。用户说了多要紧才填；none 去掉已有的"),
   then: z.string().optional().describe("add_task、edit_task：做完它以后接着做的那一件，写法和 say 一样。做完时会自己变成任务"),
   when: z.object({ text: z.string().describe("用户原话里的时间，如 周五前"), from: day, to: day }).optional().describe("add_task、edit_task：用户说了时间才填。text 照抄用户说的，from 和 to 自己算成日期"),
@@ -78,7 +102,7 @@ export const Change = z.object({
 export type Change = z.infer<typeof Change>;
 
 export const GUIDE = `add_task 加任务；edit_task 改任务的说法、完成标准、优先级、日期、执行者，或做完以后接着做什么；finish 任务做完了；start 开始做一个候选或提议，可以和别的同时进行；decline 跳过一条提议；defer 把进行中的放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
-add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件、优先级、说明；add_link 给项目加一个链接（网站、仓库），网址已经有了就换它的名字；drop_link 删一个链接；add_memo 在说明后面加一段；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目；reopen 重新开始；
+add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件、优先级、说明；add_link 给项目加一个链接（网站、仓库），网址已经有了就换它的名字；drop_link 删一个链接；add_memo 在说明后面加一段；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目，没做完的任务会一起放弃，有这样的任务时只有一处也要放进 change_many，先给用户看；reopen 重新开始；
 move_space 移到别的空间；lead 先做这件：排到所有事前面，做完、放回候选或又说了先做别的为止，id 填任务，或项目（指它的下一步）。用户说“先做 X”“X 优先级最高”“X 最要紧”都用它，说了“最高”再填 priority 为 high；add_area 新建领域；rename_area 给领域改名；drop_area 解散领域，项目还在；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
 remember 长期记住一句话；edit_memory 改一条记忆；forget 删一条记忆；
 set_background 改空间的背景；note_stage 改写某种类型的某个阶段是什么样子；add_space 新建空间；rename_space 给空间改名；space_up 空间往前移一位；merge_space 把一个空间并进另一个；remove_space 删掉空间和里面的全部内容。最后两个只有一处也要放进 change_many，先给用户看；
@@ -140,7 +164,7 @@ const WHO = { me: "我", ai: "AI" };
 const cut = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as T;
 
 /** 一处改动：要做的操作，和给用户看的一句话 */
-function read(wb: Workbench, spaceId: string, c: Change, about?: string): { op: Op; says: string } {
+function read(wb: Workbench, spaceId: string, c: Change, seen: Seen, today: string): { op: Op; says: string } {
   const find = finder(wb, spaceId);
   const clear = new Set(c.clear);
   switch (c.do) {
@@ -148,7 +172,7 @@ function read(wb: Workbench, spaceId: string, c: Change, about?: string): { op: 
       const p = c.project ? find.project(c.project) : undefined;
       const say = need(c.say, "say");
       const priority = level(c.priority);
-      const later = c.later ?? (!!p && !!nextOf(wb, p.id) && weight({ priority }) < 1);
+      const later = c.later ?? goesLater(wb, p?.id, { priority, when: c.when }, today);
       return {
         op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when, priority, then: c.then, owner: c.owner }), later },
         says: `${p ? `${p.name}：` : ""}${later ? "加候选任务" : p ? "开始" : "加独立任务"}「${say}」${c.when ? `，${dayText(c.when.to)}${c.when.from === c.when.to ? "" : "前"}` : ""}${priority ? `，优先级${PRIORITIES[priority]}` : ""}${c.then ? `，做完接着「${c.then}」` : ""}${c.owner === "ai" ? "，执行者是 AI" : ""}`,
@@ -188,8 +212,8 @@ function read(wb: Workbench, spaceId: string, c: Change, about?: string): { op: 
     case "edit_project": {
       const p = find.project(c.id);
       if (c.url) throw new Unclear("网址用 add_link 加");
-      if (c.memo && p.memo && memosSeen(wb, spaceId, about).get(p.id) !== p.memo)
-        throw new Unclear(`「${p.name}」的说明你没看全，不能整段换掉。只是补充就用 add_memo；要改写，请用户打开这个项目再说一遍`);
+      if (c.memo && p.memo && seen.memos[p.id] !== p.memo)
+        throw new Unclear(`「${p.name}」的说明 AI 没看全，或者刚被改过，整段换掉会丢内容。只是补充，可以加在后面；要改写，请打开这个项目再说一遍`);
       const gone = { ...(clear.has("goal") && { goal: undefined }), ...(clear.has("stop") && { stop: undefined }), ...(clear.has("area") && { areaId: undefined }), ...(clear.has("memo") && { memo: "" }) };
       const patch = { ...gone, ...cut({ name: c.name, goal: c.goal, stop: c.stop, kind: c.kind, memo: c.memo, areaId: c.area ? find.area(c.area).id : undefined }) } as Partial<Project>;
       if (c.priority) patch.priority = level(c.priority);
@@ -257,6 +281,7 @@ function read(wb: Workbench, spaceId: string, c: Change, about?: string): { op: 
       const s = find.space(c.id ?? c.space ?? spaceId);
       const background = clear.has("background") ? "" : need(c.background ?? c.text, "background");
       if (background && s.background && s.id !== spaceId) throw new Unclear(`「${s.name}」已经写了背景，你在这里看不到，不能整段换掉。请用户到那个空间里说`);
+      if (background && s.background && seen.background !== s.background) throw new Unclear(`「${s.name}」的背景刚被改过，整段换掉会丢内容。请再说一遍`);
       return { op: { do: "set-background", id: s.id, background }, says: background ? `「${s.name}」的背景改为「${flat(background)}」` : `清空「${s.name}」的背景` };
     }
     case "note_stage": {
@@ -289,17 +314,16 @@ function read(wb: Workbench, spaceId: string, c: Change, about?: string): { op: 
   }
 }
 
-export type Plan = { ok: true; wb: Workbench; tell: string; says: string[] } | { ok: false; why: string };
+export type Plan = { ok: true; wb: Workbench; tell: string; says: string[]; seen: Seen } | { ok: false; why: string };
 
-/** 先在副本上照着做一遍：做得成，返回改好的副本；做不成，说明原因。原来的数据不动 */
-export function plan(wb: Workbench, spaceId: string, entryId: string, changes: Change[], now: string): Plan {
-  if (changes.some((c) => c.do === "undo")) return changes.length > 1 ? { ok: false, why: "undo 只能单独用" } : undoFor(wb, spaceId, entryId, now);
+/** 先在副本上照着做一遍：做得成，返回改好的副本；做不成，说明原因。原来的数据不动。seen 是 AI 答这句话时看到的，不给就当它看到的是现在的 */
+export function plan(wb: Workbench, spaceId: string, entryId: string, changes: Change[], now: string, seen = seenOf(wb, spaceId, wb.entries.find((e) => e.id === entryId)?.about)): Plan {
+  if (changes.some((c) => c.do === "undo")) return changes.length > 1 ? { ok: false, why: "undo 只能单独用" } : undoFor(wb, spaceId, entryId, now, seen);
   if (!wb.spaces[spaceId]) return { ok: false, why: GONE };
   let cur = wb;
   let again = false;
   const ops: Op[] = [];
   const says: string[] = [];
-  const about = wb.entries.find((e) => e.id === entryId)?.about;
   try {
     for (const c of changes.flatMap(whole)) {
       if (!cur.spaces[spaceId]) return { ok: false, why: GONE };
@@ -309,12 +333,13 @@ export function plan(wb: Workbench, spaceId: string, entryId: string, changes: C
         again = true;
         continue;
       }
-      const { op, says: line } = read(cur, spaceId, tidy(c), about);
+      const { op, says: line } = read(cur, spaceId, tidy(c), seen, toDay(new Date(now)));
       const r = applyFor(cur, entryId, [op], now);
       if (r.refused) return { ok: false, why: `${line}：${r.tell}` };
       ops.push(op);
       const rest = REST.exec(r.tell)?.[1];
       says.push(op.do === "lead" ? r.tell : op.do === "remove-space" ? r.tell.replace(/^已/, "") : rest ? `${line}，${rest}` : line);
+      seen = learn(seen, spaceId, cur, r.wb);
       cur = r.wb;
     }
   } catch (e) {
@@ -328,7 +353,7 @@ export function plan(wb: Workbench, spaceId: string, entryId: string, changes: C
   if ("refused" in all && all.refused) return { ok: false, why: all.tell };
   // 新建空间会跟着过去看；对话里建的，人还留在说话的地方
   const next = all.wb.spaces[wb.activeSpaceId] ? { ...all.wb, activeSpaceId: wb.activeSpaceId } : all.wb;
-  return { ok: true, wb: again ? askAgain(next, spaceId, now) : next, tell: all.tell, says };
+  return { ok: true, wb: again ? askAgain(next, spaceId, now) : next, tell: all.tell, says, seen };
 }
 
 const GONE = "说话的这个空间已经没有了，请用户到现在的空间里接着说";
@@ -350,7 +375,7 @@ const askAgain = (wb: Workbench, spaceId: string, now: string): Workbench => {
 };
 
 /** 替用户撤销上一步。别的空间里改的不碰，也不说出来 */
-function undoFor(wb: Workbench, spaceId: string, entryId: string, now: string): Plan {
+function undoFor(wb: Workbench, spaceId: string, entryId: string, now: string, seen: Seen): Plan {
   const last = wb.changes.at(-1);
   if (!last) return { ok: false, why: "没有可以撤销的改动" };
   if (last.entries.includes(entryId)) return { ok: false, why: "上一步就是这句话改的，请用户点“撤销”" };
@@ -360,5 +385,5 @@ function undoFor(wb: Workbench, spaceId: string, entryId: string, now: string): 
   const r = apply(wb, { do: "undo" }, now);
   if (r.refused) return { ok: false, why: r.tell };
   const line = r.tell.replace(/^已/, "");
-  return { ok: true, wb: tellOn(r.wb, entryId, line), tell: r.tell, says: [line] };
+  return { ok: true, wb: tellOn(r.wb, entryId, line), tell: r.tell, says: [line], seen };
 }

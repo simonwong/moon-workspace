@@ -3,7 +3,7 @@ import { dependencies } from "../../package.json";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { type Plan, type Space, type Workbench, answer, digest } from "../domain/model";
 import { Gemini, Service } from "../mygo";
-import type { Change } from "./changes";
+import type { Change, Seen } from "./changes";
 import type { Load, Said } from "./context";
 import type { Conversation, Paused, Talk } from "./talk";
 
@@ -26,6 +26,8 @@ interface Kept {
   reply?: string;
   said: string;
   paused?: Paused;
+  /** 列清单时 AI 看到的背景和说明。重开后点头，还照这个比 */
+  seen?: Seen;
   /** 清单是哪一版存的，换了版本格式可能不同，不敢接 */
   by?: string;
 }
@@ -165,13 +167,14 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
     if (!from) keep({ id, spaceId, about, at: Date.now(), asked: asked.at, reply: asked.reply, said });
     else kept.current = from;
     setLive({ id, spaceId, talk: { state: "running", text: goOn ? said : "" } });
-    const { Conversation, adapter, plan, brief, historyOf, saidOn, tokens, TOOLS, isFull } = await load();
+    const { Conversation, adapter, plan, brief, historyOf, saidOn, tokens, TOOLS, isFull, isBig, seenOf } = await load();
     const text = goOn ? GO_ON : saidOn(asked, new Date()) + asked.text;
     const system = brief(at, at.spaces[spaceId]!, about, new Date());
     const before: Said[] = goOn ? [{ role: "user", text: saidOn(asked, new Date()) + asked.text }, { role: "assistant", text: [said, `（已改：${asked.tell}）`].filter(Boolean).join("\n") }] : [];
     const history = [...historyOf(at, spaceId, new Date(), id), ...before];
     let wrote = Date.now();
-    const tryOut = (changes: Change[]) => plan(box.current, spaceId, id, changes, new Date().toISOString());
+    let seen = (paused && from?.seen) || seenOf(at, spaceId, about);
+    const tryOut = (changes: Change[]) => plan(box.current, spaceId, id, changes, new Date().toISOString(), seen);
     /** 满了就在答完以后压，不让你等 */
     const tidy = () => {
       const space = box.current.spaces[spaceId];
@@ -191,6 +194,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
         change(changes) {
           const r = tryOut(changes);
           if (!r.ok) return r;
+          seen = r.seen;
           // 说过不用，后来又改成了
           const reply = r.wb.entries.find((e) => e.id === id)?.reply;
           commit(reply?.endsWith(NONE) ? answer(r.wb, id, reply.slice(0, -NONE.length).trim() || undefined) : r.wb);
@@ -200,6 +204,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
           return { ok: true, tell: r.tell };
         },
         preview: tryOut,
+        isBig: (c) => isBig(box.current, spaceId, c),
         counted(n) {
           const guess = TOOLS + tokens(system) + tokens(history.map((m) => m.text).join("")) + tokens(text);
           ratio.current = Math.min(2.5, Math.max(MIN_SCALE, n / guess));
@@ -212,7 +217,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
         if (k) {
           // 点了头但还没改成的，清单先留着
           const moved = entry(id)?.tell !== k.tell;
-          if (talk.state === "asking") keep({ ...k, tell: entry(id)?.tell, said: talk.text, paused: conv?.pause(), by: BY });
+          if (talk.state === "asking") keep({ ...k, tell: entry(id)?.tell, said: talk.text, paused: conv?.pause(), seen, by: BY });
           else if (talk.state === "running" && (!k.paused || moved) && Date.now() - wrote > KEEP_MS) {
             wrote = Date.now();
             keep({ ...k, said: talk.text });
