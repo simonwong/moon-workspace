@@ -24,7 +24,8 @@ import { HomeView } from "./views/HomeView";
 import { ListView } from "./views/ListView";
 import { MindsetView } from "./views/MindsetView";
 import { ProjectView } from "./views/ProjectView";
-import { type Notice, type Open, NoticeActions, NoticeLine, SyncLine, TroubleLine } from "./views/shared";
+import { type Notice, NoticeActions, Notices, SyncLine, TroubleLine } from "./views/Notices";
+import type { Open } from "./views/shared";
 import { SettingsView } from "./views/SettingsView";
 import { SpacesView } from "./views/SpacesView";
 import { TaskView } from "./views/TaskView";
@@ -206,7 +207,7 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
     }
     const raised = op.do === "edit-task" && op.patch.priority === "high" ? r.wb.tasks[op.id] : undefined;
     const behind = raised?.state === "open" && turnOf(r.wb, raised.spaceId, toDay(new Date()))[0]?.id !== raised.id;
-    setLast({ tell: r.tell, undo: op.do !== "undo", asTask, lead: behind ? raised.id : undefined, spoken });
+    setLast({ tell: r.tell, undo: op.do !== "undo", undone: op.do === "undo", asTask, lead: behind ? raised.id : undefined, spoken });
     setWb(r.wb);
     // 眼前的任务结束了，回到它的项目
     const here = task && r.wb.tasks[task.id];
@@ -390,7 +391,6 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
         </div>
       </header>
 
-      <NoticeLine notice={last && !last.spoken ? last : undefined} {...answer} />
       <main ref={main} tabIndex={-1}>
         {searching ? <ListView key="search" kind="search" query={query!} wb={wb} space={space} now={now} open={open} />
           : project ? <ProjectView key={project.id} p={project} {...shared} onSay={() => speak()} onMindset={() => go({ page: "mindset", kind: project.kind })} />
@@ -448,8 +448,10 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
         onStop={ai.stop}
         onSubmit={submit}
       />
-      {trouble ? <TroubleLine trouble={trouble} onRetry={bench.retry} onLeave={leaving ? () => void Desk.leave() : undefined} />
-        : sync.state && isStuck(sync.state, now) && route.page !== "settings" && <SyncLine sync={sync.state} onOpen={() => command("settings")} />}
+      <Notices notice={last && !last.spoken ? last : undefined} onDone={() => setLast((n) => (n === last ? null : n))} {...answer}>
+        {trouble ? <TroubleLine trouble={trouble} onRetry={bench.retry} onLeave={leaving ? () => void Desk.leave() : undefined} />
+          : sync.state && isStuck(sync.state, now) && route.page !== "settings" && <SyncLine sync={sync.state} onOpen={() => command("settings")} />}
+      </Notices>
     </div>
   );
 }

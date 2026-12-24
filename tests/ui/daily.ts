@@ -44,6 +44,8 @@ function lone(): Workbench {
 }
 
 const NOTICE = "document.querySelector('.notice')?.textContent ?? ''";
+/** 提示紧挨着眼睛的左边，中线对齐，没出窗口 */
+const BESIDE = "(() => { const [n, e] = ['.notice', '.chat-btn'].map((s) => document.querySelector(s).getBoundingClientRect()); return n.left >= 0 && e.left - n.right >= 4 && e.left - n.right <= 12 && Math.abs(n.bottom - e.bottom) < 1; })()";
 const FOCUS = "(document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)";
 
 async function on(url: string, data: Workbench, ok: Check, walk: (page: Page, all: () => Promise<void>) => Promise<void>) {
@@ -83,7 +85,7 @@ export async function daily(url: string, ok: Check) {
       await esc();
       await ev("document.activeElement.blur()");
       await key("1", 49);
-      ok(`数字 1 就是第一个按钮：${await ev(NOTICE)}`, await until(`(${NOTICE}).includes('任务已完成')`));
+      ok(`数字 1 就是第一个按钮：${await ev(NOTICE)}`, await until(`(${NOTICE}).includes('已完成「')`));
       await page.cmd("z");
       ok("撤销回来", await until(`(${NOTICE}).includes('撤销')`));
 
@@ -153,7 +155,18 @@ export async function daily(url: string, ok: Check) {
       await ev("scrollTo(0, 0)");
       await page.key("1", 49);
       await until(`${NOTICE} !== ''`);
-      ok("提示在顶栏下面，不滚也看得到", await ev("(() => { const r = document.querySelector('.notice').getBoundingClientRect(); return r.top >= 56 && r.bottom < 100; })()"));
+      ok("提示在眼睛旁边，同一排", await ev(BESIDE));
+      await page.shot("日常-提示");
+      // 指着它就不收，移开以后自己收回去
+      const spot = await ev<{ x: number; y: number }>("(() => { const r = document.querySelector('.notice').getBoundingClientRect(); return { x: r.x + 60, y: r.y + 20 }; })()");
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...spot });
+      await Bun.sleep(7000);
+      ok("指着提示，它不收", await ev("!!document.querySelector('.notice:not([data-leaving])')"));
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 400, y: 300 });
+      await Bun.sleep(2500);
+      ok("移开以后，说完自己收回去", await until("!document.querySelector('.notice')"));
+      await page.cmd("z");
+      ok(`收回以后照样能撤销：${await ev(NOTICE)}`, await until(`(${NOTICE}).startsWith('已撤销：')`));
     }),
 
     // 项目和任务上的改动
@@ -206,7 +219,9 @@ export async function daily(url: string, ok: Check) {
       await ev("scrollTo(0, 60)");
       await click("暂停");
       ok("滚下去也看得到提示", await ev("(() => { const r = document.querySelector('.notice').getBoundingClientRect(); return document.elementFromPoint(r.x + 30, r.y + 14)?.closest('.notice') !== null; })()"));
-      await page.shot("日常-提示");
+      await page.size(720, 520);
+      ok("小窗口里也在眼睛旁边", await ev(BESIDE));
+      await page.shot("日常-提示-小窗");
     }),
 
     // 过了日子的，一次问一件；日子只由你改

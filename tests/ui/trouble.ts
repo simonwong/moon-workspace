@@ -58,6 +58,13 @@ export async function trouble(url: string, ok: Check) {
     await cmd("n");
     await say("番茄钟 存不上的那句");
     ok("没存上会说", await until("document.querySelector('.trouble')?.textContent.includes('磁盘满了')"));
+    await esc();
+    await click("加上结束时的提示音");
+    await click("放回候选");
+    await until("document.querySelector('.notice:not(.trouble)')");
+    await Bun.sleep(300);
+    ok("刚做的事和没存上的叠着，都看得全", await ev("(() => { const [n, t] = ['.notice:not(.trouble)', '.trouble'].map((s) => document.querySelector(s).getBoundingClientRect()); return n.bottom <= t.top && Math.abs(n.right - t.right) < 1 && n.left >= 0; })()"));
+    await win.shot("没存上又改了一处");
     ok("告诉 Go 有没存上的", await ev("go.calls.includes('Desk.Unsaved')"));
     await ev("fromGo('command', 'unsaved')");
     ok("退出时说清会丢", await until("document.querySelector('.trouble')?.textContent.includes('仍要退出')"));

@@ -642,7 +642,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       close(t.id, "dropped");
       // 放弃的就是一条提议，别马上又提一条
       if (t.projectId && t.state !== "candidate" && t.state !== "proposed") propose(t.projectId);
-      return ok("已放弃这个任务");
+      return ok(`已放弃「${short(t.say)}」`);
     }
     case "wait": {
       const t = next.tasks[op.id];
@@ -666,7 +666,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       const p = t.projectId ? next.projects[t.projectId]! : undefined;
       if (!p) {
         const more = follow(t.id);
-        return ok(more ? `任务已完成，接着是「${more}」` : "任务已完成");
+        return ok(`已完成「${short(t.say)}」${more ? `，接着是「${more}」` : ""}`);
       }
       const m = stageOf(p.kind, p.stage).moves.find((x) => x.on === t.fires);
       if (m) {
@@ -677,7 +677,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       const more = follow(t.id);
       propose(p.id);
       const then = p.paused ? undefined : first(p.id);
-      return ok(["任务已完成", then && `接着是「${then.say}」`, more && then?.say !== more && `「${more}」放进了候选`].filter(Boolean).join("，"));
+      return ok([`已完成「${short(t.say)}」`, then && `接着是「${then.say}」`, more && then?.say !== more && `「${more}」放进了候选`].filter(Boolean).join("，"));
     }
     case "happen": {
       const p = next.projects[op.id];
@@ -881,6 +881,15 @@ export function applyFor(wb: Workbench, entryId: string, ops: Op[], now: string,
   return { wb: setEntry(next, entryId, { tell, on: stay ? undefined : was?.on ?? on, spaceId: stay ? was.spaceId : x?.spaceId ?? was?.spaceId, undone: undefined }), tell: did };
 }
 
+/** 回应里提到刚结束的那件：它从眼前消失了，要叫得出名字，又不能长到把“接着是”挤没 */
+const short = (say: string) => ([...say].length > 24 ? `${[...say].slice(0, 24).join("").trimEnd()}…` : say);
+
+/** 撤的是什么：只留第一句，去掉“已”。“已撤销：任务已完成”会读成任务完成了。引号里的名字不动 */
+function whatWas(tell: string): string {
+  let cut = false;
+  return tell.match(/^(?:「[^」]*」|[^，。])*/)![0].replace(/「[^」]*」|已/g, (m) => (m !== "已" || cut ? m : ((cut = true), "")));
+}
+
 /** 退回上一步。结构回到原样，说过的话留着，只标成已撤销 */
 function undo(wb: Workbench): Result {
   const last = wb.changes.at(-1);
@@ -903,5 +912,5 @@ function undo(wb: Workbench): Result {
     return left.length ? { ...e, tell: left.flatMap((c) => c.tell ?? []).join("\n") || e.tell } : { ...e, undone: true };
   });
   if (!next.spaces[next.activeSpaceId]) next.activeSpaceId = Object.values(next.spaces).sort((a, b) => a.pos - b.pos)[0]?.id ?? "";
-  return { wb: next, tell: last.tell ? `已撤销：${last.tell.replaceAll("\n", "；")}` : "已撤销" };
+  return { wb: next, tell: last.tell ? `已撤销：${last.tell.split("\n").map(whatWas).join("；")}` : "已撤销" };
 }
