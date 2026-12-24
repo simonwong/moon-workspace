@@ -1,17 +1,26 @@
-import { ArrowUpToLine, Ban, Ellipsis, FolderInput, FolderMinus, Hourglass } from "lucide-react";
+import { ArrowUpToLine, Ellipsis, FolderInput, FolderMinus } from "lucide-react";
 import { useState } from "react";
 import { dayText, daysBetween, parseWhen, toDay } from "../domain/dates";
 import { KINDS } from "../domain/lifecycle";
-import { type Priority, type Project, type Task, type Workbench, isEnded, isLive, nextOf } from "../domain/model";
+import { type Op, type Priority, type Project, type Task, type TaskState, type Workbench, PRIORITIES, isEnded, isLive, nextOf } from "../domain/model";
 import { deadline, entriesOf, homeOf, isFolded, isFront, quietDays, skipLabel, spacesOf } from "../domain/view";
-import { Button, IconButton, Menu, type MenuItem } from "../ui/controls";
+import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
+import { LEVEL_MARKS, STATE_MARKS } from "../ui/marks";
 import { Segmented } from "../ui/Segmented";
 import { type Open, type Run, Entries, Orb } from "./shared";
 
-const LEVELS: { id: Priority | "normal"; name: string }[] = [{ id: "high", name: "高" }, { id: "normal", name: "中" }, { id: "low", name: "低" }];
-const STATE = { candidate: "候选任务", proposed: "提议", open: "进行中", waiting: "等待中", done: "已完成", declined: "已跳过", dropped: "已放弃" };
+const LEVELS = [["none", "没定", LEVEL_MARKS.none] as const, ...(["urgent", "high", "medium", "low"] as const).map((id) => [id, PRIORITIES[id], LEVEL_MARKS[id]] as const)];
+const STATE: Record<TaskState, string> = { candidate: "候选", proposed: "提议", open: "进行中", waiting: "等待中", done: "已完成", declined: "已跳过", dropped: "已放弃" };
+const state = (id: TaskState) => [id, STATE[id], STATE_MARKS[id]] as const;
+/** 选了另一个状态，等于做哪件事。等待先写“对方”、一周后回访，下面都能改 */
+const toState = (t: Task, to: TaskState): Op =>
+  !isLive(t) ? { do: "reopen", id: t.id, to: to === "open" ? "open" : "candidate" }
+  : to === "candidate" ? { do: "defer", id: t.id }
+  : to === "open" ? { do: t.state === "waiting" ? "arrived" : "accept", id: t.id }
+  : to === "waiting" ? { do: "wait", id: t.id, on: "对方", days: 7 }
+  : { do: to === "done" ? "finish" : "drop-task", id: t.id };
 
 const DAY_HINT = "可以写“周五前”“8 月 3 日”“3 天后”";
 
@@ -27,13 +36,15 @@ export function TaskView({ wb, t, now, run, open }: { wb: Workbench; t: Task; no
   const readable = (v: string) => (v && !parseWhen(v, now) ? `没看懂这个日子，${DAY_HINT}` : undefined);
   const ahead = (v: string) => (!v ? "写一个回访的日子" : readable(v) ?? (parseWhen(v, now)!.when.to > toDay(now) ? undefined : "回访的日子要在今天以后"));
   const wait = (on: string, until: string) => run({ do: "wait", id: t.id, on, days: Math.max(0, daysBetween(toDay(now), until)) });
+  /** 提议、已跳过不能选回去，只在正是它时列出来 */
+  const states = live
+    ? [...(t.state === "proposed" ? [state("proposed")] : []), ...(["candidate", "open", "waiting", "done", "dropped"] as const).map(state)]
+    : [...(["candidate", "open"] as const).map(state), state(t.state)];
   const menu: MenuItem[] = [
     ...(t.state === "open" && !isFront(wb, t, now) ? [{ label: "先做这件", icon: ArrowUpToLine, onSelect: () => run({ do: "lead", id: t.id }) }] : []),
-    ...(t.state !== "waiting" ? [{ label: "转为等待，一周后回访", icon: Hourglass, onSelect: () => run({ do: "wait", id: t.id, on: "对方", days: 7 }) }] : []),
     ...homes.map((x) => ({ label: `归入 ${nameOf(x)}`, icon: FolderInput, onSelect: () => run({ do: "assign", id: t.id, projectId: x.id }) })),
     ...(p ? [{ label: "改为独立任务", icon: FolderMinus, onSelect: () => run({ do: "assign", id: t.id }) }] : []),
     ...(!p ? spacesOf(wb).filter((s) => s.id !== t.spaceId).map((s) => ({ label: `移到${s.name}空间`, icon: FolderInput, onSelect: () => run({ do: "move-space", id: t.id, spaceId: s.id }) })) : []),
-    { label: "放弃", icon: Ban, risk: true, onSelect: () => run({ do: "drop-task", id: t.id }) },
   ];
   return (
     <section className="scene" data-layout="task">
@@ -42,25 +53,20 @@ export function TaskView({ wb, t, now, run, open }: { wb: Workbench; t: Task; no
       <div className="task" data-clear="24" data-band>
         <p className="source">
           {p ? <button type="button" className="pick" onClick={() => open("project", p.id)}>{p.name}</button> : "独立任务"}
-          <span>{folded ? `已收起，${quietDays(wb, t, now)} 天没动静` : STATE[t.state]}</span>
+          {folded && <span>已收起，{quietDays(wb, t, now)} 天没动静</span>}
         </p>
         <h1>{live ? <Editable label="任务" value={t.say} hint="写一句任务" onSave={(say) => say && run({ do: "edit-task", id: t.id, patch: { say } })} /> : t.say}</h1>
         <dl>
-          <dt>完成标准</dt>
-          <dd>{live ? <Editable label="完成标准" value={t.done} hint="写一句怎样算完成" onSave={(done) => run({ do: "edit-task", id: t.id, patch: { done: done || undefined } })} /> : (t.done ?? "没有写")}</dd>
+          <dt>状态</dt>
+          <dd>{p && isEnded(p) ? STATE[t.state] : <Select label="状态" hot="s" digits={t.state === "proposed" ? 0 : 1} items={states} value={t.state} onPick={(to) => run(toState(t, to))} />}</dd>
           {live && (
             <>
               <dt>优先级</dt>
-              <dd>
-                <Segmented
-                  label="优先级"
-                  items={LEVELS}
-                  value={t.priority ?? "normal"}
-                  onPick={(v) => v !== (t.priority ?? "normal") && run({ do: "edit-task", id: t.id, patch: { priority: v === "normal" ? undefined : v } })}
-                />
-              </dd>
+              <dd><Select label="优先级" hot="p" digits={0} items={LEVELS} value={t.priority ?? "none"} onPick={(v: Priority | "none") => run({ do: "edit-task", id: t.id, patch: { priority: v === "none" ? undefined : v } })} /></dd>
             </>
           )}
+          <dt>完成标准</dt>
+          <dd>{live ? <Editable label="完成标准" value={t.done} hint="写一句怎样算完成" onSave={(done) => run({ do: "edit-task", id: t.id, patch: { done: done || undefined } })} /> : (t.done ?? "没有写")}</dd>
           <dt>执行者</dt>
           <dd>
             {live ? (
@@ -126,7 +132,7 @@ export function TaskView({ wb, t, now, run, open }: { wb: Workbench; t: Task; no
           )}
           {!live && !(p && isEnded(p)) && <Button digit={1} onClick={() => run({ do: "reopen", id: t.id })}>恢复</Button>}
           {entriesOf(wb, t.id).length > 0 && <Button tone="ghost" widest="收起原话" aria-expanded={said} onClick={() => setSaid(!said)}>{said ? "收起原话" : "看原话"}</Button>}
-          {live && (
+          {live && menu.length > 0 && (
             <Menu items={menu} up>
               {(toggle, on) => <IconButton label="更多操作" icon={Ellipsis} aria-haspopup="menu" aria-expanded={on} onClick={toggle} />}
             </Menu>

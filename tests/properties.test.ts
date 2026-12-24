@@ -28,7 +28,7 @@ const KS = [
   "wait", "happen", "happen", "happen", "set-stage", "pause", "resume", "keep", "reopen", "end", "move-space", "lead", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
 ];
 const raw: fc.Arbitrary<Raw> = fc.record({ k: fc.constantFrom(...KS), a: n, b: n, t: text, d: draft, on: fc.constantFrom(...events), kind: fc.constantFrom(...kinds) });
-const level = (i: number) => ([undefined, "high", "low"] as const)[i % 3];
+const level = (i: number) => ([undefined, "high", "low", "urgent", "medium"] as const)[i % 5];
 const pick = <T extends { id: string }>(rows: T[], i: number) => rows[i % Math.max(rows.length, 1)]?.id ?? "none";
 
 /** 一半有日子：过了的、今天、几天后 */
@@ -38,7 +38,7 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
   const spaceId = pick(spaces, r.a);
   const p = pick(Object.values(wb.projects), r.a);
   const q = wb.projects[p];
-  const want: Record<string, string[]> = { accept: ["proposed", "candidate"], decline: ["proposed"], defer: ["open"], arrived: ["waiting"] };
+  const want: Record<string, string[]> = { accept: ["proposed", "candidate"], decline: ["proposed"], defer: ["open", "waiting", "proposed"], arrived: ["waiting"] };
   const t = pick(Object.values(wb.tasks).filter((x) => (want[r.k] ? want[r.k]!.includes(x.state) : isLive(x))), r.b);
   switch (r.k) {
     case "space": return { do: "space", name: r.t, text: r.t, advice: r.b % 4 > 0 };
@@ -64,7 +64,7 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
     case "happen": { const moves = q ? LIFECYCLES[q.kind].find((s) => s.id === q.stage)!.moves : []; return { do: "happen", id: p, on: r.b % 5 && moves.length ? moves[r.b % moves.length]!.on : r.on, text: r.t }; }
     case "set-stage": return { do: "set-stage", id: p, stage: q ? LIFECYCLES[q.kind][r.b % LIFECYCLES[q.kind].length]!.id : "none" };
     case "pause": case "resume": case "keep": return { do: r.k, id: p, text: r.k === "keep" ? undefined : r.t };
-    case "reopen": return { do: "reopen", id: r.b % 2 ? p : pick(Object.values(wb.tasks).filter((x) => !isLive(x)), r.a) };
+    case "reopen": return { do: "reopen", id: r.b % 2 ? p : pick(Object.values(wb.tasks).filter((x) => !isLive(x)), r.a), to: ([undefined, "candidate", "open"] as const)[r.a % 3] };
     case "end": return { do: "end", id: p, how: r.b % 2 ? "completed" : "dropped", text: r.t };
     case "move-space": return { do: "move-space", id: r.b % 2 ? p : t, spaceId };
     case "lead": return { do: "lead", id: r.b % 2 ? p : t, from: r.a % 3 ? undefined : addDays(toDay(new Date(now)), r.a % 5), high: r.a % 2 > 0 };

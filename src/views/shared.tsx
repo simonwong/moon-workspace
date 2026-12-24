@@ -5,6 +5,7 @@ import type { Trouble } from "../domain/store";
 import { type Answer, entriesOf } from "../domain/view";
 import type { Sync } from "../mygo";
 import { Button, Menu } from "../ui/controls";
+import { LEVEL_MARKS } from "../ui/marks";
 
 /** 做不成就返回原因 */
 export type Run = (op: Op) => string | undefined;
@@ -28,9 +29,11 @@ export function Orb({ id, density, current = false, linked = false, className }:
   );
 }
 
-/** 只标高和低，中是平常的，不写 */
+/** 定了才标，没定的不画 */
 export function Level({ task }: { task: Task }) {
-  return task.priority ? <small className="level" data-level={task.priority} title={`优先级${PRIORITIES[task.priority]}`}><span className="sr">优先级</span>{PRIORITIES[task.priority]}</small> : null;
+  if (!task.priority) return null;
+  const Mark = LEVEL_MARKS[task.priority];
+  return <small className="level" data-level={task.priority} title={`优先级${PRIORITIES[task.priority]}`}><Mark size={14} /><span className="sr">优先级{PRIORITIES[task.priority]}</span></small>;
 }
 
 interface NoticeRun { onUndo: () => void; onAsTask: (op: Op) => void; onLead: (id: string) => void }

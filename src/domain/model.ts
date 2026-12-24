@@ -43,8 +43,8 @@ export interface Project {
 }
 /** open 是进行中，一个项目可以同时有好几件；排在最前的那件叫下一步，见 underwayOf */
 export type TaskState = "candidate" | "proposed" | "open" | "waiting" | "done" | "declined" | "dropped";
-/** 不写就是中 */
-export type Priority = "high" | "low";
+/** 五档，和 Linear 一样；不写是没定，排先后时和中一样 */
+export type Priority = "urgent" | "high" | "medium" | "low";
 export interface Task {
   id: string; spaceId: string; projectId?: string;
   say: string; done?: string; owner: Owner; state: TaskState;
@@ -111,7 +111,8 @@ export interface Workbench {
 }
 export type Activity = "doing" | "waiting" | "deciding" | "paused" | "ended";
 
-export const PRIORITIES = { high: "高", normal: "中", low: "低" } as const;
+export const PRIORITIES: Record<Priority, string> = { urgent: "紧急", high: "高", medium: "中", low: "低" };
+const WEIGHT: Record<Priority, number> = { urgent: 2, high: 1, medium: 0, low: -1 };
 
 /** 能撤销多少步。再往前的丢掉，免得越存越大 */
 export const MAX_CHANGES = 500;
@@ -133,7 +134,7 @@ export type Op =
   | { do: "drop-area"; id: string }
   | { do: "project"; spaceId: string; areaId?: string; name: string; kind: Kind; stage?: string; text?: string; first?: TaskInput }
   | { do: "edit-project"; id: string; patch: Partial<Pick<Project, "name" | "goal" | "stop" | "areaId" | "kind" | "links" | "memo">>; text?: string }
-  | { do: "task"; spaceId: string; projectId?: string; draft: TaskInput; text?: string; /** true 放进候选，false 马上开始；不填就看手上有没有在做的，优先级高的直接开始 */ later?: boolean; /** 急事：直接开始，排到最前 */ urgent?: boolean }
+  | { do: "task"; spaceId: string; projectId?: string; draft: TaskInput; text?: string; /** true 放进候选，false 马上开始；不填就看手上有没有在做的，标了高和紧急的直接开始 */ later?: boolean }
   | { do: "edit-task"; id: string; patch: Partial<Pick<Task, "say" | "done" | "owner" | "priority" | "when">>; text?: string }
   | { do: "assign"; id: string; projectId?: string }
   | { do: "note"; on?: string; text: string; /** 没听明白时，要怎么说才行 */ hint?: string }
@@ -143,7 +144,8 @@ export type Op =
   | { do: "wait"; id: string; on: string; days: number; text?: string }
   | { do: "happen"; id: string; on: string; text?: string }
   | { do: "set-stage"; id: string; stage: string }
-  | { do: "pause" | "resume" | "keep" | "reopen"; id: string; text?: string }
+  | { do: "pause" | "resume" | "keep"; id: string; text?: string }
+  | { do: "reopen"; id: string; /** 任务恢复成候选还是进行中；不填就看它是怎么结束的 */ to?: "candidate" | "open"; text?: string }
   | { do: "end"; id: string; how: "completed" | "dropped"; text?: string }
   | { do: "move-space"; id: string; spaceId: string; text?: string }
   | { do: "lead"; id: string; /** 从哪天起，不填就是现在 */ from?: string; /** 说的是“优先级最高”，顺带标高 */ high?: boolean; text?: string }
@@ -168,7 +170,7 @@ export function tasksOf(wb: Workbench, projectId: string): readonly Task[] {
   }
   return groups.get(projectId) ?? NONE;
 }
-export const weight = (t?: { priority?: Priority }) => (t?.priority === "high" ? 1 : t?.priority === "low" ? -1 : 0);
+export const weight = (t?: { priority?: Priority }) => (t?.priority ? WEIGHT[t.priority] : 0);
 /** 一共几件事，说给人听 */
 const count = (projects: number, tasks: number) => [projects && `${projects} 个项目`, tasks && `${tasks} 个独立任务`].filter(Boolean).join("、");
 /** 日子有多近：2 是今天到期，1 是前后三天内，0 是还早、过了更久，或没有日子 */
@@ -181,16 +183,16 @@ export function soon(t: { when?: When } | undefined, today: string): 0 | 1 | 2 {
 }
 export const pickedAt = (t: Task) => t.picked ?? t.at;
 
-/** 你说了先做、现在还算数的那几件，和说的时间。普通的一件，后来有别的标了高，就先让给标高的 */
+/** 你说了先做、现在还算数的那几件，和说的时间。后来有别的标了高或紧急，比它要紧，就先让给那件 */
 function leads(wb: Workbench, spaceId: string, today: string): Map<string, string> {
   const at = new Map<string, string>();
-  let raised = "";
+  const raised: Task[] = [];
   for (const t of Object.values(wb.tasks)) {
     if (t.spaceId !== spaceId || t.state !== "open") continue;
     if (t.first && toDay(new Date(t.first)) <= today) at.set(t.id, t.first);
-    if (weight(t) > 0 && pickedAt(t) > raised) raised = pickedAt(t);
+    if (weight(t) > 0) raised.push(t);
   }
-  for (const [id, first] of at) if (weight(wb.tasks[id]) < 1 && raised > first) at.delete(id);
+  for (const [id, first] of at) if (raised.some((t) => weight(t) > weight(wb.tasks[id]) && pickedAt(t) > first)) at.delete(id);
   return at;
 }
 /** 比先后时逐项看，前一项一样才看下一项。首页、项目页、发给 AI 的都用这一个 */
@@ -363,11 +365,9 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       setProject(id, { paused: undefined });
       return;
     }
-    // 你说了要先修，修的事就直接开始，排到最前
+    // 你说了要先修，修的事就直接开始，算紧急
     if (urgent && m?.propose) {
-      const { id: fix } = newTask(p.spaceId, id, { ...m.propose, priority: "high" }, "candidate");
-      start(fix);
-      setTask(fix, { first: now });
+      start(newTask(p.spaceId, id, { ...m.propose, priority: "urgent" }, "candidate").id);
     } else propose(id, m?.propose);
   };
   const after = (id: string) => {
@@ -502,11 +502,10 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       if (p && isEnded(p)) return no(`「${p.name}」已结束，不能再加任务`);
       if (!next.spaces[op.spaceId] || (p && p.spaceId !== op.spaceId)) return no("空间对不上");
       // 手上有事就先放候选；要紧的、三天内到日子的直接开始。暂停着的项目不替你恢复
-      const later = op.urgent ? false : op.later ?? (!!p && (!!p.paused || (!!first(p.id) && weight(op.draft) < 1 && !soon(op.draft, today))));
+      const later = op.later ?? (!!p && (!!p.paused || (!!first(p.id) && weight(op.draft) < 1 && !soon(op.draft, today))));
       const t = newTask(op.spaceId, op.projectId, op.draft, "candidate");
       say(op.text, t.id);
       if (!later) start(t.id);
-      if (op.urgent) setTask(t.id, { first: now });
       return ok(later ? `已加入候选任务${p?.paused ? "，项目还暂停着" : ""}` : p ? started(t.id) : "已记为独立任务");
     }
     case "edit-task": {
@@ -519,12 +518,15 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       // 说法换了就是另一件事，做完它不再等于发生了那个阶段事件
       if (op.patch.say && op.patch.say !== t.say) setTask(t.id, { fires: undefined });
       if ("priority" in op.patch) {
-        if (priority !== t.priority) setTask(t.id, { picked: now });
+        // 没定和中一样重，互相换不用重新排
+        if (weight({ priority }) !== weight(t)) setTask(t.id, { picked: now });
         // 后说了不急，前面那句“先做它”就不算了
         if (priority === "low") setTask(t.id, { first: undefined });
-        const idle = priority === "high" && (t.state === "candidate" || t.state === "proposed");
-        const [top] = priority === "high" && t.state === "open" ? turnOf(next, t.spaceId, today) : [];
-        return ok(`优先级已改为${PRIORITIES[priority ?? "normal"]}${idle ? "，还没开始" : top && top.id !== t.id ? `，排在「${top.say}」后面` : ""}`);
+        const raised = weight({ priority }) > 0;
+        const idle = raised && (t.state === "candidate" || t.state === "proposed");
+        const [top] = raised && t.state === "open" ? turnOf(next, t.spaceId, today) : [];
+        if (!priority) return ok("已去掉优先级");
+        return ok(`优先级已改为${PRIORITIES[priority]}${idle ? "，还没开始" : top && top.id !== t.id ? `，排在「${top.say}」后面` : ""}`);
       }
       if ("when" in op.patch) return ok(when ? `日期已改为 ${dayText(when.to, new Date(now))}` : "已去掉日期");
       return ok(t.fires && !next.tasks[t.id]!.fires ? "已更新任务，完成它不再带着项目换阶段" : "已更新任务");
@@ -561,9 +563,9 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
     }
     case "defer": {
       const t = next.tasks[op.id];
-      if (t?.state !== "open") return no("这个任务不在进行");
+      if (!t || !isLive(t) || t.state === "candidate") return no("这个任务已经在候选里");
       say(op.text, t.id);
-      setTask(t.id, { state: "candidate", first: undefined });
+      setTask(t.id, { state: "candidate", first: undefined, pooled: undefined, wait: undefined });
       return ok("已放回候选任务");
     }
     case "drop-task": {
@@ -664,11 +666,11 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       if (on && was && last && t.state === "done" && t.fires && last.at === t.closedAt && last.stage === on.stage && LIFECYCLES[on.kind].some((s) => s.id === was.stage)) {
         withdraw(on.id);
         setProject(on.id, { stage: was.stage, since: was.at, visits: on.visits.slice(0, -1) });
-        start(t.id);
+        if (op.to !== "candidate") start(t.id);
         return ok(`任务已恢复，「${on.name}」退回「${stageOf(on.kind, was.stage).name}」`);
       }
       // 点错了完成的，接着做；放弃过的，手上有别的事就先放进候选。项目暂停着，就不替你开始
-      if (on && (on.paused || (t.state !== "done" && first(on.id)))) return ok("已恢复到候选任务");
+      if (op.to ? op.to === "candidate" : on && (on.paused || (t.state !== "done" && first(on.id)))) return ok("已恢复到候选任务");
       start(t.id);
       return ok(on ? `任务已恢复，${started(t.id)}` : "任务已恢复");
     }
@@ -701,7 +703,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       if (t.state !== "open" || next.projects[t.projectId ?? ""]?.paused) start(t.id);
       const later = op.from !== undefined && op.from > today;
       // 从以后哪天起的，到那天再提前，现在还照原来的先后
-      setTask(t.id, { seen: now, first: later ? dayStart(op.from!) : now, ...(op.high && !later && t.priority !== "high" && { priority: "high", picked: now }) });
+      setTask(t.id, { seen: now, first: later ? dayStart(op.from!) : now, ...(op.high && !later && weight(t) < 1 && { priority: "high", picked: now }) });
       return ok(later ? `${dayText(op.from!, new Date(now))}起先做「${t.say}」` : `接下来先做「${t.say}」`);
     }
     case "remember": {

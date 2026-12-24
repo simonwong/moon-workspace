@@ -298,6 +298,9 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
       } else if (/^[1-9]$/.test(e.key) && !mod && !e.altKey && !chat && query === null && !(e.target instanceof HTMLElement && e.target.closest("input, textarea, .menu, .segmented"))) {
         // 不用鼠标也能回答：数字对应第几个按钮
         document.querySelector<HTMLButtonElement>(`main [data-digit="${e.key}"]`)?.click();
+      } else if (/^[ps]$/.test(key) && !mod && !e.altKey && !chat && query === null && !(e.target instanceof HTMLElement && e.target.closest("input, textarea, .menu"))) {
+        // 和 Linear 一样：P 改优先级，S 改状态
+        document.querySelector<HTMLButtonElement>(`main [data-key="${key}"]`)?.click();
       } else if (e.key === "Escape" && !composing(e)) {
         if (sheet) closeSheet();
         else if (chat) {

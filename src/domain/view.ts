@@ -122,7 +122,7 @@ export function reasonOf(wb: Workbench, a: Task, among: readonly Task[], today: 
   const next = among[among.indexOf(a) + 1];
   if (!next || !among.includes(a)) return "";
   const by = inTurn(wb, a.spaceId, today).why(a, next)!;
-  return by === "level" && weight(a) < 1 ? "别的都不急" : by === "since" ? (pickedAt(a) === pickedAt(next) ? "先记下的" : weight(a) > 0 ? "标高得早" : WHY.since) : WHY[by];
+  return by === "level" && weight(a) !== 1 ? (weight(a) > 1 ? "标了紧急" : "别的都不急") : by === "since" ? (pickedAt(a) === pickedAt(next) ? "先记下的" : weight(a) > 1 ? "标紧急得早" : weight(a) > 0 ? "标高得早" : WHY.since) : WHY[by];
 }
 
 /** 项目里等人、等回访等到日子的那一问。过了日子的任务排在它后面问 */

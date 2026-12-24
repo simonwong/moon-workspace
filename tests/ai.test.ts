@@ -56,11 +56,11 @@ describe("照 AI 说的改", () => {
     expect(nextOf(r.wb, p.id)?.say).toBe("买域名");
   });
   test("改优先级、并着开始，清单里说清楚", () => {
-    const r = go({ do: "add_task", project: "甲应用", say: "修闪退", later: false, priority: "high" }, { do: "edit_task", id: "补上邮箱", priority: "low" }, { do: "edit_task", id: b.hair, priority: "high" }, { do: "edit_task", id: b.hair, priority: "normal" });
+    const r = go({ do: "add_task", project: "甲应用", say: "修闪退", later: false, priority: "high" }, { do: "edit_task", id: "补上邮箱", priority: "low" }, { do: "edit_task", id: b.hair, priority: "high" }, { do: "edit_task", id: b.hair, priority: "normal" }, { do: "edit_task", id: "补上邮箱", priority: "none" });
     if (!r.ok) throw new Error(r.why);
-    expect(r.says).toEqual(["甲应用：开始「修闪退」，优先级高", "任务「补上邮箱」：优先级改为低", "任务「剪头发」：优先级改为高", "任务「剪头发」：优先级改为中"]);
-    expect(underwayOf(r.wb, b.app, "2026-12-22").map((t) => [t.say, t.priority])).toEqual([["修闪退", "high"], ["补上邮箱", "low"]]);
-    expect(r.wb.tasks[b.hair]!.priority).toBeUndefined();
+    expect(r.says).toEqual(["甲应用：开始「修闪退」，优先级高", "任务「补上邮箱」：优先级改为低", "任务「剪头发」：优先级改为高", "任务「剪头发」：优先级改为中", "任务「补上邮箱」：去掉优先级"]);
+    expect(underwayOf(r.wb, b.app, "2026-12-22").map((t) => [t.say, t.priority])).toEqual([["修闪退", "high"], ["补上邮箱", undefined]]);
+    expect(r.wb.tasks[b.hair]!.priority).toBe("medium");
   });
   test("新加的写了高、没写放哪，就直接开始", () => {
     const r = go({ do: "add_task", project: "甲应用", say: "修闪退", priority: "high" });

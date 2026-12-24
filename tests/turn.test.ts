@@ -3,7 +3,7 @@ import { type Change, plan } from "../src/ai/changes";
 import { brief, historyOf } from "../src/ai/context";
 import { addDays, daysBetween, toDay } from "../src/domain/dates";
 import { listen } from "../src/domain/listen";
-import { type Op, type Workbench, ASK_AGAIN, answer, apply, ask, empty, turnOf } from "../src/domain/model";
+import { type Op, type Task, type Workbench, ASK_AGAIN, answer, apply, ask, empty, turnOf } from "../src/domain/model";
 import { homeOf, lineOf, reasons } from "../src/domain/view";
 
 /** 先后和日子。时间都是给定的，从 2026-12-24（周四）上午起 */
@@ -18,7 +18,7 @@ const on = (n: number) => ({ text: `${n} 天后`, from: toDay(day(n)), to: toDay
 const home = (wb: Workbench, n = 0) => homeOf(wb, wb.spaces[wb.activeSpaceId]!, day(n));
 const top = (wb: Workbench, n = 0) => { const h = home(wb, n); return [h.hero?.task?.say, h.why]; };
 const order = (wb: Workbench, n = 0) => turnOf(wb, wb.activeSpaceId, toDay(day(n))).map((t) => t.say);
-const level = (wb: Workbench, say: string, priority: "high" | "low" | undefined, n = 0) => act(wb, { do: "edit-task", id: id(wb, say), patch: { priority } }, n);
+const level = (wb: Workbench, say: string, priority: Task["priority"], n = 0) => act(wb, { do: "edit-task", id: id(wb, say), patch: { priority } }, n);
 
 describe("谁在前，凭什么", () => {
   test("只有一件时不用说理由", () => expect(top(add(start(), "甲"))).toEqual(["甲", ""]));
@@ -123,17 +123,54 @@ describe("先做这件", () => {
     const back = act(act(wb, { do: "defer", id: id(wb, "想法") }, 2), { do: "accept", id: id(wb, "想法") }, 3);
     expect(top(back, 3)[0]).toBe("甲");
   });
-  test("急事直接到最前：说闪退了、AI 记的急事都是", () => {
+  test("急事是“紧急”：说闪退了、AI 记的急事都直接开始，排在高前面；都紧急，先来的在前", () => {
     let wb = act(start(), { do: "project", spaceId: start().activeSpaceId, name: "雨声", kind: "app", stage: "review" });
     const p = Object.values(wb.projects)[0]!.id;
     wb = level(add(wb, "甲"), "甲", "high");
     wb = act(act(wb, { do: "happen", id: p, on: "approved" }, 1), { do: "happen", id: p, on: "broken" }, 2);
     expect(home(wb, 2).hero!.project?.name).toBe("雨声");
     const q = ask(wb, wb.activeSpaceId, "服务器挂了", day(3).toISOString());
-    const r = plan(q.wb, wb.activeSpaceId, q.id, [{ do: "add_task", say: "把服务器救回来", urgent: true, priority: "high" }] as Change[], day(3).toISOString());
+    const r = plan(q.wb, wb.activeSpaceId, q.id, [{ do: "add_task", say: "把服务器救回来", priority: "urgent" }] as Change[], day(3).toISOString());
     if (!r.ok) throw new Error(r.why);
-    expect(r.says).toEqual(["加独立任务「把服务器救回来」，排到最前，优先级高"]);
-    expect(top(r.wb, 3)[0]).toBe("把服务器救回来");
+    expect(r.says).toEqual(["加独立任务「把服务器救回来」，优先级紧急"]);
+    expect(order(r.wb, 3)).toEqual(["修复 雨声 的问题并重新提交", "把服务器救回来", "甲"]);
+    expect(top(r.wb, 3)[1]).toBe("标紧急得早");
+  });
+  test("五档：紧急、高、中、低；没定的和中一样重，两个互相换，先后不动", () => {
+    let wb = ["低的", "没定的", "中的", "高的", "急的"].reduce((w, say, i) => add(w, say, i), start());
+    for (const [say, p] of [["低的", "low"], ["中的", "medium"], ["高的", "high"], ["急的", "urgent"]] as const) wb = level(wb, say, p, 5);
+    expect(order(wb, 6)).toEqual(["急的", "高的", "没定的", "中的", "低的"]);
+    expect(top(wb, 6)).toEqual(["急的", "标了紧急"]);
+    expect(order(level(level(wb, "没定的", "medium", 6), "中的", undefined, 7), 8)).toEqual(order(wb, 6));
+    expect(apply(wb, { do: "edit-task", id: id(wb, "高的"), patch: { priority: undefined } }, day(6).toISOString()).tell).toBe("已去掉优先级");
+  });
+  test("先做的本身是高，后来有别的标了紧急，也让给它", () => {
+    const base = add(add(start(), "甲", 0, { priority: "high" }), "乙");
+    const wb = act(base, { do: "lead", id: id(base, "甲") }, 1);
+    expect(top(level(wb, "乙", "high", 2), 2)[0]).toBe("甲");
+    expect(top(level(wb, "乙", "urgent", 2), 2)).toEqual(["乙", "标了紧急"]);
+  });
+  test("怎么说算哪一档", () => {
+    const wb = add(start(), "买机票");
+    const heard = (said: string) => { const { op } = listen(wb, said, day(0)); return op.do === "edit-task" ? ["priority" in op.patch, op.patch.priority] : op.do; };
+    for (const [said, want] of [["买机票很急", "urgent"], ["买机票优先级紧急", "urgent"], ["买机票优先级高", "high"], ["买机票优先级中", "medium"], ["买机票不急", "low"], ["买机票去掉优先级", undefined]] as const)
+      expect([said, heard(said)]).toEqual([said, [true, want]]);
+  });
+  test("状态想换哪个就换哪个：在等的、提议的能放回候选；做完的能恢复成候选或进行中", () => {
+    const { wb: base, id: p } = project(start(), "网站");
+    const t = id(base, "网站第一件");
+    const waiting = act(base, { do: "wait", id: t, on: "对方", days: 7 }, 1);
+    expect(act(waiting, { do: "defer", id: t }, 2).tasks[t]).toMatchObject({ state: "candidate", wait: undefined });
+    const asked = act(waiting, { do: "defer", id: t }, 2);
+    const proposed = { ...asked, tasks: { ...asked.tasks, [t]: { ...asked.tasks[t]!, state: "proposed" as const, pooled: true } } };
+    expect(act(proposed, { do: "defer", id: t }, 2).tasks[t]).toMatchObject({ state: "candidate", pooled: undefined });
+    const done = act(base, { do: "finish", id: t }, 1);
+    expect(act(done, { do: "reopen", id: t, to: "candidate" }, 2).tasks[t]!.state).toBe("candidate");
+    expect(act(done, { do: "reopen", id: t, to: "open" }, 2).tasks[t]!.state).toBe("open");
+    // 手上有别的事时，放弃过的不填就回候选，说了进行中就开始
+    const busy = add(act(base, { do: "drop-task", id: t }, 1), "另一件", 1, {}, p);
+    expect(act(busy, { do: "reopen", id: t }, 2).tasks[t]!.state).toBe("candidate");
+    expect(act(busy, { do: "reopen", id: t, to: "open" }, 2).tasks[t]!.state).toBe("open");
   });
 });
 

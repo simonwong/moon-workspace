@@ -70,12 +70,12 @@ export async function daily(url: string, ok: Check) {
       ok(`按钮写着自己的数字：${digit}`, digit.startsWith("1,2") && (await ev("document.querySelector('[data-digit=\"1\"]').title === '按 1'")));
       await ev("document.querySelector('.segmented [aria-pressed]').focus()");
       await key("1", 49);
-      ok("焦点在切换上时，数字不当回答", (await ev<string>("document.querySelector('.source').textContent")).includes("进行中"));
+      ok("焦点在切换上时，数字不当回答", (await ev<string>("document.querySelector('[data-key=s]').textContent")) === "进行中");
       await ev("document.getElementById('chat-button').click()");
       await until("document.querySelector('.chat-panel').dataset.open === 'true'");
       await ev("document.activeElement.blur()");
       await key("1", 49);
-      ok("对话开着时，数字不当回答", (await ev<string>("document.querySelector('.source').textContent")).includes("进行中"));
+      ok("对话开着时，数字不当回答", (await ev<string>("document.querySelector('[data-key=s]').textContent")) === "进行中");
       await esc();
       await ev("document.activeElement.blur()");
       await key("1", 49);
@@ -161,7 +161,7 @@ export async function daily(url: string, ok: Check) {
       ok(`说得出收起多久：${await ev("document.querySelector('.source').textContent")}`, (await ev<string>("document.querySelector('.source').textContent")).includes("已收起，70 天没动静"));
       await page.shot("日常-收起");
       await click("继续");
-      ok("继续以后不再收起", await until("document.querySelector('.source').textContent.includes('进行中')"));
+      ok("继续以后不再收起", await until("document.querySelector('[data-key=s]').textContent === '进行中' && !document.querySelector('.source').textContent.includes('已收起')"));
       await click("日期");
       await page.type("随便写的");
       await page.enter();
@@ -176,7 +176,9 @@ export async function daily(url: string, ok: Check) {
       const menu = await ev<string>("[...document.querySelectorAll('.menu [role^=menuitem]')].map((b) => b.textContent).join()");
       ok("同名的项目分得清", menu.includes("归入 记账（独立开发）") && menu.includes("归入 记账（站点）") && menu.includes("归入 相册"));
       ok("已经在最前面的，不再给“先做这件”", !menu.includes("先做这件") && !menu.includes("排到"));
-      await click("转为等待");
+      await page.esc();
+      await click("状态：进行中");
+      await click("等待中");
       await click("在等：对方");
       await ev("document.activeElement.select()");
       await page.type("修理铺");
