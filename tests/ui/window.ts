@@ -14,7 +14,7 @@ export function inWindow(data: Workbench, { wait = 600, connected = false, empty
   // 测试里拨的开关：存不上的原因、别的 Mac 更新了、叫过哪些
   // ai 里排着 AI 接下来几轮怎么答，每轮 { parts, end } 或 { status, message }；没排就说那句现成的
   // plan 是它排的今天：一串 [任务里的几个字, 理由]；没给就排不成。asked 是问过几次
-  const go = (globalThis.go = { broken: "", newer: false, calls: [], ai: [], told: [], plan: ${JSON.stringify(plan)}, fold: ${JSON.stringify(fold)}, asked: 0 });
+  const go = (globalThis.go = { broken: "", newer: false, calls: [], ai: [], told: [], sent: "", plan: ${JSON.stringify(plan)}, fold: ${JSON.stringify(fold)}, asked: 0 });
   const sync = { state: "ok", from: "", at: ${JSON.stringify(day(0))}, why: "", since: "", bad: "" };
   const answers = {
     "Service.Load": () => ({ rev, rows: ${JSON.stringify(diff(null, data).put)}, waiting: rev ? "" : ${JSON.stringify(empty)} }),
@@ -48,7 +48,7 @@ export function inWindow(data: Workbench, { wait = 600, connected = false, empty
     if (!url.startsWith("ai://")) return real(to, init);
     const body = String(init?.body ?? (await to.text?.()) ?? "");
     const sorting = body.includes("挑出今天最该先做的几件");
-    if (sorting) go.asked++;
+    if (sorting) { go.asked++; go.sent = body; }
     const idOf = (say) => new RegExp("\\\\[(x\\\\d+)\\\\]「[^」]*" + say).exec(body)?.[1] ?? "没有";
     const sorted = () => ({ parts: [{ text: JSON.stringify({ picks: go.plan.map(([say, why, along]) => ({ with: along, id: idOf(say), why })), fold: go.fold.map(idOf) }) }], end: "STOP" });
     const turn = !sorting ? go.ai.shift() : go.plan ? sorted() : { status: 503, message: "忙" };

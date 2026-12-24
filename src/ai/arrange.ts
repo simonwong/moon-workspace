@@ -9,6 +9,7 @@ import { FILTERED } from "./model";
 
 const HOW = `从用户的工作台里挑出今天最该先做的几件，按先后排好。用户打开首页只看你排的，用来决定接下来做什么。
 怎么挑
+- 写了「这个空间的背景」的，先照它想：什么对用户要紧、有多少时间、哪些可以放一放。挑几件、收不收也照着它。
 - 只从「能挑的」里挑。挑几件由你定，最多 ${MOST} 件，挑中的都会写在首页上。看今天有多忙：值得今天做的不够就少挑，已经很满就不再加有空才做的，不凑数。
 - 第一件最要紧：做了它，别的事能接着往下走，或者今天不做就晚了。
 - 用户标的优先级、说过先做的、日子、长期记住的都要照顾到。标了紧急的、今天到期的排在前面。
@@ -70,5 +71,5 @@ export async function arrange(wb: Workbench, space: Space, now: Date, to: Return
     debug: false,
   });
   if (filtered) throw new Error(FILTERED);
-  return readPlan(text, wb, space, now);
+  return { ...readPlan(text, wb, space, now), background: space.background };
 }

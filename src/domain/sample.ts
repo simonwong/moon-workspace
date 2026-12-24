@@ -16,6 +16,7 @@ export function sample(now = new Date()): Workbench {
   run(3, { do: "task", spaceId: work, draft: { say: "订下周二的会议室" }, text: "下周二要开会，订个会议室" });
 
   const home = run(60, { do: "space", name: "个人" });
+  run(60, { do: "set-background", id: home, background: "白天上班，晚上和周末才有时间。\n今年最想做成的是番茄钟上架，其余的不急。" });
   const solo = run(58, { do: "area", spaceId: home, name: "独立开发" });
   const app = run(50, { do: "project", spaceId: home, areaId: solo, name: "番茄钟", kind: "app", text: "想做一个番茄钟", first: { say: "画出计时页", done: "开始、暂停、结束都有" } });
   run(20, { do: "finish", id: nextOf(wb, app)!.id, text: "计时页画好了" });

@@ -10,6 +10,7 @@ import { Editable } from "../ui/Editable";
 import { composing } from "../ui/keys";
 import { Links } from "../ui/Links";
 import { STATE_MARKS } from "../ui/marks";
+import { MAX_MEMO } from "../domain/memo";
 import { Memo } from "../ui/Memo";
 import { type Open, type Run, Answers, Entries, LEVELS, Level, Orb } from "./shared";
 
@@ -148,7 +149,7 @@ export function ProjectView({ wb, p, now, run, open, onSay, onMindset }: { wb: W
       <div className="project-foot" data-clear="20" data-band>
         <section>
           <h2>说明</h2>
-          <Memo label="说明" value={p.memo} hint="写点背景、约定、别忘了的事" onSave={(memo) => edit({ memo })} />
+          <Memo label="说明" max={MAX_MEMO} value={p.memo} hint="写点背景、约定、别忘了的事" onSave={(memo) => edit({ memo })} />
         </section>
         {(p.stop || stopping) && (
           <section>

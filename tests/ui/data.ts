@@ -62,6 +62,7 @@ export function worst(at = new Date()): Workbench {
   const b = build(at);
   const space = b.run(1200, { do: "space", name: "自媒体与内容运营实验室" });
   for (const name of ["J", "🦊 副业", "Benachrichtigungen", "نور الهدى", "工作", "Đặng Thị Ngọc Hân", "家里"]) b.run(1100, { do: "space", name });
+  b.run(1190, { do: "set-background", id: space, background: `白天上班，晚上九点以后和周末才有时间，每周大约 10 小时。\n**今年只求做成一件**：作品集官网。\n- 站点能放就放，除非 https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e7d6c5b4a?tab=comments&filter=unresolved 又打不开了\n- Benachrichtigungseinstellungen${"Pneumonoultramicroscopicsilicovolcanoconiosis".repeat(2)}\n${"客户的事情优先，自己的东西可以晚一点，但是不能一直拖着不做。".repeat(12)}` });
   // 跳过了提议，下一步空着：候选任务直接做成按钮
   const quiet = b.run(1100, { do: "space", name: "跳过提议" });
   const open = b.run(600, { do: "project", spaceId: quiet, name: "周刊", kind: "ongoing" });

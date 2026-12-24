@@ -8,6 +8,8 @@ export interface Space {
   name: string;
   /** 排第几 */
   pos: number;
+  /** 你写给 AI 的前提：这个空间是怎么回事、眼下什么要紧。每次都带上 */
+  background?: string;
   /** 你早先排过的项目和独立任务的先后，还照着用。现在改先后用“先做这件” */
   order: string[];
 }
@@ -92,6 +94,8 @@ export interface Plan {
   picks: { id: string; born: string; why: string; /** 可以和第一件一起做 */ with?: boolean }[];
   /** 太久没动静的独立任务里，AI 看过以后要收起的。过了今天也照它的，直到下次再排 */
   folded?: { id: string; born: string }[];
+  /** 排的时候背景是怎么写的。后来改了，就得重排 */
+  background?: string;
 }
 
 export type Tables = { spaces: Space; areas: Area; projects: Project; tasks: Task; memories: Memory };
@@ -135,6 +139,8 @@ export const MAX_CHANGES = 500;
 export const MAX_MEMORIES = 40;
 /** 阶段说明每次对话也会带上 */
 export const MAX_NOTE = 200;
+/** 空间的背景，同样每次都带上 */
+export const MAX_BACKGROUND = 1000;
 
 export const empty = (): Workbench => ({
   version: 4, activeSpaceId: "", spaces: {}, areas: {}, projects: {}, tasks: {}, memories: {}, digests: {}, notes: {}, entries: [], changes: [], seq: 0,
@@ -144,6 +150,7 @@ type TaskInput = Draft & { when?: When; aliases?: string[]; priority?: Priority;
 export type Op =
   | { do: "space"; name: string; text?: string }
   | { do: "rename-space"; id: string; name: string }
+  | { do: "set-background"; id: string; /** 空的就是不要了 */ background: string }
   | { do: "space-up" | "remove-space"; id: string }
   | { do: "merge-space"; id: string; into: string }
   | { do: "area"; spaceId: string; name: string; projectId?: string }
@@ -453,6 +460,14 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       put("spaces", s.id, { ...s, name: op.name });
       return ok(`空间已改名为「${op.name}」`);
     }
+    case "set-background": {
+      const s = next.spaces[op.id];
+      if (!s) return no("没有这个空间");
+      const background = op.background.trim() || undefined;
+      if ((background?.length ?? 0) > MAX_BACKGROUND) return no(`背景最多 ${MAX_BACKGROUND} 个字`);
+      put("spaces", s.id, { ...s, background });
+      return ok(background ? `「${s.name}」的背景已保存` : `「${s.name}」的背景已清空`);
+    }
     case "space-up": {
       const all = Object.values(next.spaces).sort((a, b) => a.pos - b.pos);
       const i = all.findIndex((s) => s.id === op.id);
@@ -478,7 +493,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       for (const table of ["areas", "projects", "tasks", "memories"] as const)
         for (const row of Object.values(next[table]))
           if (row.spaceId === from.id) put(table, row.id, into ? ({ ...row, spaceId: into.id } as never) : null);
-      if (into) put("spaces", into.id, { ...into, order: [...into.order, ...from.order] });
+      if (into) put("spaces", into.id, { ...into, background: [into.background, from.background].filter(Boolean).join("\n") || undefined, order: [...into.order, ...from.order] });
       put("spaces", from.id, null);
       // 两边的先后接不上了，重新压
       next.digests = Object.fromEntries(Object.entries(wb.digests).filter(([id]) => id !== from.id && id !== into?.id));

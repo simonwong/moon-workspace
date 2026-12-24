@@ -18,7 +18,7 @@ const CALM_MS = 2000;
 /** 等手停下时，多久看一次 */
 const LOOK_MS = 200;
 
-/** 每个空间每天第一次看首页时，让 AI 排一次，顺带定太久没动静的收不收，排好自己换上。排好之前先照本机的规则。
+/** 每个空间每天第一次看首页时，让 AI 排一次，顺带定太久没动静的收不收，改了空间的背景，再排一次。排好自己换上。排好之前先照本机的规则。
  *  looking 是首页就在眼前，没被别的盖着 */
 export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Workbench>, space: Space, now: Date, { home, looking }: { home: boolean; looking: boolean }, show: (wb: Workbench) => void) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -29,7 +29,7 @@ export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Work
   const moved = useRef(0);
   const seen = useRef("");
   seen.current = looking ? space.id : "";
-  /** 哪天哪个空间已经试过，没排成的不自己再试 */
+  /** 哪天哪个空间、照哪份背景已经试过，没排成的不自己再试 */
   const tried = useRef(new Set<string>());
   useEffect(() => {
     const on = () => void (moved.current = Date.now());
@@ -64,9 +64,11 @@ export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Work
   }, [ready]);
 
   const today = toDay(now);
+  const turn = `${space.id} ${today} ${space.background ?? ""}`;
+  const plan = planOf(box.current, space.id, today);
   const arrange = async () => {
     const { id } = space;
-    tried.current.add(`${id} ${today}`);
+    tried.current.add(turn);
     setBusy(id);
     setReady(null);
     setFailed(({ [id]: _, ...rest }) => rest);
@@ -88,17 +90,17 @@ export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Work
   /** 只有一件能做，就没有先后可排，除非要定它收不收 */
   const doable = turnOf(box.current, space.id, today);
   const can = !!ai.connected && (doable.length > 1 || doable.some((t) => isStale(box.current, t, now)));
-  const due = home && can && !busy && !planOf(box.current, space.id, today) && !tried.current.has(`${space.id} ${today}`);
+  const due = home && can && !busy && (!plan || plan.background !== space.background) && !tried.current.has(turn);
   useEffect(() => {
     if (due) void arrange();
-  }, [due, space.id, today]);
+  }, [due, turn]);
 
   return {
     can,
     /** 哪个空间都算：一次只排一个 */
     running: !!busy || !!ready,
     busy: busy === space.id || ready?.spaceId === space.id,
-    plan: planOf(box.current, space.id, today),
+    plan,
     failed: failed[space.id],
     again: () => void arrange(),
   };
