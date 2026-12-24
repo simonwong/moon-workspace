@@ -21,6 +21,7 @@
 
 ## 再往下看
 
+- [docs/PRODUCT.md](docs/PRODUCT.md)：为什么做成这样，附原话；哪些方案否定过。
 - [GLOSSARY.md](GLOSSARY.md)：项目、任务、空间这些词各指什么。
 - [docs/design-system.md](docs/design-system.md)：界面怎么设计，代码里从哪改。
 - [docs/adr](docs/adr)：几个不容易回头的决定和原因。

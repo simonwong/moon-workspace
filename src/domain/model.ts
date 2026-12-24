@@ -1,5 +1,6 @@
 import { addDays, dayStart, dayText, type When, toDay } from "./dates";
 import { type Draft, KINDS, type Kind, LIFECYCLES, type Move, type Owner, firstStage, stageOf } from "./lifecycle";
+import { type Link, MAX_LINKS, MAX_MEMO, webUrl } from "./memo";
 
 /** 空间 > 领域（可不填）> 项目 > 任务。原话单独一张表，只往后加。用词见 GLOSSARY.md */
 export interface Space {
@@ -25,6 +26,10 @@ export interface Project {
   goal?: string;
   /** 出现什么情况就停 */
   stop?: string;
+  /** 仓库、网站这些地址，只存着给你点开 */
+  links?: Link[];
+  /** 你自己写给自己看的，见 memo.ts */
+  memo?: string;
   /** 活动状态由手上的任务算出来，不另存 */
   stage: string;
   /** 从哪天开始算回访 */
@@ -127,7 +132,7 @@ export type Op =
   | { do: "rename-area"; id: string; name: string }
   | { do: "drop-area"; id: string }
   | { do: "project"; spaceId: string; areaId?: string; name: string; kind: Kind; stage?: string; text?: string; first?: TaskInput }
-  | { do: "edit-project"; id: string; patch: Partial<Pick<Project, "name" | "goal" | "stop" | "areaId" | "kind">>; text?: string }
+  | { do: "edit-project"; id: string; patch: Partial<Pick<Project, "name" | "goal" | "stop" | "areaId" | "kind" | "links" | "memo">>; text?: string }
   | { do: "task"; spaceId: string; projectId?: string; draft: TaskInput; text?: string; /** true 放进候选，false 马上开始；不填就看手上有没有在做的，优先级高的直接开始 */ later?: boolean; /** 急事：直接开始，排到最前 */ urgent?: boolean }
   | { do: "edit-task"; id: string; patch: Partial<Pick<Task, "say" | "done" | "owner" | "priority" | "when">>; text?: string }
   | { do: "assign"; id: string; projectId?: string }
@@ -460,9 +465,28 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       const p = next.projects[op.id];
       if (!p) return no("没有这个项目");
       if (op.patch.areaId && next.areas[op.patch.areaId]?.spaceId !== p.spaceId) return no("领域不在这个空间里");
-      say(op.text, p.id);
       const { kind, ...rest } = op.patch;
+      if (rest.links) {
+        const seen = new Set<string>();
+        const links: Link[] = [];
+        for (const l of rest.links) {
+          const url = webUrl(l.url);
+          if (!url) return no("这不是网址，写成 github.com/… 这样");
+          if (seen.has(url)) return no("已经有这个链接了");
+          seen.add(url);
+          links.push(l.name?.trim() ? { url, name: l.name.trim() } : { url });
+        }
+        if (links.length > MAX_LINKS) return no(`链接最多 ${MAX_LINKS} 个`);
+        rest.links = links.length ? links : undefined;
+      }
+      if (rest.memo !== undefined) {
+        rest.memo = rest.memo.trim() || undefined;
+        if ((rest.memo?.length ?? 0) > MAX_MEMO) return no(`备注最多 ${MAX_MEMO} 个字`);
+      }
+      say(op.text, p.id);
       setProject(p.id, rest);
+      if ("links" in rest) return ok((rest.links?.length ?? 0) < (p.links?.length ?? 0) ? "链接已删除" : "链接已保存");
+      if ("memo" in rest) return ok(rest.memo ? "备注已保存" : "备注已清空");
       if (!kind || kind === p.kind) return ok(`已更新「${op.patch.name ?? p.name}」`);
       // 换了类型就换一套阶段：两边都有的留在原地，回访的日子也不动；没有的从头开始
       const stay = LIFECYCLES[kind].some((s) => s.id === p.stage);
