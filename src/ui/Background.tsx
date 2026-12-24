@@ -1,5 +1,4 @@
-import { Check, Info } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check, ChevronRight, Info } from "lucide-react";
 import type { Task } from "../domain/model";
 import { stamp } from "../domain/dates";
 import type { Planner } from "../usePlan";
@@ -16,69 +15,61 @@ interface Props {
   tidying: boolean;
   /** 已经压成摘要的有几句 */
   folded: number;
-  /** 整理对话为什么没成 */
+  /** 对话为什么没整理成 */
   stuck?: string;
   onOpen: (id: string) => void;
   onContext: () => void;
 }
 
-/** 一件自己在做的事：叫什么，做到哪了 */
-function Job({ name, running, why, state, action, children }: { name: string; running: boolean; why?: string; state: string; action?: ReactNode; children?: ReactNode }) {
-  return (
-    <section>
-      <header>
-        <h3>{name}</h3>
-        {action}
-      </header>
-      <p role="status">
-        {running ? <span className="thinking" aria-hidden="true"><i /><i /><i /></span> : why && <Info size={16} />}
-        <span>{running ? state : why ? `没成：${why}` : state}</span>
-      </p>
-      {children}
-    </section>
-  );
-}
+const Dots = () => <span className="thinking" aria-hidden="true"><i /><i /><i /></span>;
 
-/** 没人问的时候 AI 自己在做什么：排今天的先后，收起旧任务，整理太长的对话 */
+/** 没人问的时候 AI 自己做了什么。主要是今天的先后：第几件、哪件、为什么；收起的旧任务另列。整理对话那句有事才说 */
 export function Background({ planner, find, isTucked, now, tidying, folded, stuck, onOpen, onContext }: Props) {
   const { plan, busy, can, failed } = planner;
-  const all = [...(plan?.picks ?? []), ...(plan?.folded ?? []).map((x) => ({ ...x, why: "" }))];
-  const rows = all.flatMap(({ id, born, why }) => {
-    const t = find({ id, born });
-    return t && (why || isTucked(t)) ? [{ id, why: why || "很久没动静，收起了", t }] : [];
-  });
+  const picks = (plan?.picks ?? []).flatMap((x) => { const t = find(x); return t ? [{ t, why: x.why }] : []; });
+  const tucked = (plan?.folded ?? []).flatMap((x) => { const t = find(x); return t && isTucked(t) ? [t] : []; });
+  const say = busy ? "正在排今天的先后，排好自己换上"
+    : failed ? `没排成：${failed}`
+    : plan ? stamp(plan.at, now)
+    : can ? "今天还没排，先照优先级和日期来"
+    : "能做的不到两件，不用排";
+  const tidy = tidying ? "正在把更早的对话压成摘要" : stuck ? `对话没整理成：${stuck}` : folded ? `更早的 ${folded} 句对话已压成摘要` : "";
   return (
-    <div className="background" role="group" aria-label="后台">
-      <Job
-        name="排今天的先后"
-        running={busy}
-        why={failed}
-        state={busy ? "正在排，排好自己换上" : plan ? `${stamp(plan.at, now)} 排好的` : can ? "今天还没排" : "能做的不到两件，不用排"}
-        action={can && <Button tone="ghost" disabled={busy} onClick={planner.again}>{plan || failed ? "重新排" : "现在排"}</Button>}
-      >
-        {rows.length > 0 && (
-          <ol data-old={busy || undefined}>
-            {rows.map(({ id, why, t }) => {
-              const over = t.state === "done" || t.state === "dropped";
-              return (
-                <li key={id} data-over={over || undefined}>
-                  <button type="button" onClick={() => onOpen(id)}>
-                    <b className="clamp" title={t.say}>{t.say}</b>
-                    <span>{over ? <><Check size={14} />{t.state === "done" ? "做完了" : "不做了"}</> : why}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </Job>
-      <Job
-        name="整理对话"
-        running={tidying}
-        why={stuck}
-        state={tidying ? "正在把更早的压成摘要" : folded ? `更早的 ${folded} 句已压成摘要` : "对话还不长，不用整理"}
-        action={<Button tone="ghost" onClick={onContext}>看上下文</Button>}
-      />
+    <div className="background" role="group" aria-label="今天的安排">
+      <header>
+        <p role="status">{busy ? <Dots /> : failed && <Info size={16} />}<span>{say}</span></p>
+        {can && (plan || !busy) && <Button tone="ghost" disabled={busy} onClick={planner.again}>{plan || failed ? "重新排" : "现在排"}</Button>}
+      </header>
+      {picks.length > 0 && (
+        <ol data-old={busy || undefined}>
+          {picks.map(({ t, why }) => {
+            const over = t.state === "done" || t.state === "dropped";
+            return (
+              <li key={t.id} data-over={over || undefined}>
+                <button type="button" onClick={() => onOpen(t.id)}>
+                  <b className="clamp" title={t.say}>{t.say}</b>
+                  <span>{over ? <><Check size={14} />{t.state === "done" ? "做完了" : "不做了"}</> : why}</span>
+                  <ChevronRight size={16} />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {tucked.length > 0 && (
+        <section data-old={busy || undefined}>
+          <h3>很久没动静，先收起了</h3>
+          <ul>
+            {tucked.map((t) => <li key={t.id}><button type="button" onClick={() => onOpen(t.id)}><b className="clamp" title={t.say}>{t.say}</b><ChevronRight size={16} /></button></li>)}
+          </ul>
+        </section>
+      )}
+      {tidy && (
+        <footer>
+          <p role="status">{tidying ? <Dots /> : stuck && <Info size={16} />}<span>{tidy}</span></p>
+          <Button tone="ghost" onClick={onContext}>看上下文</Button>
+        </footer>
+      )}
     </div>
   );
 }

@@ -23,9 +23,9 @@ interface Props {
   onOpen: (open: boolean) => void;
   side: Side;
   onSide: (side: Side) => void;
-  /** 后台在做什么，接了 AI 才有，才能切换 */
+  /** 今天的安排，接了 AI 才有，才能切换 */
   background?: ReactNode;
-  /** 后台正忙着 */
+  /** AI 自己正忙着 */
   dreaming?: boolean;
   thread: Entry[];
   now: Date;
@@ -63,7 +63,7 @@ const SAYS: Record<Exclude<Mood, "open">, string> = {
   ask: "对话，等你确认",
   news: "对话，有新的回答",
   failed: "对话，没有答上",
-  dream: "对话，正在后台整理",
+  dream: "对话，AI 正在整理",
   off: "对话，没接 AI",
 };
 
@@ -175,7 +175,7 @@ export function Chat({ open, draft = "", onDraft, onOpen, side: wanted, onSide, 
         {background && (
           <Segmented
             label="看什么"
-            items={[{ id: "talk", name: "对话" }, { id: "back", name: "后台", busy: dreaming }]}
+            items={[{ id: "talk", name: "对话" }, { id: "back", name: "今天的安排", busy: dreaming }]}
             value={side}
             onPick={onSide}
           />

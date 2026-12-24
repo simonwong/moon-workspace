@@ -54,19 +54,19 @@ export async function views(url: string, ok: Check) {
       await ev("void (go.plan = [['修好手机', '不修就没人能用']])");
       await click("对话");
       ok("平时点开是对话", await ev(`${SIDE} === '对话' && document.activeElement.id === 'composer'`));
-      await click("后台");
-      ok(`后台说得出排了哪几件、什么时候排的：${await ev(BACK)}`, await until(`${BACK}.includes('排好的') && ${BACK}.includes('录第 11 期停了两个多月') && ${BACK}.includes('给自行车打气五分钟就能做完')`));
-      await shot("视图-后台");
+      await click("今天的安排");
+      ok(`只写什么时候排的、排了哪几件：${await ev(BACK)}`, await until(`${BACK}.startsWith('今天') && ${BACK}.includes('录第 11 期停了两个多月') && ${BACK}.includes('给自行车打气五分钟就能做完')`));
+      await shot("视图-安排");
       await click("重新排");
       ok("点了重新排，排好就换", await until(`${FIRST} === '修好手机上地图拖不动的问题'`));
       await ev("void (go.plan = null)");
       await click("重新排");
-      ok(`没排成，在后台说原因：${await ev(BACK)}`, (await until(`${BACK}.includes('没成：')`)) && !(await ev(NOTICE)));
+      ok(`没排成，在那一页说原因：${await ev(BACK)}`, (await until(`${BACK}.startsWith('没排成：')`)) && !(await ev(NOTICE)));
       ok("没排成，原来的还在", (await ev(FIRST)) === "修好手机上地图拖不动的问题");
-      await shot("视图-后台没成");
+      await shot("视图-安排没成");
       await say("在吗");
-      ok("在后台那边说话，就回到对话", await until(`${SIDE} === '对话' && document.querySelector('.thread')?.innerText.includes('在吗')`));
-      await click("后台");
+      ok("在安排那边说话，就回到对话", await until(`${SIDE} === '对话' && document.querySelector('.thread')?.innerText.includes('在吗')`));
+      await click("今天的安排");
       await click("修好手机上地图");
       ok("点一件就打开它", await until("document.querySelector('.task') && document.querySelector('.chat-panel').dataset.open === 'false'"));
     }, known),
@@ -86,9 +86,10 @@ export async function views(url: string, ok: Check) {
       }
       await page.size(1280, 860);
       await click("对话");
-      await click("后台");
-      ok("后台写着收起了哪件", await until("document.querySelector('.background li:last-child')?.textContent === '修台灯很久没动静，收起了'"));
-      await shot("视图-后台收起");
+      await click("今天的安排");
+      ok("收起的旧任务单独列，不编号", await until("document.querySelector('.background section')?.textContent === '很久没动静，先收起了修台灯' && document.querySelectorAll('.background ol li').length === 10"));
+      ok("对话没什么要整理的，就不提", !(await ev("document.querySelector('.background footer')")));
+      await shot("视图-安排收起");
       await click("修台灯");
       ok("点它就打开", await until("document.querySelector('.task')?.textContent.includes('已收起')"));
       await click("更多");
@@ -120,7 +121,7 @@ export async function views(url: string, ok: Check) {
     on(url, ok, "AI 排好时人在用", { wait: 300, connected: true, plan: [["录第 11 期", "先录一期接上"]] }, async (page) => {
       const { ev, until } = page;
       const before = await ev<string>(FIRST);
-      ok(`在排的时候，眼睛说得出来：${await ev(EYES)}`, await until(`${EYES}.includes('正在后台整理')`));
+      ok(`在排的时候，眼睛说得出来：${await ev(EYES)}`, await until(`${EYES}.includes('正在整理')`));
       let held = true;
       for (let i = 0; i < 25; i++) {
         await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 300 + i, y: 700 });
@@ -136,10 +137,10 @@ export async function views(url: string, ok: Check) {
     // 它在忙的时候点开，看到的就是它在忙什么
     on(url, ok, "点开正在忙的眼睛", { wait: 900, connected: true, plan: [["录第 11 期", "先录一期接上"]] }, async (page) => {
       const { ev, until, click } = page;
-      await until(`${EYES}.includes('正在后台整理')`);
-      await click("对话，正在后台整理");
-      ok(`直接到后台那边：${await ev(BACK)}`, (await ev(SIDE)) === "后台" && (await ev<string>(BACK)).includes("正在排"));
-      await page.shot("视图-后台正在排");
+      await until(`${EYES}.includes('正在整理')`);
+      await click("对话，AI 正在整理");
+      ok(`直接到今天的安排：${await ev(BACK)}`, (await ev(SIDE)) === "今天的安排" && (await ev<string>(BACK)) === "正在排今天的先后，排好自己换上");
+      await page.shot("视图-安排正在排");
       ok("面板开着，排好就换", await until(`${FIRST} === '录第 11 期'`));
       await page.cmd("n");
       ok("⌘N 总是对话", await until(`${SIDE} === '对话'`));
@@ -171,8 +172,8 @@ export async function views(url: string, ok: Check) {
       await Bun.sleep(1500);
       ok("自己排不成不出提示", !(await ev(NOTICE)));
       await click("对话");
-      await click("后台");
-      ok("后台写着没成的原因，可以重新排", await until(`${BACK}.includes('没成：') && ${BACK}.includes('重新排')`));
+      await click("今天的安排");
+      ok("写着没成的原因，可以重新排", await until(`${BACK}.startsWith('没排成：') && ${BACK}.includes('重新排')`));
     }),
     // 没接 AI 的，不问，也不露出按钮
     on(url, ok, "没接 AI", { wait: 60 }, async ({ ev, until, click, open }) => {
@@ -182,7 +183,7 @@ export async function views(url: string, ok: Check) {
       await Bun.sleep(800);
       ok("没接 AI 就不发东西、不给按钮", (await ev("go.asked")) === 0 && !(await ev<string>(FOOT)).includes("排"));
       await click("对话");
-      ok("没有后台可看，就不给切换", !(await ev(SIDE)));
+      ok("没有安排可看，就不给切换", !(await ev(SIDE)));
     }),
     on(url, ok, "项目详情", null, async (page) => {
       const { ev, until, click, shot, cmd, key } = page;

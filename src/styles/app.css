@@ -2137,39 +2137,43 @@ textarea.editable-input {
   align-self: center;
 }
 
-/* AI 自己在做的几件事 */
+/* 今天的安排：第几件写在左边，说明和做法在最上面一行，和任务的字不一样重 */
 .background {
   --lines: 2;
   display: grid;
-  gap: var(--space-4);
+  align-content: start;
+  gap: var(--space-2);
   min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--space-1) var(--space-2) var(--space-3);
+  padding: 0 var(--space-1) var(--space-1);
   overscroll-behavior: contain;
 }
 
-.background header {
+.background :is(header, footer) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
   min-height: var(--control);
+  padding-left: var(--space-2);
 }
 
-.background h3 {
-  font-size: var(--text-md);
-  font-weight: 600;
+.background footer {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line-subtle);
 }
 
-.background section > p {
+.background p {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
   color: var(--fg-secondary);
   line-height: 20px;
   overflow-wrap: anywhere;
 }
 
-.background section > p svg {
+.background p svg {
   flex: none;
   align-self: start;
   margin-top: 2px;
@@ -2179,30 +2183,68 @@ textarea.editable-input {
   padding: 0;
 }
 
-.background ol {
-  display: grid;
-  margin: var(--space-2) 0 0 calc(var(--space-2) * -1);
+.background h3 {
+  padding: var(--space-1) var(--space-2);
+  color: var(--fg-secondary);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.background :is(ol, section) {
   transition: opacity var(--fade);
 }
 
 /* 正在重新排，这份快要换掉了 */
-.background ol[data-old] {
+.background [data-old] {
   opacity: 0.5;
 }
 
 .background li button {
+  position: relative;
   display: grid;
   gap: 2px;
   width: 100%;
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-8) var(--space-2) var(--space-2);
   border-radius: var(--radius-control);
   text-align: left;
   line-height: 20px;
   overflow-wrap: anywhere;
 }
 
+.background ol {
+  counter-reset: turn;
+}
+
+.background ol button {
+  padding-left: var(--space-8);
+}
+
+.background ol button::before {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  color: var(--fg-tertiary);
+  font-variant-numeric: tabular-nums;
+  content: counter(turn);
+  counter-increment: turn;
+}
+
 .background li button:hover {
   background: var(--bg-hover);
+}
+
+/* 点了会打开那件，指着时才露出来 */
+.background li button > svg {
+  position: absolute;
+  top: calc(50% - 8px);
+  right: var(--space-2);
+  color: var(--fg-tertiary);
+  opacity: 0;
+  transition: opacity var(--press);
+}
+
+.background li button:is(:hover, :focus-visible) > svg {
+  opacity: 1;
 }
 
 .background li b {
@@ -2214,6 +2256,7 @@ textarea.editable-input {
   align-items: center;
   gap: var(--space-1);
   color: var(--fg-secondary);
+  font-size: var(--text-sm);
 }
 
 .background li[data-over] b {
