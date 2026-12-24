@@ -2,7 +2,7 @@ import { z } from "zod";
 import { type When, dateLine, daysBetween, dayText, toDay } from "../domain/dates";
 import { KINDS, LIFECYCLES, stageOf } from "../domain/lifecycle";
 import { type Entry, type Project, type Space, type Task, type Workbench, PRIORITIES, activityOf, byAge, isLive, memoriesOf, orderedIn, tasksOf, underwayOf } from "../domain/model";
-import { ACTIVITY, areasOf, endedIn, entriesOf, heroLine, homeOf, isFolded, meansOf, quietDays, reviewDay, saidIn } from "../domain/view";
+import { ACTIVITY, areasOf, endedIn, entriesOf, heroLine, homeOf, isFolded, isStale, meansOf, quietDays, reviewDay, saidIn } from "../domain/view";
 import { Change, GUIDE } from "./changes";
 
 /** 发给模型的全部内容都在这个文件里拼。只有当前空间的，别的空间一个字也不带 */
@@ -105,7 +105,7 @@ export function benchLines(wb: Workbench, space: Space, about: string | undefine
     looking && `用户正看着 [${about}]「${looking}」，没说是哪个时，指的就是它。`,
     hero && `首页最前面现在是「${heroLine(hero, now)}」${hero.project ? `（${hero.project.name}）` : ""}${why ? `，因为${why}` : ""}。`,
     `项目\n${projects.map((p) => projectLines(wb, p, now)).join("\n") || "（没有）"}`,
-    `独立任务\n${loose.map((t) => `- ${taskLine(t, toDay(now))}${isFolded(wb, t, now) ? "，太久没动，已收起" : t.state === "candidate" ? "，候选" : ""}`).join("\n") || "（没有）"}`,
+    `独立任务\n${loose.map((t) => `- ${taskLine(t, toDay(now))}${isStale(wb, t, now) ? `，${quietDays(wb, t, now)} 天没动静${isFolded(wb, t, now) ? "，已收起" : ""}` : t.state === "candidate" ? "，候选" : ""}`).join("\n") || "（没有）"}`,
     stageLines(wb, projects),
     areas.length > 0 && `领域 ${areas.map((a) => `「${a.name}」`).join("")}`,
     ended.length > 0 && `最近结束的\n${ended.map((x) => `- [${x.id}]「${clip(x.name)}」${x.note}，${toDay(new Date(x.at))}`).join("\n")}`,

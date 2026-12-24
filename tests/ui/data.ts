@@ -1,5 +1,5 @@
 import { addDays, mondayOf, toDay } from "../../src/domain/dates";
-import { type Op, type Workbench, apply, empty, nextOf } from "../../src/domain/model";
+import { type Op, type Workbench, apply, empty, nextOf, tasksOf } from "../../src/domain/model";
 
 /** 从空的开始一步步做出来，和真用出来的一样 */
 export function build(at = new Date()) {
@@ -29,7 +29,7 @@ export function blank(): Workbench {
 export function heavy(): Workbench {
   const b = build();
   const space = b.run(900, { do: "space", name: "个人" });
-  b.run(900, { do: "space", name: "工作", max: 5 });
+  b.run(900, { do: "space", name: "工作" });
   const areas = Array.from({ length: 8 }, (_, i) => b.run(890, { do: "area", spaceId: space, name: `领域 ${i + 1}` }));
   for (let i = 0; i < 120; i++) {
     const p = b.run(880 - i * 7, { do: "project", spaceId: space, areaId: areas[i % 8], name: `项目 ${i + 1}`, kind: (["app", "site", "ongoing"] as const)[i % 3]!, text: `想做第 ${i + 1} 个项目`, first: { say: `项目 ${i + 1} 的第一步` } });
@@ -60,11 +60,12 @@ export function long(): Workbench {
 /** 都是真会出现的内容，凑在一起最难摆：很长的、很短的、断不开的、带表情的、从右往左写的、隔了几年的、好几件同时要定的 */
 export function worst(at = new Date()): Workbench {
   const b = build(at);
-  const space = b.run(1200, { do: "space", name: "自媒体与内容运营实验室", max: 10 });
+  const space = b.run(1200, { do: "space", name: "自媒体与内容运营实验室" });
   for (const name of ["J", "🦊 副业", "Benachrichtigungen", "نور الهدى", "工作", "Đặng Thị Ngọc Hân", "家里"]) b.run(1100, { do: "space", name });
-  // 不提议的空间：下一步空着时，候选任务直接做成按钮
-  const quiet = b.run(1100, { do: "space", name: "不提议", advice: false });
+  // 跳过了提议，下一步空着：候选任务直接做成按钮
+  const quiet = b.run(1100, { do: "space", name: "跳过提议" });
   const open = b.run(600, { do: "project", spaceId: quiet, name: "周刊", kind: "ongoing" });
+  b.run(599, { do: "decline", id: tasksOf(b.wb, open).find((t) => t.state === "proposed")!.id });
   for (const say of ["给三十位老读者各写一封信，问他们为什么留下来，以及最近一次转发给朋友是哪一期，再把回信里提到最多的三件事整理成下一期的选题，写完先放两天再看", "Benachrichtigungseinstellungen", "整理选题"]) b.run(500, { do: "task", spaceId: quiet, projectId: open, draft: { say }, later: true });
   const areas = ["独立开发与海外产品出海增长", "一", "customer-feedback-from-enterprise"].map((name) => b.run(1000, { do: "area", spaceId: space, name }));
   // 每种状态都有一个
@@ -144,6 +145,17 @@ export function rich(): Workbench {
   edit({ goal: "两周一期，先做满二十期" }, pod);
   b.run(1, { do: "project", spaceId: space, areaId: area, name: "旧书架", kind: "tool" });
   b.run(2, { do: "task", spaceId: space, draft: { say: "给自行车打气" } });
+  return { ...b.wb, activeSpaceId: space };
+}
+
+/** 十件都能做，名字有长有短，另有两件很久没动。都是编的 */
+export function many(): Workbench {
+  const b = build();
+  const space = b.run(90, { do: "space", name: "个人" });
+  const p = b.run(9, { do: "project", spaceId: space, name: "候鸟地图", kind: "site", first: { say: "修好手机上地图拖不动的问题" } });
+  b.run(8, { do: "task", spaceId: space, projectId: p, draft: { say: "给 40 个观测点补照片，每张都写清楚拍摄的人和授权" }, later: false });
+  for (const say of ["录第 11 期", "给自行车打气", "把旧照片导进相册，按年份分好", "续一年域名", "回小林的信", "整理书架最上面那一层", "订体检", "写一篇怎样看懂迁徙图的说明，配三张图"]) b.run(7, { do: "task", spaceId: space, draft: { say } });
+  for (const say of ["修台灯", "学吉他"]) b.run(30, { do: "task", spaceId: space, draft: { say } });
   return { ...b.wb, activeSpaceId: space };
 }
 

@@ -1,8 +1,8 @@
 import { ArrowLeft, Ellipsis, Merge, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { type Space, type Workbench, isEnded, isLive } from "../domain/model";
+import { type Workbench, isEnded, isLive } from "../domain/model";
 import { spacesOf } from "../domain/view";
-import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
+import { Button, IconButton, Menu, type MenuItem } from "../ui/controls";
 import { Rename } from "../ui/Rename";
 import type { Run } from "./shared";
 
@@ -11,7 +11,6 @@ export function SpacesView({ wb, run }: { wb: Workbench; run: Run }) {
   const [name, setName] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const taken = spaces.some((s) => s.name === name.trim());
-  const edit = (id: string, patch: Partial<Pick<Space, "name" | "max" | "foldAfterDays" | "advice">>) => run({ do: "edit-space", id, patch });
 
   return (
     <section className="scene" data-layout="spaces">
@@ -41,7 +40,7 @@ export function SpacesView({ wb, run }: { wb: Workbench; run: Run }) {
                 <header>
                   <div>
                     {renaming === s.id ? (
-                      <Rename className="rename" name={s.name} label="空间名称" max={12} onSave={(v) => edit(s.id, { name: v })} onDone={() => setRenaming(null)} />
+                      <Rename className="rename" name={s.name} label="空间名称" max={12} onSave={(name) => run({ do: "rename-space", id: s.id, name })} onDone={() => setRenaming(null)} />
                     ) : (
                       <h2>{s.name}</h2>
                     )}
@@ -59,24 +58,6 @@ export function SpacesView({ wb, run }: { wb: Workbench; run: Run }) {
                     )}
                   </Menu>
                 </header>
-                <Setting
-                  label="首页除最前一件，再列"
-                  value={s.max}
-                  options={[3, 5, 8, 10].map((n) => [n, `最多 ${n} 件`])}
-                  onChange={(max) => edit(s.id, { max })}
-                />
-                <Setting
-                  label="独立任务没动静多久收起"
-                  value={s.foldAfterDays ?? 0}
-                  options={[[0, "从不"], ...[14, 30, 60, 90].map((n): [number, string] => [n, `${n} 天`])]}
-                  onChange={(n) => edit(s.id, { foldAfterDays: n || null })}
-                />
-                <Setting
-                  label="提议下一步"
-                  value={Number(s.advice)}
-                  options={[[1, "开"], [0, "关"]]}
-                  onChange={(n) => edit(s.id, { advice: n === 1 })}
-                />
               </div>
             </li>
           );
@@ -105,14 +86,5 @@ export function SpacesView({ wb, run }: { wb: Workbench; run: Run }) {
         </li>
       </ul>
     </section>
-  );
-}
-
-function Setting({ label, value, options, onChange }: { label: string; value: number; options: [number, string][]; onChange: (n: number) => void }) {
-  return (
-    <div className="setting">
-      <span>{label}</span>
-      <Select label={label} value={value} items={options} onPick={onChange} />
-    </div>
   );
 }

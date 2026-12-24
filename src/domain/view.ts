@@ -29,14 +29,28 @@ export function quietDays(wb: Workbench, x: Project | Task, now: Date): number {
   return Math.max(0, daysBetween(dayOf(last), toDay(now)));
 }
 
-/** 独立任务太久没动静就收起，再提到就回来。项目不会被收起 */
-export function isFolded(wb: Workbench, t: Task, now: Date): boolean {
-  const { foldAfterDays } = wb.spaces[t.spaceId]!;
-  if (t.projectId || t.state !== "open" || foldAfterDays === null || weight(t) > 0) return false;
+/** 独立任务多少天没动静，就可以收起了 */
+export const FOLD_DAYS = 20;
+/** 可以收起的：太久没动静，也没标高。项目不会被收起 */
+export function isStale(wb: Workbench, t: Task, now: Date): boolean {
+  if (t.projectId || t.state !== "open" || weight(t) > 0) return false;
   // 有日子的，从那天算起，不会刚过期就不见了
-  if (t.when && daysBetween(t.when.to, toDay(now)) < foldAfterDays) return false;
-  return quietDays(wb, t, now) >= foldAfterDays;
+  if (t.when && daysBetween(t.when.to, toDay(now)) < FOLD_DAYS) return false;
+  return quietDays(wb, t, now) >= FOLD_DAYS;
 }
+/** 收起了没有。收不收由 AI 定；它还没看过，或者没接 AI，到了天数就收。再提到就回来 */
+export function isFolded(wb: Workbench, t: Task, now: Date): boolean {
+  if (!isStale(wb, t, now)) return false;
+  const told = wb.plans?.[t.spaceId]?.folded;
+  return !told || told.some((x) => x.id === t.id && x.born === t.at);
+}
+
+/** 首页最多说几件。AI 排过的，在这以内由它定 */
+export const MOST = 10;
+/** 没有 AI 的安排时说几件 */
+const FEW = 4;
+/** 首页最多同时问几件，再多就成了一排问题 */
+const ASKS = 3;
 
 export const reviewDay = (p: Project): string | null => {
   const w = stageOf(p.kind, p.stage).waits;
@@ -197,7 +211,8 @@ export interface HomeView {
   out: Line[];
 }
 
-export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
+/** most 是最前面那件之外再放几格 */
+export function homeOf(wb: Workbench, space: Space, now: Date, most = ASKS): HomeView {
   // 有事要问你，也不能盖住要紧的那件：优先级高的、今天到期的，两样都露出来。
   // 平常的先记着，只有它比别处能动手的都要紧时才露出来，不然最前面会变成一件“低”的
   const covered: { line: Line; ask: Line }[] = [];
@@ -249,10 +264,10 @@ export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
   // 标高的再多，也给要问的和今天到期的各留一格，靠前放，窗口小也看得到
   const kept = [others.find((l) => l.urgent), others.find((l) => due(l) && !l.ask && heft(wb, l.task) >= 0)].filter((l) => l !== undefined);
   kept.forEach((l, i) => {
-    const slot = i + Math.max(0, Math.min(1, space.max - kept.length));
-    if (slot < space.max && others.indexOf(l) > slot) others.splice(slot, 0, ...others.splice(others.indexOf(l), 1));
+    const slot = i + Math.max(0, Math.min(1, most - kept.length));
+    if (slot < most && others.indexOf(l) > slot) others.splice(slot, 0, ...others.splice(others.indexOf(l), 1));
   });
-  const rest = others.slice(0, space.max);
+  const rest = others.slice(0, most);
   // 同一个项目可能露出两格。“另有几件”写在前面那格，露出来的不算
   const shown = hero ? [hero, ...rest] : rest;
   const seen = new Set<string>();
@@ -265,7 +280,7 @@ export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
     return { ...l, others: again ? 0 : underwayOf(wb, id, toDay(now)).length - mine };
   });
   const why = hero?.task && !hero.ask ? reasonOf(wb, hero.task, turnOf(wb, space.id, today).filter((t) => t !== over && !isFolded(wb, t, now)), today) : "";
-  return { hero: hero && counted.shift()!, why, rest: counted, hidden: Math.max(0, others.length - space.max), out: others.slice(space.max) };
+  return { hero: hero && counted.shift()!, why, rest: counted, hidden: Math.max(0, others.length - most), out: others.slice(most) };
 }
 
 /** 今天有多满：没有要做的、悠闲、不忙、有点忙、很忙。首页的月亮照它变圆 */
@@ -281,9 +296,10 @@ export interface Today {
   forced: boolean;
   /** 为什么先做第一件，接在句子后面说。没什么可说的就空着 */
   why: string;
-  /** 做完再说的。pressing 是这些也得今天做，不是有空才做 */
+  /** 也得今天做的，做完再接着 */
   then: Task[];
-  pressing: boolean;
+  /** 有时间再做的 */
+  spare: Task[];
   /** 另外要你定的 */
   asks: Line[];
   /** 上面都没提到的 */
@@ -306,21 +322,24 @@ export function todayOf(wb: Workbench, space: Space, now: Date): Today {
     ? !!plan.picks.find((x) => x.id === t.id && x.born === t.at)?.with
     // 没有 AI 的安排，只说有把握的：同一个项目里你也标了高的
     : !!head?.projectId && t.projectId === head.projectId && weight(t) > 0);
-  const room = space.max + 1;
-  const first = head ? [head, ...pool.filter(along).slice(0, Math.min(2, room - 1))] : [];
-  const left = pool.filter((t) => !first.includes(t));
-  const urgent = left.filter(must);
-  // 已经很忙了，就不再劝你多做
-  const spare = mood > 3 ? [] : [...left.filter((t) => tipOf(wb, t, today)), ...[...rest, ...out].flatMap((l) => (l.task && !l.ask && !first.includes(l.task) ? [l.task] : []))];
-  const then = [...new Set(urgent.length ? urgent : spare)].slice(0, Math.min(2, room - first.length));
   const asks = rest.filter((l) => l.ask);
+  // AI 挑了几件就说几件，连要问的一共不超过 MOST；没有它的安排，每句最多两件
+  const room = plan ? MOST - asks.length - (ask ? 1 : 0) : FEW;
+  const each = plan ? MOST : 2;
+  const first = head ? [head, ...pool.filter(along).slice(0, 2)] : [];
+  const left = pool.filter((t) => !first.includes(t));
+  const then = left.filter(must).slice(0, Math.min(each, room - first.length));
+  const idle = plan ? left.filter((t) => !must(t) && tipOf(wb, t, today))
+    // 有今天得做的，或者已经很忙了，就不劝你多做
+    : then.length || mood > 3 ? [] : [...rest, ...out].flatMap((l) => (l.task && !l.ask && !first.includes(l.task) ? [l.task] : []));
+  const spare = [...new Set(idle)].slice(0, Math.min(each, room - first.length - then.length));
   // “先记下的”“开始得早”只够排个先后，拿来劝人就太弱了
   const tip = head ? tipOf(wb, head, today) : "";
   const level = heft(wb, head);
   const by = tip || (/早$|先记下/.test(why) ? (level > 0 ? `${head?.priority ? "你" : "项目"}标了${level > 1 ? "紧急" : "高"}` : "") : why);
-  const said = new Set([...first, ...then].map((t) => t.id));
+  const said = new Set([...first, ...then, ...spare].map((t) => t.id));
   // AI 说了为什么是它，就不再抄一遍当初写的理由
-  return { mood, line, ask, first, forced: first.length > 1 && first.slice(1).every(must), why: head ? reasons(by, tip ? { ...head, why: undefined } : head, now) : "", then, pressing: urgent.length > 0, asks, more: lines.filter((l) => l !== ask && !asks.includes(l) && !said.has(l.task?.id ?? "")).length };
+  return { mood, line, ask, first, forced: first.length > 1 && first.slice(1).every(must), why: head ? reasons(by, tip ? { ...head, why: undefined } : head, now) : "", then, spare, asks, more: lines.filter((l) => l !== ask && !asks.includes(l) && !said.has(l.task?.id ?? "")).length };
 }
 
 /** 只数今天真要顾的：到期的、标了紧急的各算一件，明天到期的、该回访的各算半件。手上开着多少件不算忙 */
@@ -347,7 +366,7 @@ function moodOf(wb: Workbench, space: Space, now: Date, none: boolean): { mood: 
   return { mood, line: `${{ 2: "今天不算忙", 3: "今天有点忙", 4: "今天很忙" }[mood]}，${facts}。` };
 }
 
-/** 能动手的，收起的不算。AI 从这些里挑今天的先后 */
+/** 能动手的，收起的不算 */
 export const actionable = (wb: Workbench, space: Space, now: Date): Task[] => turnOf(wb, space.id, toDay(now)).filter((t) => !isFolded(wb, t, now));
 /** 现在最前面的就是它 */
 export const isFront = (wb: Workbench, t: Task, now: Date) => turnOf(wb, t.spaceId, toDay(now))[0]?.id === t.id;

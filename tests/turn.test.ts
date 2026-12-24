@@ -8,7 +8,8 @@ import { homeOf, lineOf, reasons } from "../src/domain/view";
 
 /** 先后和日子。时间都是给定的，从 2026-12-24（周四）上午起 */
 const day = (n: number, h = 10) => new Date(2026, 11, 24 + n, h);
-const start = () => apply(empty(), { do: "space", name: "个人", max: 5, foldAfterDays: null }, day(-30).toISOString()).wb;
+/** 收不收起不在这里测：当作 AI 看过，都不收 */
+const start = (): Workbench => { const { wb } = apply(empty(), { do: "space", name: "个人" }, day(-30).toISOString()); return { ...wb, plans: { [wb.activeSpaceId]: { day: "", at: "", picks: [], folded: [] } } }; };
 const act = (wb: Workbench, op: Op, n = 0) => { const r = apply(wb, op, day(n).toISOString()); if (r.refused) throw new Error(r.tell); return r.wb; };
 const id = (wb: Workbench, say: string) => Object.values(wb.tasks).find((t) => t.say === say)!.id;
 const add = (wb: Workbench, say: string, n = 0, more: Partial<Extract<Op, { do: "task" }>["draft"]> = {}, projectId?: string) =>
@@ -228,7 +229,7 @@ describe("过了日子", () => {
     expect(home(act(wb, { do: "pause", id: p }, 7), 7).hero).toBeNull();
   });
   test("标高的占满了，要问的和今天到期的也各有一格", () => {
-    let wb = act(late(), { do: "edit-space", id: start().activeSpaceId, patch: { max: 3 } });
+    let wb = late();
     for (const n of [1, 2, 3, 4, 5]) wb = add(wb, `急 ${n}`, 0, { priority: "high" });
     wb = add(wb, "今天寄", 0, { when: on(2) });
     expect(home(wb, 2).rest.map((l) => l.task!.say)).toEqual(["急 2", "交表", "今天寄"]);

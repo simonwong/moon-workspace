@@ -17,7 +17,7 @@ export interface OldThing {
 }
 export interface OldBench {
   version: number; activeSpaceId: string;
-  spaces: { id: string; name: string; max: number; foldAfterDays: number | null; advice: boolean }[];
+  spaces: { id: string; name: string }[];
   things: OldThing[];
 }
 
@@ -35,9 +35,7 @@ export function migrate(old: OldBench): Workbench {
   old.spaces.forEach((s, pos) => {
     const i = id();
     spaceIds.set(s.id, i);
-    // 第 1 版首页默认 5 件，后来你定了 3 件；自己改过的不动
-    const max = old.version === 1 && s.advice && s.max === 5 ? 3 : s.max;
-    wb.spaces[i] = { id: i, name: s.name, pos, max, foldAfterDays: s.foldAfterDays, advice: s.advice, order: [] };
+    wb.spaces[i] = { id: i, name: s.name, pos, order: [] };
   });
   wb.activeSpaceId = spaceIds.get(old.activeSpaceId) ?? spaceIds.values().next().value!;
 

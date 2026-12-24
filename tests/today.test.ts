@@ -6,14 +6,14 @@ import { todayOf } from "../src/domain/view";
 /** 首页说的话：今天忙不忙，先做哪件，哪几件一起做，有时间再做什么。时间从 2026-12-24 上午起 */
 const day = (n: number) => new Date(new Date(2026, 11, 24, 10).getTime() + n * 86_400_000);
 const act = (wb: Workbench, op: Op, n = 0) => { const r = apply(wb, op, day(n).toISOString()); if (r.refused) throw new Error(r.tell); return r.wb; };
-const start = (max = 3) => act(empty(), { do: "space", name: "个人", max, foldAfterDays: null }, -30);
+const start = () => act(empty(), { do: "space", name: "个人" }, -30);
 type Draft = Partial<Extract<Op, { do: "task" }>["draft"]>;
 let tick = 0;
 const add = (wb: Workbench, say: string, more: Draft = {}, projectId?: string) => act(wb, { do: "task", spaceId: wb.activeSpaceId, projectId, draft: { say, ...more }, later: false }, -1 + ++tick / 1e5);
 const task = (wb: Workbench, say: string) => Object.values(wb.tasks).find((t) => t.say === say)!;
 const on = (n: number) => { const d = addDays(toDay(day(0)), n); return { when: { text: d, from: d, to: d } }; };
 const now = (wb: Workbench, n = 0) => todayOf(wb, wb.spaces[wb.activeSpaceId]!, day(n));
-const says = (wb: Workbench, n = 0) => { const t = now(wb, n); return { forced: t.forced, first: t.first.map((x) => x.say), then: t.then.map((x) => x.say), pressing: t.pressing, why: t.why, more: t.more }; };
+const says = (wb: Workbench, n = 0) => { const t = now(wb, n); return { forced: t.forced, first: t.first.map((x) => x.say), then: t.then.map((x) => x.say), spare: t.spare.map((x) => x.say), why: t.why, more: t.more }; };
 const planned = (wb: Workbench, picks: [string, string, true?][]): Workbench => ({ ...wb, plans: { [wb.activeSpaceId]: { day: toDay(day(0)), at: day(0).toISOString(), picks: picks.map(([say, why, along]) => ({ id: task(wb, say).id, born: task(wb, say).at, why, ...(along && { with: true }) })) } satisfies Plan } });
 
 test("照钟点打招呼：早上、下午、晚上", () => {
@@ -55,13 +55,13 @@ describe("今天有多满", () => {
 describe("先做哪件，哪几件一起做", () => {
   test("没有 AI：平常的只说一件，其余是有时间再做；弱的理由不说", () => {
     const wb = add(add(add(add(start(), "甲"), "乙"), "丙"), "丁");
-    expect(says(wb)).toEqual({ forced: false, first: ["甲"], then: ["乙", "丙"], pressing: false, why: "", more: 1 });
+    expect(says(wb)).toEqual({ forced: false, first: ["甲"], then: [], spare: ["乙", "丙"], why: "", more: 1 });
   });
   test("今天都得做的放在一起说，最多三件；放不下的说成做完再接着，不说有时间", () => {
     let wb = start();
     for (const s of ["甲", "乙", "丙", "丁"]) wb = add(wb, s, on(0));
     wb = add(wb, "闲事");
-    expect(says(wb)).toMatchObject({ forced: true, first: ["甲", "乙", "丙"], then: ["丁"], pressing: true, why: "最晚今天", more: 1 });
+    expect(says(wb)).toMatchObject({ forced: true, first: ["甲", "乙", "丙"], then: ["丁"], spare: [], why: "最晚今天", more: 1 });
   });
   test("没有 AI：同一个项目里你也标了高的，说可以一起做；只是跟着项目高的不说", () => {
     let wb = act(start(), { do: "project", spaceId: "x1", name: "项目", kind: "other", first: { say: "甲", priority: "high" } }, -2);
@@ -71,9 +71,9 @@ describe("先做哪件，哪几件一起做", () => {
     wb = act(wb, { do: "edit-project", id: id!, patch: { priority: "high" } });
     expect(says(wb).first).toEqual(["甲", "丙"]);
   });
-  test("AI 排了：照它说的一起做，理由用它的；第一件做完，后面的顶上来", () => {
+  test("AI 排了：照它说的一起做，理由用它的，没挑的不说；第一件做完，后面的顶上来", () => {
     let wb = planned(add(add(add(add(start(), "甲"), "乙"), "丙"), "丁"), [["丙", "挡着别的"], ["丁", "顺路", true], ["甲", "不急"]]);
-    expect(says(wb)).toEqual({ forced: false, first: ["丙", "丁"], then: ["甲", "乙"], pressing: false, why: "挡着别的", more: 0 });
+    expect(says(wb)).toEqual({ forced: false, first: ["丙", "丁"], then: [], spare: ["甲"], why: "挡着别的", more: 1 });
     wb = act(wb, { do: "finish", id: task(wb, "丙").id });
     expect(says(wb)).toMatchObject({ first: ["丁"], why: "顺路" });
   });
@@ -83,16 +83,22 @@ describe("先做哪件，哪几件一起做", () => {
     wb = act(wb, { do: "lead", id: task(wb, "乙").id });
     expect(says(wb)).toMatchObject({ first: ["乙", "甲"], why: "你说过先做它" });
   });
-  test("很忙的时候不劝你多做；件数不超过空间的设定", () => {
-    let wb = start(6);
+  test("没有 AI：很忙的时候不劝你多做，一共说四件", () => {
+    let wb = start();
     for (const s of ["甲", "乙", "丙"]) wb = add(wb, s, on(0));
     for (const s of ["丁", "戊"]) wb = add(wb, s, { priority: "urgent" });
     wb = add(wb, "闲事");
     const t = says(wb);
-    expect([...t.first, ...t.then]).not.toContain("闲事");
-    expect(t.more).toBe(1);
-    const small = says(add(add(add(start(1), "甲", on(0)), "乙", on(0)), "丙", on(0)));
-    expect([small.first.length + small.then.length, small.more]).toEqual([2, 1]);
+    expect([t.first.length, t.then.length, t.spare, t.more]).toEqual([3, 1, [], 2]);
+  });
+  test("AI 挑了几件就说几件，最多十件，连要你定的一起算；没挑的今天到期，照样说", () => {
+    const names = Array.from({ length: 14 }, (_, i) => `事 ${i + 1}`);
+    const many = names.reduce((wb, s) => add(wb, s), start());
+    const count = (wb: Workbench) => { const t = now(wb); return [t.first.length + t.then.length + t.spare.length, t.asks.length, t.more]; };
+    for (const n of [1, 2, 7, 10]) expect(count(planned(many, names.slice(0, n).map((s) => [s, "因为"])))).toEqual([n, 0, 14 - n]);
+    expect(count(planned(many, names.map((s) => [s, "因为"])))).toEqual([10, 0, 4]);
+    expect(count(planned(add(many, "过期的", on(-1)), names.map((s) => [s, "因为"])))).toEqual([9, 1, 5]);
+    expect(says(add(planned(many, [["事 3", "因为"]]), "交表", on(0)))).toMatchObject({ forced: true, first: ["事 3", "交表"], spare: [] });
   });
   test("要你定的不混在句子里", () => {
     const wb = add(add(start(), "甲", on(-1)), "乙");

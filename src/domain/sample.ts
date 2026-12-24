@@ -11,7 +11,7 @@ export function sample(now = new Date()): Workbench {
     wb = r.wb;
     return [wb.spaces, wb.projects, wb.areas, wb.tasks].flatMap((t) => Object.keys(t)).find((id) => !had.has(id)) ?? "";
   };
-  const work = run(60, { do: "space", name: "工作", max: 5, foldAfterDays: null });
+  const work = run(60, { do: "space", name: "工作" });
   run(12, { do: "project", spaceId: work, name: "示例官网改版", kind: "site", text: "官网要改版，先把首页做出来", first: { say: "写完首页的文案", done: "三段，每段不超过两句" } });
   run(3, { do: "task", spaceId: work, draft: { say: "订下周二的会议室" }, text: "下周二要开会，订个会议室" });
 

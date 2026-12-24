@@ -23,7 +23,7 @@ const phrases = ["做完了", "先停一停", "不做了", "等小王回复", "�
 /** 随机操作只带序号，执行时才落到当时存在的对象上，这样大多数操作真的会生效 */
 type Raw = { k: string; a: number; b: number; t: string; d: Draft; on: string; kind: Kind };
 const KS = [
-  "space", "edit-space", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-links", "set-kind", "rank-project", "note-stage", "then", "then",
+  "space", "rename-space", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-links", "set-kind", "rank-project", "note-stage", "then", "then",
   "task", "task", "loose", "later", "force", "edit-task", "assign", "note", "accept", "accept", "decline", "defer", "drop-task", "arrived", "finish", "finish", "finish",
   "wait", "happen", "happen", "happen", "set-stage", "pause", "resume", "keep", "reopen", "end", "move-space", "lead", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
 ];
@@ -41,8 +41,8 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
   const want: Record<string, string[]> = { accept: ["proposed", "candidate"], decline: ["proposed"], defer: ["open", "waiting", "proposed"], arrived: ["waiting"] };
   const t = pick(Object.values(wb.tasks).filter((x) => (want[r.k] ? want[r.k]!.includes(x.state) : isLive(x))), r.b);
   switch (r.k) {
-    case "space": return { do: "space", name: r.t, text: r.t, advice: r.b % 4 > 0 };
-    case "edit-space": return { do: "edit-space", id: spaceId, patch: { advice: r.b % 3 > 0, max: (r.b % 5) + 1 } };
+    case "space": return { do: "space", name: r.t, text: r.t };
+    case "rename-space": return { do: "rename-space", id: spaceId, name: r.t };
     case "space-up": return { do: "space-up", id: spaceId };
     case "merge-space": return { do: "merge-space", id: spaceId, into: pick(spaces, r.b) };
     case "remove-space": return { do: "remove-space", id: r.b % 4 ? "none" : spaceId };
@@ -121,7 +121,7 @@ test("按项目分好的任务，和现扫一遍的一样", () =>
 test("推进中的项目总有一个下一步，手上有事就没有提议；提议最多一个；待决定的一定会问到你", () =>
   prop((_p, wb, _op, now) => {
     const shown = new Set(Object.values(wb.spaces).flatMap((s) => {
-      const h = homeOf(wb, { ...s, max: 999 }, new Date(now));
+      const h = homeOf(wb, s, new Date(now), 999);
       return [h.hero, ...h.rest].flatMap((l) => l?.project?.id ?? []);
     }));
     for (const p of Object.values(wb.projects)) {
@@ -165,7 +165,7 @@ test("先后只看数据：表里次序打乱也一样，任意两件都说得�
 test("首页最前面的，优先级一定最高，除非你说了先做它", () =>
   prop((_p, wb, _op, now) => {
     for (const s of Object.values(wb.spaces)) {
-      const { hero, rest } = homeOf(wb, { ...s, max: 999 }, new Date(now));
+      const { hero, rest } = homeOf(wb, s, new Date(now), 999);
       // 手上在做的，不管这一格写的是任务还是一句提问，都算
       const doable = [hero, ...rest].filter((l) => l?.task?.state === "open");
       if (!hero?.task?.first && doable.some((l) => !l!.ask)) expect(heft(wb, hero!.task)).toBe(Math.max(...doable.map((l) => heft(wb, l!.task))));
@@ -256,7 +256,7 @@ const asksNow = (wb: Workbench, t: Workbench["tasks"][string], now: string) => {
   const p = wb.projects[t.projectId ?? ""];
   return p ? !p.paused && !reviewOf(p, new Date(now)) && !tasksOf(wb, p.id).some((x) => x.state === "waiting" && x.wait!.until <= toDay(new Date(now))) : !isFolded(wb, t, new Date(now));
 };
-test("首页每个项目最多一格（有事要问你时，手上要紧的那件可以另占一格），最前面那件之外不超过设定的件数", () =>
+test("首页每个项目最多一格（有事要问你时，手上要紧的那件可以另占一格），最前面那件之外最多三格", () =>
   prop((_p, wb, _op, now) => {
     for (const s of Object.values(wb.spaces)) {
       const h = homeOf(wb, s, new Date(now));
@@ -272,25 +272,25 @@ test("首页每个项目最多一格（有事要问你时，手上要紧的那�
         const seen = mine.filter((l) => l!.task?.state === "open").length + mine.reduce((n, l) => n + l!.others!, 0);
         expect(seen).toBe(underwayOf(wb, id, toDay(new Date(now))).length);
       }
-      expect(h.rest.length).toBeLessThanOrEqual(s.max);
-      const all = homeOf(wb, { ...s, max: 999 }, new Date(now));
+      expect(h.rest.length).toBeLessThanOrEqual(3);
+      const all = homeOf(wb, s, new Date(now), 999);
       // 过了日子的，一次只问一件
       expect([all.hero, ...all.rest].filter((l) => l?.ask?.answers.some((a) => a.choices)).length).toBe(Object.values(wb.tasks).some((t) => t.spaceId === s.id && isOverdue(t, toDay(new Date(now))) && asksNow(wb, t, now)) ? 1 : 0);
       // 有到日子的回访，前两格里一定看得到一个
-      if (s.max > 1 && [all.hero, ...all.rest].some((l) => l?.urgent)) expect([h.hero, ...h.rest.slice(0, 2)].some((l) => l?.urgent)).toBe(true);
+      if ([all.hero, ...all.rest].some((l) => l?.urgent)) expect([h.hero, ...h.rest.slice(0, 2)].some((l) => l?.urgent)).toBe(true);
     }
   }), LONG);
 
-test("首页的话一件不漏、不说两遍：每一格要么说到了，要么数在“还有几件”里；件数不超过设定", () =>
+test("首页的话一件不漏、不说两遍：每一格要么说到了，要么数在“还有几件”里；最多四件", () =>
   prop((_p, wb, _op, now) => {
     const at = new Date(now);
     for (const s of Object.values(wb.spaces)) {
       const h = homeOf(wb, s, at);
       const t = todayOf(wb, s, at);
       const lines = [h.hero, ...h.rest, ...h.out].flatMap((l) => l ?? []);
-      const said = [...t.first, ...t.then];
+      const said = [...t.first, ...t.then, ...t.spare];
       expect(new Set(said.map((x) => x.id)).size).toBe(said.length);
-      expect(said.length).toBeLessThanOrEqual(s.max + 1);
+      expect(said.length).toBeLessThanOrEqual(4);
       for (const x of said) expect(x.state).toBe("open");
       expect(lines.filter((l) => !l.ask && said.includes(l.task!)).length + t.asks.length + (t.ask ? 1 : 0) + t.more).toBe(lines.length);
       // 正在问你的，不再劝你去做
@@ -299,7 +299,7 @@ test("首页的话一件不漏、不说两遍：每一格要么说到了，要�
       expect(!!t.ask || t.first.length > 0).toBe(!!h.hero);
       // 今天到期、又能动手的，要么说到，要么已经说满了
       const due = Object.values(wb.tasks).filter((x) => x.spaceId === s.id && x.state === "open" && x.when?.to === toDay(at) && !wb.projects[x.projectId ?? ""]?.paused && !lines.some((l) => l.ask && l.task === x));
-      if (due.length && s.max > 1) expect(said.some((x) => due.includes(x)) || said.filter((x) => heft(wb, x) > 1).length > 0).toBe(true);
+      if (due.length) expect(said.some((x) => due.includes(x)) || said.filter((x) => heft(wb, x) > 1).length > 0).toBe(true);
     }
   }), LONG);
 
