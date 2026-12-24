@@ -3,10 +3,10 @@ import { isStill, redrawn, spring } from "./motion";
 
 /**
  * 对话入口：一双点阵的眼睛，和 DotField 同一种点（4px 一格、3px 一点）。
- * 平时半睁着不动；指针靠近就睁开看过来；换状态就是眨一次眼。画面不变就不画。
+ * 平时半睁着不动；指针靠近就睁开看过来；左边说着一句时，睁开看着那句；换状态就是眨一次眼。画面不变就不画。
  */
 export type Mood = "rest" | "think" | "write" | "work" | "ask" | "news" | "failed" | "dream" | "off" | "open";
-/** alert 不是状态，是平时有人靠近 */
+/** alert 不是状态，是平时有人靠近，或者旁边正说着一句 */
 type Pose = Mood | "alert";
 type Point = { x: number; y: number };
 type Cell = readonly [x: number, y: number, size: number, tone: Tone];
@@ -182,9 +182,9 @@ function paint(canvas: HTMLCanvasElement, cells: Cell[]) {
 }
 
 /** 放在按钮里。指针和键盘焦点都从那个按钮上看 */
-export function Eyes({ mood }: { mood: Mood }) {
+export function Eyes({ mood, telling = false }: { mood: Mood; telling?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const set = useRef<(m: Mood) => void>(undefined);
+  const set = useRef<(m: Mood, telling: boolean) => void>(undefined);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -192,6 +192,7 @@ export function Eyes({ mood }: { mood: Mood }) {
     const theme = new MutationObserver(() => wake());
     let base: Mood = "rest";
     let near = false;
+    let tell = false;
     let focus = false;
     let from: Pose = "rest";
     let to: Pose = "rest";
@@ -244,7 +245,7 @@ export function Eyes({ mood }: { mood: Mood }) {
       frame ||= requestAnimationFrame(draw);
     };
     const go = () => {
-      const want: Pose = base === "rest" && (near || focus) ? "alert" : base;
+      const want: Pose = base === "rest" && (near || focus || tell) ? "alert" : base;
       if (want === to) return;
       const now = performance.now();
       const gone = now - at;
@@ -280,9 +281,11 @@ export function Eyes({ mood }: { mood: Mood }) {
         const far = Math.hypot(dx, dy) < 12 ? 0 : 2 / (Math.abs(dx) + Math.abs(dy));
         const x = Math.round(dx * far);
         turn(x, Math.sign(dy) * Math.min(2 - Math.abs(x), Math.round(Math.abs(dy * far))));
-      } else turn(0, 0);
+      } else rest();
       go();
     };
+    /** 没人靠近时看哪：说着一句就看着它，不然看正前方 */
+    const rest = () => turn(tell && base === "rest" ? -2 : 0, 0);
     const away = () => point(null);
     const onFocus = () => {
       focus = button.matches(":focus-visible");
@@ -292,14 +295,15 @@ export function Eyes({ mood }: { mood: Mood }) {
       focus = false;
       go();
     };
-    set.current = (m) => {
+    set.current = (m, t) => {
       base = m;
-      if (m !== "rest" && m !== "ask") turn(0, 0);
+      tell = t;
+      if (!near || (m !== "rest" && m !== "ask")) rest();
       go();
     };
     window.addEventListener("pointermove", point, { passive: true });
     document.documentElement.addEventListener("pointerleave", away);
-    const rest = redrawn(() => {
+    const fresh = redrawn(() => {
       el.width = 0;
       wake();
     });
@@ -312,13 +316,13 @@ export function Eyes({ mood }: { mood: Mood }) {
       clearTimeout(timer);
       window.removeEventListener("pointermove", point);
       document.documentElement.removeEventListener("pointerleave", away);
-      rest();
+      fresh();
       button.removeEventListener("focus", onFocus);
       button.removeEventListener("blur", onBlur);
       theme.disconnect();
     };
   }, []);
-  useEffect(() => set.current?.(mood), [mood]);
+  useEffect(() => set.current?.(mood, telling), [mood, telling]);
 
   return <canvas ref={canvas} style={{ width: WIDTH, height: HEIGHT }} aria-hidden="true" />;
 }

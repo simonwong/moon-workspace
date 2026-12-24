@@ -210,7 +210,7 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
     }
     const raised = op.do === "edit-task" && op.patch.priority === "high" ? r.wb.tasks[op.id] : undefined;
     const behind = raised?.state === "open" && turnOf(r.wb, raised.spaceId, toDay(new Date()))[0]?.id !== raised.id;
-    setLast({ tell: r.tell, undo: op.do !== "undo", undone: op.do === "undo", asTask, lead: behind ? raised.id : undefined, spoken });
+    setLast({ tell: r.tell, undo: op.do !== "undo", asTask, lead: behind ? raised.id : undefined, spoken });
     setWb(r.wb);
     // 眼前的任务结束了，回到它的项目
     const here = task && r.wb.tasks[task.id];
@@ -441,6 +441,7 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
         busy={ai.busy && !away}
         held={!!away}
         mood={mood}
+        telling={!!last && !last.spoken}
         hint={away ? (
           <div className="chat-hint">
             <span>「{away.name}」{waiting ? "有改动等你确认" : "还在回答"}</span>

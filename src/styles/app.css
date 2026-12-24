@@ -63,7 +63,9 @@ main:focus-visible,
   .segmented,
   .segmented *,
   :is(.back, .tools)::before,
-  :is(.back, .tools) .icon-btn {
+  :is(.back, .tools) .icon-btn,
+  .notice,
+  .notice .btn {
     corner-shape: round;
   }
 }
@@ -2507,14 +2509,14 @@ textarea.editable-input {
 /* 页面上的提示都在眼睛旁边，和眼睛同一排，往左往上长。不放进对话：对话会收起，没存上的要一直看得到 */
 .notices {
   position: fixed;
-  right: calc(var(--space-6) + 64px + var(--space-2));
-  bottom: var(--space-6);
+  right: calc(var(--space-6) + 64px + var(--space-3));
+  bottom: calc(var(--space-6) + (var(--control-xl) - var(--control-lg)) / 2);
   /* 在眼睛底下那层淡底色的上面 */
   z-index: 26;
   display: grid;
   justify-items: end;
   gap: var(--space-2);
-  max-width: min(480px, 100vw - 120px);
+  max-width: min(480px, 100vw - 124px);
 }
 
 /* 空着的时候不占那条缝 */
@@ -2522,17 +2524,19 @@ textarea.editable-input {
   position: absolute;
 }
 
+/* 和顶栏一样的胶囊，不过是实底：底下是正文，要看得清。圆角写死成一行高的一半，两行时才不会变成椭圆 */
 .notice {
   --lines: 2;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-xl);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  border-radius: var(--radius-card);
+  gap: var(--space-1);
+  min-height: var(--control-lg);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border-radius: calc(var(--control-lg) / 2);
   background: var(--bg-raised);
-  box-shadow: var(--lift-float);
-  transform-origin: calc(100% + 40px) 50%;
+  box-shadow: var(--rim), var(--lift), 0 4px 12px var(--shadow-soft);
+  color: var(--fg-secondary);
+  transform-origin: calc(100% + 44px) 50%;
   animation: open var(--rise) var(--ease-out);
 }
 
@@ -2544,15 +2548,7 @@ textarea.editable-input {
 
 .notice svg {
   flex: none;
-  color: var(--done);
-}
-
-.notice svg:is(.lucide-info, .lucide-undo-2) {
-  color: var(--fg-secondary);
-}
-
-.notice.trouble svg {
-  color: var(--risk);
+  margin: 0 var(--space-1) 0 calc(var(--space-1) * -1);
 }
 
 .notice span {
@@ -2563,13 +2559,29 @@ textarea.editable-input {
   user-select: text;
 }
 
-/* 后面没有按钮，右边和左边留一样宽 */
-.notice span:last-child {
-  margin-right: var(--space-2);
+/* 和首页一样：说话的字用次要色，说的那件用主色 */
+.notice b,
+.notice.trouble {
+  color: var(--fg-primary);
+  font-weight: inherit;
 }
 
+.notice.trouble svg {
+  color: var(--risk);
+}
+
+/* 后面没有按钮，右边和左边留一样宽 */
+.notice span:last-child {
+  margin-right: var(--space-3);
+}
+
+/* 贴着胶囊的边，圆角跟着它走：18 − 4 = 14 */
 .notice .btn {
-  flex: none;
+  border-radius: calc(var(--control) / 2);
+}
+
+.notice .btn[data-tone="ghost"] {
+  color: var(--fg-primary);
 }
 
 .failed {

@@ -44,8 +44,8 @@ function lone(): Workbench {
 }
 
 const NOTICE = "document.querySelector('.notice')?.textContent ?? ''";
-/** 提示紧挨着眼睛的左边，中线对齐，没出窗口 */
-const BESIDE = "(() => { const [n, e] = ['.notice', '.chat-btn'].map((s) => document.querySelector(s).getBoundingClientRect()); return n.left >= 0 && e.left - n.right >= 4 && e.left - n.right <= 12 && Math.abs(n.bottom - e.bottom) < 1; })()";
+/** 提示紧挨着眼睛的左边，只有一行时中线对齐，没出窗口 */
+const BESIDE = "(() => { const [n, e] = ['.notice', '.chat-btn'].map((s) => document.querySelector(s).getBoundingClientRect()); return n.left >= 0 && e.left - n.right >= 4 && e.left - n.right <= 12 && Math.abs(n.top + n.bottom - e.top - e.bottom) < 2; })()";
 const FOCUS = "(document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)";
 
 async function on(url: string, data: Workbench, ok: Check, walk: (page: Page, all: () => Promise<void>) => Promise<void>) {
