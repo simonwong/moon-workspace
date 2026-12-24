@@ -193,6 +193,8 @@ export interface HomeView {
   rest: Line[];
   /** 首页放不下的格数 */
   hidden: number;
+  /** 放不下的那几格 */
+  out: Line[];
 }
 
 export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
@@ -263,7 +265,86 @@ export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
     return { ...l, others: again ? 0 : underwayOf(wb, id, toDay(now)).length - mine };
   });
   const why = hero?.task && !hero.ask ? reasonOf(wb, hero.task, turnOf(wb, space.id, today).filter((t) => t !== over && !isFolded(wb, t, now)), today) : "";
-  return { hero: hero && counted.shift()!, why, rest: counted, hidden: Math.max(0, others.length - space.max) };
+  return { hero: hero && counted.shift()!, why, rest: counted, hidden: Math.max(0, others.length - space.max), out: others.slice(space.max) };
+}
+
+/** 今天有多满：没有要做的、悠闲、不忙、有点忙、很忙。首页的月亮照它变圆 */
+export type Mood = 0 | 1 | 2 | 3 | 4;
+export interface Today {
+  mood: Mood;
+  /** 说今天忙不忙，凭什么 */
+  line: string;
+  /** 先要你定的一件，有它就没有 first */
+  ask: Line | null;
+  /** 建议先做的。后面几件 forced 时是今天也得做，不然是可以一起做 */
+  first: Task[];
+  forced: boolean;
+  /** 为什么先做第一件，接在句子后面说。没什么可说的就空着 */
+  why: string;
+  /** 做完再说的。pressing 是这些也得今天做，不是有空才做 */
+  then: Task[];
+  pressing: boolean;
+  /** 另外要你定的 */
+  asks: Line[];
+  /** 上面都没提到的 */
+  more: number;
+}
+
+/** 首页要说的话。先后照 homeOf，这里只定哪几件放在一句里说 */
+export function todayOf(wb: Workbench, space: Space, now: Date): Today {
+  const { hero, why, rest, out } = homeOf(wb, space, now);
+  const today = toDay(now);
+  const lines = [...(hero ? [hero] : []), ...rest, ...out];
+  const asked = new Set(lines.flatMap((l) => (l.ask && l.task ? [l.task.id] : [])));
+  const { mood, line } = moodOf(wb, space, now, !hero);
+  const ask = hero?.ask ? hero : null;
+  const head = ask ? undefined : hero?.task;
+  const pool = actionable(wb, space, now).filter((t) => t !== head && !asked.has(t.id));
+  const must = (t: Task) => soon(t, today) > 1 || heft(wb, t) > 1;
+  const plan = planOf(wb, space.id, today);
+  const along = (t: Task) => must(t) || (plan
+    ? !!plan.picks.find((x) => x.id === t.id && x.born === t.at)?.with
+    // 没有 AI 的安排，只说有把握的：同一个项目里你也标了高的
+    : !!head?.projectId && t.projectId === head.projectId && weight(t) > 0);
+  const room = space.max + 1;
+  const first = head ? [head, ...pool.filter(along).slice(0, Math.min(2, room - 1))] : [];
+  const left = pool.filter((t) => !first.includes(t));
+  const urgent = left.filter(must);
+  // 已经很忙了，就不再劝你多做
+  const spare = mood > 3 ? [] : [...left.filter((t) => tipOf(wb, t, today)), ...[...rest, ...out].flatMap((l) => (l.task && !l.ask && !first.includes(l.task) ? [l.task] : []))];
+  const then = [...new Set(urgent.length ? urgent : spare)].slice(0, Math.min(2, room - first.length));
+  const asks = rest.filter((l) => l.ask);
+  // “先记下的”“开始得早”只够排个先后，拿来劝人就太弱了
+  const tip = head ? tipOf(wb, head, today) : "";
+  const level = heft(wb, head);
+  const by = tip || (/早$|先记下/.test(why) ? (level > 0 ? `${head?.priority ? "你" : "项目"}标了${level > 1 ? "紧急" : "高"}` : "") : why);
+  const said = new Set([...first, ...then].map((t) => t.id));
+  // AI 说了为什么是它，就不再抄一遍当初写的理由
+  return { mood, line, ask, first, forced: first.length > 1 && first.slice(1).every(must), why: head ? reasons(by, tip ? { ...head, why: undefined } : head, now) : "", then, pressing: urgent.length > 0, asks, more: lines.filter((l) => l !== ask && !asks.includes(l) && !said.has(l.task?.id ?? "")).length };
+}
+
+/** 只数今天真要顾的：到期的、标了紧急的各算一件，明天到期的、该回访的各算半件。手上开着多少件不算忙 */
+function moodOf(wb: Workbench, space: Space, now: Date, none: boolean): { mood: Mood; line: string } {
+  const today = toDay(now);
+  const mine = actionable(wb, space, now);
+  const n = { due: 0, past: 0, urgent: 0, next: 0 };
+  for (const t of mine) {
+    if (t.when && t.when.to < today) n.past++;
+    else if (t.when?.to === today) n.due++;
+    else if (heft(wb, t) > 1) n.urgent++;
+    else if (t.when?.to === addDays(today, 1)) n.next++;
+  }
+  const back = orderedIn(wb, space.id).filter((id) => {
+    const p = wb.projects[id];
+    return p ? !p.paused && !!arrivedOf(wb, p, now) : wb.tasks[id]!.state === "waiting" && wb.tasks[id]!.wait!.until <= today;
+  }).length;
+  const done = Object.values(wb.tasks).filter((t) => t.spaceId === space.id && t.state === "done" && t.closedAt && dayOf(t.closedAt) === today).length;
+  const load = n.due + n.past + n.urgent + (n.next + back) / 2;
+  if (none) return { mood: 0, line: done ? `今天做完了 ${done} 件，没有别的了。` : "今天没有要做的，可以歇一歇。" };
+  if (!load) return { mood: 1, line: done ? `今天做完了 ${done} 件，剩下的都不急。` : "今天很悠闲，没有赶着要的事。" };
+  const facts = [n.due && `${n.due} 件今天到期`, n.past && `${n.past} 件过了日子`, n.urgent && `${n.urgent} 件标了紧急`, n.next && `${n.next} 件明天到期`, back && `${back} 件该回访了`].filter(Boolean).slice(0, 2).join("、");
+  const mood = load > 4 ? 4 : load > 2 ? 3 : 2;
+  return { mood, line: `${{ 2: "今天不算忙", 3: "今天有点忙", 4: "今天很忙" }[mood]}，${facts}。` };
 }
 
 /** 能动手的，收起的不算。AI 从这些里挑今天的先后 */

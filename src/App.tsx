@@ -53,7 +53,7 @@ function useNow(): Date {
   return now;
 }
 
-export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: Trouble | null; place: Place; reopen: () => Promise<void> }) {
+export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /** 怎么称呼你 */ name: string; trouble: Trouble | null; place: Place; reopen: () => Promise<void> }) {
   const now = useNow();
   const [wb, show] = useState(() => ({ ...bench.initial, plans: keptPlans() }) as Workbench);
   // AI 答到一半，工作台可能已经变了；改动总是落在最新的上面
@@ -400,7 +400,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
           : route.page === "spaces" ? <SpacesView wb={wb} run={run} />
           : route.page === "settings" ? <SettingsView ai={ai} sync={sync} now={now} place={place} />
           : route.page === "ended" ? <ListView key="ended" kind="ended" wb={wb} space={space} now={now} open={open} />
-          : <HomeView space={space} {...shared} planner={planner} onFail={(tell) => setLast({ tell, refused: true })} onAll={() => go({ page: "all" })} onSay={speak} />}
+          : <HomeView space={space} {...shared} name={name} planner={planner} onFail={(tell) => setLast({ tell, refused: true })} onAll={() => go({ page: "all" })} onSay={speak} />}
       </main>
 
       <Chat

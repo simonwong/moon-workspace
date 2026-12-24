@@ -146,3 +146,18 @@ export function rich(): Workbench {
   b.run(2, { do: "task", spaceId: space, draft: { say: "给自行车打气" } });
   return { ...b.wb, activeSpaceId: space };
 }
+
+/** 同一个空间，从没事到很忙。都是编的 */
+export function moods(level: 0 | 1 | 2 | 3 | 4): Workbench {
+  const b = build();
+  const on = (n: number) => { const d = addDays(toDay(new Date()), n); return { text: d, from: d, to: d }; };
+  const space = b.run(90, { do: "space", name: "个人" });
+  const p = b.run(80, { do: "project", spaceId: space, name: "候鸟地图", kind: "app", ...(level && { first: { say: "修好手机上地图拖不动的问题" } }) });
+  if (!level) b.run(70, { do: "pause", id: p });
+  const add = (say: string, more: object = {}, projectId?: string) => b.run(2, { do: "task", spaceId: space, projectId, draft: { say, ...more }, later: false });
+  if (level) for (const say of ["给自行车打气", "把旧照片导进相册"]) add(say);
+  if (level > 1) add("回复审稿的邮件", { when: on(0) });
+  if (level > 2) { add("交季度账单", { when: on(0) }); add("续一年域名", { priority: "urgent" }, p); }
+  if (level > 3) { add("给快递补地址", { when: on(0) }); add("订周五的车票", { when: on(0) }); add("把合同寄出去", { priority: "urgent" }); }
+  return { ...b.wb, activeSpaceId: space };
+}

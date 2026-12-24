@@ -3,7 +3,7 @@ import { MOVE_MS, isInstant, isStill, loop, redrawn, spring } from "./motion";
 
 /**
  * 点阵背景。位置都从页面上量：
- * - [data-orb]：圆点，宽度的一半是半径，data-density 是疏密，data-current 是今天那件。
+ * - [data-orb]：圆点，宽度的一半是半径，data-density 是疏密，data-current 是今天那件，data-phase 是像月亮那样亮了几成，不写就是全亮。
  * - [data-clear]：文字区，值是淡出的宽度；data-band 表示整行都让开，data-up 表示一直让到顶，data-down 一直让到底。
  *
  * 点阵会回应指针，三件事都很轻，停手就静下来：
@@ -27,6 +27,7 @@ interface Orb extends Hand {
   density: number;
   current: boolean;
   linked: boolean;
+  phase: number;
 }
 interface Clear {
   x: number;
@@ -88,6 +89,7 @@ function measure(root: HTMLElement): Scene {
         density: Number(el.dataset.density),
         current: el.dataset.current === "true",
         linked: el.dataset.linked === "true",
+        phase: Number(el.dataset.phase ?? 1),
       };
     })
     .filter((o) => o.r > 0);
@@ -139,6 +141,18 @@ function shade(o: Orb, qx: number, qy: number, light: { x: number; y: number }, 
   const lit = nx * light.x + ny * light.y + nz * lz;
   const thin = dark ? smooth(-0.8, 0.15, -lit) : smooth(0.35, 1, lit);
   return o.density * (1 - 0.66 * thin * smooth(30, 80, o.r));
+}
+
+/** 月亮斜着缺，像傍晚天上那样 */
+const TILT = { x: Math.cos(0.35), y: Math.sin(0.35) };
+/** 没亮的那面留一层淡淡的点，看得出还是个整圆 */
+const DARK_SIDE = 0.12;
+function isLit(o: Orb, qx: number, qy: number): boolean {
+  if (o.phase >= 1) return true;
+  if (o.phase <= 0) return false;
+  const across = (qx * TILT.x + qy * TILT.y) / o.r;
+  const along = (qy * TILT.x - qx * TILT.y) / o.r;
+  return across > (1 - 2 * o.phase) * Math.sqrt(Math.max(0, 1 - along * along));
 }
 
 function raster(s: Scene): Cells {
@@ -229,8 +243,11 @@ function paint(canvas: HTMLCanvasElement, s: Scene, c: Cells, bodies: Body[], li
     let v = c.d[i]! + c.heat[i]! * WARM * smooth(0, 0.12, c.d[i]!);
     let half = DOT / 2;
     const inside = o && b && c.len[i]! < o.r;
+    let layer = 0;
     if (inside) {
-      v = shade(o, x - o.x, y - o.y, light, s.dark);
+      const lit = isLit(o, x - o.x, y - o.y);
+      if (lit) layer = o.current ? 2 : 1;
+      v = lit ? shade(o, x - o.x, y - o.y, light, s.dark) : DARK_SIDE * o.density;
       half *= clamp01(1 - (c.len[i]! - o.r * (1 - tight)) / PITCH);
       x += b.x;
       y += b.y;
@@ -238,7 +255,7 @@ function paint(canvas: HTMLCanvasElement, s: Scene, c: Cells, bodies: Body[], li
     if (v * (1 + PACK * tight) < c.gate[i]!) continue;
     const left = snap(x - PITCH / 2 + DOT / 2 - half);
     const top = snap(y - PITCH / 2 + DOT / 2 - half);
-    layers[inside ? (o.current ? 2 : 1) : 0].rect(left, top, snap(half * 2), snap(half * 2));
+    layers[layer]!.rect(left, top, snap(half * 2), snap(half * 2));
   }
   layers.forEach((path, i) => {
     ctx.fillStyle = s.colors[i]!;
@@ -415,6 +432,7 @@ function create(canvas: HTMLCanvasElement, root: HTMLElement) {
         y: mix(a.y, o.y, e),
         r: mix(a.r, o.r, e),
         density: mix(a.density, o.density, e),
+        phase: mix(a.phase, o.phase, e),
       }));
       if (t >= 1) morph = null;
       show(t < 1 ? { ...to, orbs } : to);
@@ -433,7 +451,9 @@ function create(canvas: HTMLCanvasElement, root: HTMLElement) {
       const to = measure(root);
       const key = JSON.stringify(to);
       const still = isStill();
-      const done = pulsed > played && performance.now() - pulsed < 500 && !still && !document.hidden;
+      // 月亮要跟着瘦一圈的，慢慢变过去就够了，不再呼吸
+      const waning = !!scene && sun(to)?.phase !== sun(scene)?.phase;
+      const done = pulsed > played && performance.now() - pulsed < 500 && !waning && !still && !document.hidden;
       if (key !== target) {
         target = key;
         const was = scene;

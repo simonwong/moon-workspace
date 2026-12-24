@@ -133,6 +133,8 @@ export const Desk = {
   unsaved: bind<[boolean], void>("Desk.Unsaved", (on: boolean) => [on]),
   /** Wait 在 Dock 图标上标出有清单等着点头。 */
   wait: bind<[boolean], void>("Desk.Wait", (on: boolean) => [on]),
+  /** Who 是怎么称呼你：这台 Mac 的账户全名里的名字。问不到是空的。 */
+  who: bind<[], string>("Desk.Who", () => []),
 } as const;
 
 // ---- Events ----

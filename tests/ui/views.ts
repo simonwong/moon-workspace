@@ -1,5 +1,6 @@
-import { type Page, browser } from "./browser";
-import { rich } from "./data";
+import { type Page, FIRST, browser } from "./browser";
+import { moods, rich } from "./data";
+import type { Workbench } from "../../src/domain/model";
 import type { Check } from "./run";
 import { inWindow } from "./window";
 
@@ -9,10 +10,11 @@ const H1 = "document.querySelector('main h1')?.textContent";
 const NOTICE = "(document.querySelector('.notice')?.textContent ?? '')";
 const FOOT = "document.querySelector('.plan-foot').textContent";
 
-async function on(url: string, ok: Check, what: string, set: Parameters<typeof inWindow>[1] | null, walk: (page: Page) => Promise<void>) {
-  const page = await browser(url, set ? {} : { data: rich() });
+async function on(url: string, ok: Check, what: string, set: Parameters<typeof inWindow>[1] | Workbench | null, walk: (page: Page) => Promise<void>) {
+  const data = set && "tasks" in set ? set : rich();
+  const page = await browser(url, set && !("tasks" in set) ? {} : { data });
   try {
-    if (set) {
+    if (set && !("tasks" in set)) {
       await page.send("Page.addScriptToEvaluateOnNewDocument", { source: inWindow(rich(), set) });
       await page.open();
       await page.until("document.querySelector('main h1')");
@@ -29,44 +31,61 @@ async function on(url: string, ok: Check, what: string, set: Parameters<typeof i
 export async function views(url: string, ok: Check) {
   await Promise.all([
     // AI 自己排好，直接换上
-    on(url, ok, "AI 排今天", { wait: 60, connected: true, plan: [["录第 11 期", "停了两个多月，先录一期接上"], ["给自行车打气", "五分钟就能做完"]] }, async ({ ev, until, click, shot, open }) => {
-      ok(`AI 排的那件在最前面：${await ev(H1)}`, await until(`${H1} === '先录第 11 期。'`));
-      ok("写着它为什么排在这里", await ev("document.querySelector('.hero-note').textContent.includes('停了两个多月，先录一期接上')"));
-      ok("下面几件也写着理由", await ev("document.querySelector('.plan').textContent.includes('五分钟就能做完')"));
-      ok("打过招呼", await ev("/^(早上|上午|中午|下午|晚上|夜深了).*，今天建议$/.test(document.querySelector('.hello').textContent)"));
+    on(url, ok, "AI 排今天", { wait: 60, connected: true, plan: [["录第 11 期", "停了两个多月，先录一期接上"], ["给自行车打气", "五分钟就能做完", true]] }, async ({ ev, until, click, shot, open }) => {
+      ok(`AI 排的那件在最前面：${await ev(FIRST)}`, await until(`${FIRST} === '录第 11 期'`));
+      ok("写着它为什么排在这里", await ev("document.querySelector('.advice').textContent.includes('停了两个多月，先录一期接上')"));
+      ok(`能一起做的说在一句里：${await ev("document.querySelector('.advice').textContent")}`, await ev("document.querySelector('.advice').textContent.endsWith('给自行车打气可以一起做。')"));
+      ok("别的停在上面也看得到理由", await ev("[...document.querySelectorAll('.thing')].some((t) => t.title === '五分钟就能做完')"));
+      ok(`打过招呼：${await ev(H1)}`, await ev(`/^(早上好|下午好|晚上好|夜深了)，Simon，$/.test(${H1})`));
       ok("首页不标优先级", !(await ev("document.querySelector('main .level')")));
       ok("首页不滚动", (await ev("document.documentElement.scrollHeight - innerHeight")) === 0);
       await shot("视图-首页");
       ok(`今天排过了，可以重新排：${await ev(FOOT)}`, await ev(`${FOOT}.includes('重新排')`));
       await open();
-      await until(`${H1} === '先录第 11 期。'`);
+      await until(`${FIRST} === '录第 11 期'`);
       await Bun.sleep(500);
       ok("重开以后还是它，不再问一遍", (await ev("go.asked")) === 0);
       await ev("void (go.plan = [['修好手机', '不修就没人能用']])");
       await click("重新排");
-      ok("点了重新排，排好就换", await until(`${H1} === '先修好手机上地图拖不动的问题。'`));
+      ok("点了重新排，排好就换", await until(`${FIRST} === '修好手机上地图拖不动的问题'`));
       await ev("void (go.plan = null)");
       await click("重新排");
       ok(`没排成要说原因：${await ev(NOTICE)}`, await until(`${NOTICE} !== ''`));
-      ok("没排成，原来的还在", (await ev(H1)) === "先修好手机上地图拖不动的问题。");
+      ok("没排成，原来的还在", (await ev(FIRST)) === "修好手机上地图拖不动的问题");
     }),
+    // 月亮照今天有多满变圆，做完一件就瘦
+    ...([["可以歇一歇", 0], ["很悠闲", 0.22], ["不算忙", 0.5], ["有点忙", 0.78], ["很忙", 1]] as const).map(([word, phase], i) =>
+      on(url, ok, `心情 ${word}`, moods(i as 0), async (page) => {
+        const { ev, until, click } = page;
+        const said = () => ev<string>("document.querySelector('.mood').textContent + document.querySelector('.sky').dataset.phase");
+        ok(`${word}，月亮亮 ${phase}：${await said()}`, (await said()).includes(word) && (await said()).endsWith(String(phase)));
+        await page.shot(`视图-心情${i}`);
+        if (i !== 3) return;
+        await page.ev("document.querySelector('.advice .thing').focus()");
+        await page.enter();
+        ok("句子里的事能用键盘点开", await until("document.querySelector('.task')"));
+        await page.ev("document.activeElement.blur()");
+        await page.key("1", 49);
+        await click("返回");
+        ok(`做完一件，月亮瘦一圈：${await said()}`, await until("document.querySelector('.sky').dataset.phase === '0.5'"));
+      })),
     // 人正在动，就先不换
     on(url, ok, "AI 排好时人在用", { wait: 700, connected: true, plan: [["录第 11 期", "先录一期接上"]] }, async (page) => {
       const { ev, until, click } = page;
-      const before = await ev<string>(H1);
+      const before = await ev<string>(FIRST);
       for (let i = 0; i < 40 && !(await page.has("换上")); i++) {
         await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 300 + i, y: 700 });
         await Bun.sleep(100);
       }
-      ok("人在动的时候不挪，给个按钮", (await page.has("AI 排好了，换上")) && (await ev(H1)) === before);
+      ok("人在动的时候不挪，给个按钮", (await page.has("AI 排好了，换上")) && (await ev(FIRST)) === before);
       await page.shot("视图-换上");
       await click("换上");
-      ok("点了才换", await until(`${H1} === '先录第 11 期。'`));
+      ok("点了才换", await until(`${FIRST} === '录第 11 期'`));
     }),
     // 自动排不成，照自己的规则，不打扰
     on(url, ok, "AI 没排成", { wait: 60, connected: true }, async ({ ev, until }) => {
       await until("go.asked > 0");
-      ok("用自己的规则排，也说得出凭什么", (await until(`${H1} === '先修好手机上地图拖不动的问题。'`)) && (await ev("document.querySelector('.hero-note').textContent")) === "你标了高");
+      ok("用自己的规则排，也说得出凭什么", (await until(`${FIRST} === '修好手机上地图拖不动的问题'`)) && (await ev("document.querySelector('.advice').textContent.includes('你标了高')")));
       await Bun.sleep(1500);
       ok("自己排不成不出提示", !(await ev(NOTICE)));
       ok("可以自己点", await until(`${FOOT}.includes('让 AI 排一下')`));

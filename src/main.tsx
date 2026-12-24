@@ -17,6 +17,9 @@ const load = async (report: (t: Trouble | null) => void, anyway: boolean) => {
   const data = dev?.caseData();
   return data ? held(data) : open(report, anyway);
 };
+/** 首页怎么称呼你，用这台 Mac 的账户名。和数据一起问，问不到就不称呼 */
+let name = "";
+const askName = async () => void (name = isMyGo() ? ((await Desk.who().catch(() => "")) ?? "") : "");
 
 /** 数据读到了才进工作台。读不到就说明原因，绝不拿空白数据顶上 */
 function Root() {
@@ -36,7 +39,7 @@ function Root() {
       // 没存上的，退出时要拦一下。别处改过的再等也存不上，不拦
       if (isMyGo()) void Desk.unsaved(!!t && t !== "conflict");
     };
-    return load(hear, anyway).then((b) => {
+    return Promise.all([load(hear, anyway), askName()]).then(([b]) => {
       hear(null);
       setBench(b);
       setRound((n) => n + 1);
@@ -55,7 +58,7 @@ function Root() {
     void start();
   }, []);
 
-  if (bench) return <App key={round} bench={bench} trouble={trouble} place={place} reopen={() => start()} />;
+  if (bench) return <App key={round} bench={bench} name={name} trouble={trouble} place={place} reopen={() => start()} />;
   if (failed === null) return <Opening />;
   if (failed.waiting) return <Failed title="iCloud 里的数据还没读到" why={failed.why} again="重试" onAgain={() => void start()} other={{ label: "不等了，直接开始", run: () => void start(true) }} />;
   return <Failed title="数据没有打开" why={failed.why} again="重试" rescue onAgain={() => void start()} />;

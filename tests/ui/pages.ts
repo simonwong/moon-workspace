@@ -1,5 +1,5 @@
 import { sample } from "../../src/domain/sample";
-import { type Page, browser } from "./browser";
+import { type Page, FIRST, browser } from "./browser";
 import type { Check } from "./run";
 import { blank, heavy, long } from "./data";
 
@@ -74,15 +74,15 @@ async function create(page: Page, ok: Check) {
 
 /** 一个项目同时做两件，改优先级，最前面的跟着换 */
 async function parallel(page: Page, ok: Check) {
-  const h1 = () => page.ev<string>("document.querySelector('main h1').textContent");
+  const first = () => page.ev<string>(FIRST);
   /** 项目页上“现在”那件 */
   const now = () => page.ev<string>("document.querySelector('.cols h3').textContent");
   const back = async () => { await page.click("返回"); await Bun.sleep(300); };
   // 重新载入会留在原来那页，这里要从首页开始
   await page.ev("sessionStorage.clear()");
   await page.open();
-  ok(`首页最前面是优先级高的那件：${await h1()}`, (await h1()) === "先加上结束时的提示音。");
-  ok("首页写着还有几件在进行", await page.ev("document.querySelector('.words .source').textContent.includes('另有 1 件进行中')"));
+  ok(`首页最前面是优先级高的那件：${await first()}`, (await first()) === "加上结束时的提示音");
+  ok("写着是哪个项目的", await page.ev("document.querySelector('.advice small').textContent === '番茄钟'"));
   ok("首页不标优先级", !(await page.ev("document.querySelector('main .level')")));
   await page.click("番茄钟");
   await page.shot("示例-并行-项目");
@@ -126,7 +126,7 @@ async function parallel(page: Page, ok: Check) {
   await page.click("先做这件");
   ok("说了先做就变蓝", await page.until("document.querySelector('.orb.sky').dataset.current === 'true'"));
   await back();
-  ok(`独立任务也能先做：${await h1()}`, (await h1()) === "先给自行车打气。" && (await page.ev("document.querySelector('.words .source').textContent")) === "独立任务");
+  ok(`独立任务也能先做：${await first()}`, (await first()) === "给自行车打气" && (await page.ev("document.querySelector('.advice').textContent.includes('你说过先做它')")));
 }
 
 export async function pages(url: string, ok: Check) {

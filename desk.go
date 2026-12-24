@@ -3,9 +3,13 @@ package main
 import (
 	"log"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 )
@@ -103,6 +107,25 @@ func (d *Desk) quitting(e *mygo.QuitEvent) {
 
 // Ask 趁人在窗口前，先问系统让不让发通知。等窗口收起来才问，询问容易错过，那条通知也就看不到了。
 func (d *Desk) Ask() { go d.notices.allowed() }
+
+// Who 是怎么称呼你：这台 Mac 的账户全名里的名字。问不到是空的。
+func (d *Desk) Who() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return callName(u.Name)
+}
+
+// callName 从全名里取出称呼：“simon wang”是 Simon，中文名照原样。
+func callName(full string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(full), " ")
+	r, n := utf8.DecodeRuneInString(first)
+	if n == 0 {
+		return ""
+	}
+	return string(unicode.ToUpper(r)) + first[n:]
+}
 
 // Tell 发一条系统通知，新的换掉旧的。不允许就只剩 Dock 角标。
 func (d *Desk) Tell(title, body string) { d.notices.tell(title, body) }

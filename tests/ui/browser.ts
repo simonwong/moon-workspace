@@ -14,6 +14,9 @@ function chromium(): string {
   return join(root, found);
 }
 
+/** 首页建议先做的那件 */
+export const FIRST = "document.querySelector('.advice .thing')?.textContent";
+
 export type Page = Awaited<ReturnType<typeof browser>>;
 
 export async function browser(url: string, { dark = false, data, still = false }: { dark?: boolean; data?: unknown; still?: boolean } = {}) {
@@ -60,7 +63,7 @@ export async function browser(url: string, { dark = false, data, still = false }
     return false;
   };
   const size = (width: number, height: number) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-  const button = (name: string) => `[...document.querySelectorAll("button,a.btn")].filter((b) => b.checkVisibility({ visibilityProperty: true })).find((b) => (b.getAttribute("aria-label") || b.textContent).trim().includes(${JSON.stringify(name)}))`;
+  const button = (name: string) => `[...document.querySelectorAll("button,a.btn,[role=button]")].filter((b) => b.checkVisibility({ visibilityProperty: true })).find((b) => (b.getAttribute("aria-label") || b.textContent).trim().includes(${JSON.stringify(name)}))`;
 
   const page = {
     errors, send, ev, until, size,
@@ -69,11 +72,23 @@ export async function browser(url: string, { dark = false, data, still = false }
       for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
       await Bun.sleep(260);
     },
-    /** 用真的鼠标点。按钮被盖住就点不到，和人一样 */
+    /**
+     * 用真的鼠标点。等它停稳、那个位置也露出来了再点：菜单还在长的时候，没长到的地方点下去算点在外面。
+     * 一直被盖住就照样点下去，和人一样点不到。
+     */
     async click(name: string) {
       if (!(await until(button(name)))) throw new Error(`没有「${name}」这个按钮`);
-      const [x, y] = await ev<[number, number]>(`(() => { const e = ${button(name)}; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-      await page.at(x, y);
+      const spot = () => ev<{ x: number; y: number; bare: boolean } | null>(`(() => { const e = ${button(name)}; if (!e) return null; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return { x, y, bare: e.contains(document.elementFromPoint(x, y)) }; })()`);
+      let last = await spot();
+      for (let i = 0; i < 40; i++) {
+        await Bun.sleep(30);
+        const now = await spot();
+        const still = now && last && Math.hypot(now.x - last.x, now.y - last.y) < 0.5;
+        last = now;
+        if (still && now.bare) break;
+      }
+      if (!last) throw new Error(`「${name}」点之前不见了`);
+      await page.at(last.x, last.y);
     },
     has: (name: string) => ev<boolean>(`!!${button(name)}`),
     async key(key: string, code: number, modifiers = 0) {

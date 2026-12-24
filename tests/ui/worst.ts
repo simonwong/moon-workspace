@@ -1,4 +1,4 @@
-import { homeOf } from "../../src/domain/view";
+import { todayOf } from "../../src/domain/view";
 import { type Page, browser } from "./browser";
 import { one, worst } from "./data";
 import type { Check } from "./run";
@@ -24,24 +24,28 @@ export async function worstCase(url: string, ok: Check) {
 async function oneScreen(url: string, ok: Check) {
   const full = worst();
   const quiet = Object.values(full.spaces).find((s) => s.name === "不提议")!.id;
-  const of = (id: string) => homeOf(full, full.spaces[id]!, new Date());
+  const of = (id: string) => todayOf(full, full.spaces[id]!, new Date());
   await Promise.all([full.activeSpaceId, quiet].map(async (id) => {
     const page = await browser(url, { data: { ...full, activeSpaceId: id } });
-    const { rest, hidden } = of(id);
+    const { asks, then, more } = of(id);
     try {
       for (const [w, h] of [[720, 520], [1280, 520], [1600, 520], [720, 860], [1000, 640], [1280, 700], [1280, 760], [1280, 860], [2560, 1300]] as const) {
         await page.size(w, h);
         await Bun.sleep(150);
         const at = `${full.spaces[id]!.name} ${w}×${h}`;
-        const [over, cut, shown, foot] = await page.ev<[number, string, number, string]>(`(() => {
+        const look = () => page.ev<[number, string, number, string, boolean]>(`(() => {
           const foot = document.querySelector(".plan-foot").getBoundingClientRect();
           const all = [...document.querySelectorAll(".words > *, .plan section:not([data-out]) *")].filter((e) => e.getBoundingClientRect().bottom > foot.top + 1 || e.getBoundingClientRect().right > innerWidth);
-          return [document.documentElement.scrollHeight - innerHeight, foot.bottom > innerHeight ? "底边" : all.slice(0, 2).map((e) => e.textContent.slice(0, 12)).join(), document.querySelectorAll(".plan section:not([data-out])").length, document.querySelector(".plan-foot").textContent];
+          return [document.documentElement.scrollHeight - innerHeight, foot.bottom > innerHeight ? "底边" : all.slice(0, 2).map((e) => e.textContent.slice(0, 12)).join(), document.querySelectorAll(".plan section:not([data-out])").length, document.querySelector(".plan-foot").textContent, !!document.querySelector(".advice[data-out]")];
         })()`);
+        let seen = await look();
+        // 电脑忙的时候，刚换大小还没排完，再等一下看
+        if (seen[0] || seen[1]) { await Bun.sleep(600); seen = await look(); }
+        const [over, cut, shown, foot, less] = seen;
         ok(`首页 ${at} 不滚动`, over === 0);
         ok(`首页 ${at} 没有压到底边${cut && `：${cut}`}`, !cut);
-        const left = hidden + rest.length - shown;
-        ok(`首页 ${at} 收起来的数得对：露出 ${shown}，写着 ${foot}`, foot === (left ? `还有 ${left} 件` : "全部项目") && (!rest.length || shown > 0));
+        const left = more + asks.length - shown + (less ? then.length : 0);
+        ok(`首页 ${at} 收起来的数得对：露出 ${shown}，写着 ${foot}`, foot === (left ? `还有 ${left} 件` : "全部项目") && (!asks.length || shown > 0));
       }
     } finally {
       await page.quit();

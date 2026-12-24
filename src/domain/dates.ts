@@ -137,5 +137,5 @@ export function parseWhen(text: string, now: Date): { when: When; rest: string }
 /** 照钟点打招呼 */
 export function greet(now: Date): string {
   const h = now.getHours();
-  return h < 5 ? "夜深了" : h < 9 ? "早上好" : h < 12 ? "上午好" : h < 14 ? "中午好" : h < 18 ? "下午好" : "晚上好";
+  return h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : "晚上好";
 }

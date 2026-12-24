@@ -95,7 +95,7 @@ export interface Plan {
   day: string;
   at: string;
   /** born 是那件任务的 at。换了一份数据，同一个编号可能是另一件 */
-  picks: { id: string; born: string; why: string }[];
+  picks: { id: string; born: string; why: string; /** 可以和第一件一起做 */ with?: boolean }[];
 }
 
 export type Tables = { spaces: Space; areas: Area; projects: Project; tasks: Task; memories: Memory };

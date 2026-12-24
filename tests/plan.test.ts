@@ -168,6 +168,11 @@ describe("AI 排的今天", () => {
     const wb = act(act(with_(four(), ["丙", "乙"]), { do: "finish", id: task(four(), "丙").id }, 0.1), { do: "undo" }, 0.1);
     expect(order(wb)[0]).toBe("丙");
   });
+  test("能一起做的，第一件不标，只记后面标了的", () => {
+    const wb = four();
+    const picks = ["甲", "乙", "丙"].map((s, i) => ({ id: task(wb, s).id, why: s, with: i < 2 ? true : "乱写" }));
+    expect(readPlan(JSON.stringify({ picks }), wb, wb.spaces[wb.activeSpaceId]!, day(0)).picks.map((p) => p.with)).toEqual([undefined, true, undefined]);
+  });
   test("读它的回答：多写的字、方括号都认；编号不对的、别的空间的、重复的、没写理由的不要；最多比名额多一件", () => {
     let wb = four();
     const mine = wb.activeSpaceId;

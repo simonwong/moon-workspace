@@ -6,7 +6,7 @@ import { listen } from "../src/domain/listen";
 import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, memoriesOf, inTurn, isOverdue, nextOf, tasksOf, turnOf, underwayOf, heft } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
 import { seed } from "../src/domain/seed";
-import { homeOf, isFolded, reviewOf } from "../src/domain/view";
+import { homeOf, isFolded, reviewOf, todayOf } from "../src/domain/view";
 
 const RUNS = Number(process.env.RUNS ?? 500);
 /** 分成几份同时跑：PART=1/3。每条都会跑到，只是在不同的进程里 */
@@ -278,6 +278,28 @@ test("首页每个项目最多一格（有事要问你时，手上要紧的那�
       expect([all.hero, ...all.rest].filter((l) => l?.ask?.answers.some((a) => a.choices)).length).toBe(Object.values(wb.tasks).some((t) => t.spaceId === s.id && isOverdue(t, toDay(new Date(now))) && asksNow(wb, t, now)) ? 1 : 0);
       // 有到日子的回访，前两格里一定看得到一个
       if (s.max > 1 && [all.hero, ...all.rest].some((l) => l?.urgent)) expect([h.hero, ...h.rest.slice(0, 2)].some((l) => l?.urgent)).toBe(true);
+    }
+  }), LONG);
+
+test("首页的话一件不漏、不说两遍：每一格要么说到了，要么数在“还有几件”里；件数不超过设定", () =>
+  prop((_p, wb, _op, now) => {
+    const at = new Date(now);
+    for (const s of Object.values(wb.spaces)) {
+      const h = homeOf(wb, s, at);
+      const t = todayOf(wb, s, at);
+      const lines = [h.hero, ...h.rest, ...h.out].flatMap((l) => l ?? []);
+      const said = [...t.first, ...t.then];
+      expect(new Set(said.map((x) => x.id)).size).toBe(said.length);
+      expect(said.length).toBeLessThanOrEqual(s.max + 1);
+      for (const x of said) expect(x.state).toBe("open");
+      expect(lines.filter((l) => !l.ask && said.includes(l.task!)).length + t.asks.length + (t.ask ? 1 : 0) + t.more).toBe(lines.length);
+      // 正在问你的，不再劝你去做
+      for (const l of lines) if (l.ask && l.task) expect(said).not.toContain(l.task);
+      expect(t.mood === 0).toBe(!h.hero);
+      expect(!!t.ask || t.first.length > 0).toBe(!!h.hero);
+      // 今天到期、又能动手的，要么说到，要么已经说满了
+      const due = Object.values(wb.tasks).filter((x) => x.spaceId === s.id && x.state === "open" && x.when?.to === toDay(at) && !wb.projects[x.projectId ?? ""]?.paused && !lines.some((l) => l.ask && l.task === x));
+      if (due.length && s.max > 1) expect(said.some((x) => due.includes(x)) || said.filter((x) => heft(wb, x) > 1).length > 0).toBe(true);
     }
   }), LONG);
 

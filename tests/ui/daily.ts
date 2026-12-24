@@ -1,6 +1,6 @@
 import { addDays, dayText, toDay } from "../../src/domain/dates";
 import type { Workbench } from "../../src/domain/model";
-import { type Page, browser } from "./browser";
+import { type Page, FIRST, browser } from "./browser";
 import { build } from "./data";
 import type { Check } from "./run";
 
@@ -43,14 +43,18 @@ function lone(): Workbench {
   return { ...b.wb, activeSpaceId: home };
 }
 
-const H1 = "document.querySelector('main h1').textContent";
 const NOTICE = "document.querySelector('.notice')?.textContent ?? ''";
 const FOCUS = "(document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)";
 
 async function on(url: string, data: Workbench, ok: Check, walk: (page: Page, all: () => Promise<void>) => Promise<void>) {
   const page = await browser(url, { data });
   try {
-    await walk(page, async () => { await page.click("更多"); await page.click("全部项目"); });
+    await walk(page, async () => {
+      await page.click("更多");
+      await page.until("document.querySelector('.menu:not([inert])')"); // 首页脚下也有个“全部项目”，等菜单开了再点
+      await page.click("全部项目");
+      if (!(await page.until("document.querySelector('.cell')"))) throw new Error("没到全部项目那页");
+    });
     ok(`页面没有报错${page.errors[0] ?? ""}`, !page.errors.length);
   } catch (e) {
     ok(`走到一半：${e instanceof Error ? e.stack : e}`, false);
@@ -209,7 +213,7 @@ export async function daily(url: string, ok: Check) {
     on(url, late(), ok, async (page) => {
       const { ev, until, click } = page;
       const words = () => ev<string>("document.querySelector('.stage, main').textContent");
-      ok(`正在问的不占最前面，手上的照样能做：${await ev(H1)}`, (await ev(H1)) === "先写介绍。");
+      ok(`正在问的不占最前面，手上的照样能做：${await ev(FIRST)}`, (await ev(FIRST)) === "写介绍");
       ok("问过得最久的那件，说清还有几件", (await words()).includes("续签证：做完了吗？") && (await words()).includes("另有 1 件也过了日子") && !(await words()).includes("写介绍：做完了吗"));
       const inside = "[...document.querySelectorAll('.plan .btn')].every((b) => { const r = b.getBoundingClientRect(), s = b.closest('section').getBoundingClientRect(); return r.width > 0 && r.right <= s.right + 1 && r.bottom <= innerHeight; })";
       ok("四个回答都在格子里", await ev(inside));
@@ -220,7 +224,7 @@ export async function daily(url: string, ok: Check) {
       await page.shot("日常-过期改日子");
       await click("下周一");
       ok(`改好了说得出哪天：${await ev(NOTICE)}`, await until(`(${NOTICE}).startsWith('日期已改为')`));
-      ok("接着问下一件，它让出最前面", await until(`document.querySelector('main').textContent.includes('写介绍：做完了吗？') && (${H1}) === '先定好分类。'`));
+      ok("接着问下一件，它让出最前面", await until(`document.querySelector('main').textContent.includes('写介绍：做完了吗？') && (${FIRST}) === '定好分类'`));
       await click("还在做");
       ok(`还在做，说几天后再问：${await ev(NOTICE)}`, (await until(`(${NOTICE}).includes('3 天后再问')`)) && (await until("!document.querySelector('main').textContent.includes('做完了吗')")));
       await page.cmd("z");
@@ -230,7 +234,7 @@ export async function daily(url: string, ok: Check) {
       await click("先做这件");
       ok(`说了先做：${await ev(NOTICE)}`, await until(`(${NOTICE}).includes('接下来先做「寄快递」')`));
       await click("返回");
-      ok("说了先做，首页就是它，也说得出凭什么", await until(`(${H1}) === '先寄快递。' && document.querySelector('main').textContent.includes('你说过先做它')`));
+      ok("说了先做，首页就是它，也说得出凭什么", await until(`(${FIRST}) === '寄快递' && document.querySelector('main').textContent.includes('你说过先做它')`));
       for (const [w, h] of [[720, 520], [480, 640]] as const) {
         await page.size(w, h);
         ok(`${w}×${h} 四个回答也在格子里`, await until(inside));

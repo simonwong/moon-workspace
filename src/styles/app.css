@@ -524,6 +524,7 @@ main:focus-visible,
 
 /* 换了内容：从下面 4px 淡入。只动字，不动量位置的外框 */
 .scene h1,
+.words > :is(.mood, .advice),
 .hero-note,
 .notice,
 .entries,
@@ -763,16 +764,51 @@ time {
   min-height: var(--hero);
 }
 
-/* 招呼写在主句上方空着的地方，不把下面的往下推 */
-.hello {
-  margin: calc(-20px - var(--space-3)) 0 var(--space-3);
-  line-height: 20px;
+/* 打过招呼，下面是几句平常话：字一样大，要做的事深一点 */
+.words > :is(.mood, .advice) {
+  max-width: 34em;
   color: var(--fg-secondary);
-  font-size: var(--text-lg);
+  font-size: var(--say);
+  line-height: 1.6;
+  text-wrap: pretty;
 }
 
-.words .source {
-  font-size: var(--text-lg);
+.words > .mood {
+  margin-top: var(--space-2);
+}
+
+.words > .advice {
+  margin-top: var(--space-3);
+}
+
+.advice {
+  overflow-wrap: anywhere;
+}
+
+.advice[data-out] {
+  display: none;
+}
+
+.word {
+  border-radius: 4px;
+  cursor: default;
+}
+
+.thing {
+  color: var(--fg-primary);
+  font-weight: 600;
+}
+
+.advice small {
+  margin: 0 2px 0 var(--space-2);
+  color: var(--fg-tertiary);
+  font-size: var(--text-md);
+}
+
+.word:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 
 /* 首页正好一屏，从不滚动：窗口矮就收紧，再放不下的整行收进“还有几件”（HomeView 的 Fit）。
@@ -784,6 +820,7 @@ time {
   --hero: clamp(112px, max(34vh - 65px, min(53.75vh - 199.5px, 30vh)), 320px);
   --small: calc(40px + var(--loose) * 0.15);
   --lines: 4;
+  --say: clamp(16px, 2.6vh, var(--text-title));
   display: flex;
   flex-direction: column;
   height: 100vh;

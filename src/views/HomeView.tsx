@@ -1,74 +1,80 @@
 import { ChevronRight } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
-import { type Space, type Workbench, activityOf } from "../domain/model";
-import { greet, toDay } from "../domain/dates";
-import { type Line, DENSITY, deadline, heroLine, homeOf, reasons, tipOf } from "../domain/view";
+import { Fragment, useLayoutEffect, useState } from "react";
+import type { Project, Space, Task, Workbench } from "../domain/model";
+import { daysBetween, greet, toDay } from "../domain/dates";
+import { type Line, type Mood, deadline, tipOf, todayOf } from "../domain/view";
 import type { Planner } from "../usePlan";
 import { Button } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { type Open, type Run, Answers, Orb } from "./shared";
 
-export function HomeView({ wb, space, now, run, open, planner, onFail, onAll, onSay }: { wb: Workbench; space: Space; now: Date; run: Run; open: Open; planner: Planner; onFail: (why: string) => void; onAll: () => void; onSay: (projectId?: string) => void }) {
-  const { hero, why, rest, hidden } = homeOf(wb, space, now);
-  const [fit, setFit] = useState(Infinity);
-  const more = hidden + Math.max(0, rest.length - fit);
-  const go = (l: Line) => (l.task && !l.ask ? open("task", l.task.id) : l.project ? open("project", l.project.id) : open("task", l.id));
-  const density = (l: Line) => (l.ask ? 0.5 : l.project ? DENSITY[activityOf(wb, l.project)] : 0.12);
+/** 月亮亮几成：没事是新月，越忙越圆 */
+const PHASE: Record<Mood, number> = { 0: 0, 1: 0.22, 2: 0.5, 3: 0.78, 4: 1 };
 
-  if (!hero)
-    return (
-      <section className="scene" data-layout="home">
-        <DotField />
-        <Orb id="empty" density={0.06} className="sky" />
-        <div className="words" data-clear="80" data-up>
-          <p className="hello">{greet(now)}</p>
-          <h1>现在没有要做的。</h1>
-          <div className="answers">
-            <Button tone="primary" digit={1} onClick={() => onSay()}>说一件</Button>
-            <Button digit={2} onClick={onAll}>全部项目</Button>
-          </div>
-        </div>
-      </section>
-    );
-
+export function HomeView({ wb, space, now, name, run, open, planner, onFail, onAll, onSay }: { wb: Workbench; space: Space; now: Date; /** 怎么称呼你，不知道就是空的 */ name: string; run: Run; open: Open; planner: Planner; onFail: (why: string) => void; onAll: () => void; onSay: (projectId?: string) => void }) {
+  const { mood, line, ask, first, forced, why, then, pressing, asks, more: left } = todayOf(wb, space, now);
+  const [cells, setCells] = useState(Infinity);
+  const [spare, setSpare] = useState(true);
+  const more = left + Math.max(0, asks.length - cells) + (spare ? 0 : then.length);
   const today = toDay(now);
-  const tip = (l: Line) => (l.task && !l.ask ? tipOf(wb, l.task, today) : "");
-  // AI 说了为什么是它，就不再抄一遍当初写的理由
-  const own = why && why !== tip(hero);
-  const note = hero.ask ? hero.ask.note : hero.task && reasons(why || tip(hero), own || !tip(hero) ? hero.task : { ...hero.task, why: undefined }, now);
+  const [head] = first;
+  const go = (l: Line) => (l.project ? open("project", l.project.id) : open("task", l.id));
+  /** 一句话里同一个项目只提一次名字 */
+  const told = new Set<string>();
+  const thing = (t: Task) => {
+    const p = t.projectId && !told.has(t.projectId) ? wb.projects[t.projectId] : undefined;
+    if (p) told.add(p.id);
+    const tip = [tipOf(wb, t, today), deadline(t, now)].filter(Boolean).join("。");
+    // 第一件的日子写在它后面那句里；今天到期的，话里已经说了今天得做
+    const day = t !== head && t.when && daysBetween(today, t.when.to) === 1 ? deadline(t, now) : "";
+    return <Thing key={t.id} task={t} tip={t === head ? "" : tip} day={day} from={p} open={open} />;
+  };
   return (
     <section className="scene" data-layout="home">
-      <Fit onFit={setFit} />
+      <Fit onFit={(n, on) => { setCells(n); setSpare(on); }} />
       <DotField />
-      <Orb id={hero.id} density={1} current className="sky" />
+      <Orb id="today" density={1} phase={PHASE[mood]} current className="sky" />
       <div className="words" data-clear="80" data-up>
-        <p className="hello">{greet(now)}，{hero.ask ? "先定一件事" : "今天建议"}</p>
-        <Source line={hero} open={open} />
-        <h1 key={`${hero.id} ${heroLine(hero, now)}`}>
-          <button type="button" className="pick" onClick={() => go(hero)}><span className="clamp" title={heroLine(hero, now)}>{heroLine(hero, now)}</span></button>
-        </h1>
-        {note && <p key={note} className="hero-note clamp" title={note}>{note}</p>}
-        {hero.ask && <div className="answers"><Answers answers={hero.ask.answers} run={run} primary onSay={() => onSay(hero.project?.id)} /></div>}
+        <h1>{greet(now)}，{name && `${name}，`}</h1>
+        <p className="mood">{line}</p>
+        {ask && (
+          <p className="advice">先定一件事：<Word className="thing" title={ask.ask!.say} onPick={() => go(ask)}>{clip(ask.ask!.say, LONGEST.why)}</Word></p>
+        )}
+        {head && (
+          <p className="advice">
+            建议{/^(先|今天|继续)/.test(head.say) ? "" : "先"}{thing(head)}{why && `，${clip(why, LONGEST.why)}`}{/[。！？!?…]$/.test(why) ? "" : "。"}
+            {first.length > 1 && <>{first.slice(1).map((t, i) => <Fragment key={t.id}>{i > 0 && "、"}{thing(t)}</Fragment>)}{forced ? "今天也得做" : "可以一起做"}。</>}
+          </p>
+        )}
+        {ask?.ask!.note && <p key={ask.ask!.note} className="hero-note clamp" title={ask.ask!.note}>{ask.ask!.note}</p>}
+        {ask && <div className="answers"><Answers answers={ask.ask!.answers} run={run} primary onSay={() => onSay(ask.project?.id)} /></div>}
+        {then.length > 0 && (
+          <p className="advice" data-spare={!pressing || undefined}>
+            {pressing ? "做完再接着" : "有时间还可以"}{then.map((t, i) => <Fragment key={t.id}>{i > 0 && (pressing ? "、" : "，或者")}{thing(t)}</Fragment>)}。
+          </p>
+        )}
+        {!ask && !head && !asks.length && (
+          <div className="answers">
+            <Button tone="primary" digit={1} onClick={() => onSay()}>说一件</Button>
+          </div>
+        )}
       </div>
 
-      {rest.length > 0 && (
+      {asks.length > 0 && (
         <div className="plan">
-          {rest.map((l) => {
-            const sub = l.ask ? l.ask.note : l.task && [tip(l), deadline(l.task, now)].filter(Boolean).join("。");
-            return (
-              <section key={l.id}>
-                <Orb id={l.id} density={density(l)} />
-                <div data-clear="20" data-band>
-                  <Source line={l} open={open} />
-                  <h2>
-                    <button type="button" className="pick" onClick={() => go(l)}><span className="clamp" title={l.ask?.say ?? l.task!.say}>{l.ask?.say ?? l.task!.say}</span></button>
-                  </h2>
-                  {sub && <p className="clamp" title={sub}>{sub}</p>}
-                  {l.ask && <div className="answers"><Answers answers={l.ask.answers} run={run} onSay={() => onSay(l.project?.id)} /></div>}
-                </div>
-              </section>
-            );
-          })}
+          {asks.map((l) => (
+            <section key={l.id}>
+              <Orb id={l.id} density={0.5} />
+              <div data-clear="20" data-band>
+                <Source line={l} open={open} />
+                <h2>
+                  <button type="button" className="pick" onClick={() => go(l)}><span className="clamp" title={l.ask!.say}>{l.ask!.say}</span></button>
+                </h2>
+                {l.ask!.note && <p className="clamp" title={l.ask!.note}>{l.ask!.note}</p>}
+                <div className="answers"><Answers answers={l.ask!.answers} run={run} onSay={() => onSay(l.project?.id)} /></div>
+              </div>
+            </section>
+          ))}
         </div>
       )}
       <div className="plan-foot" data-clear="80" data-band data-down>
@@ -80,16 +86,55 @@ export function HomeView({ wb, space, now, run, open, planner, onFail, onAll, on
   );
 }
 
-/** 量一屏放得下几格，放不下的整行收起来。要排在 DotField 前面：它量圆点时，收起来的已经收好了 */
-function Fit({ onFit }: { onFit: (n: number) => void }) {
+/** 句子里最多写这么长，全文停在上面看，或者点进去 */
+const LONGEST = { task: 40, project: 16, why: 60 };
+const clip = (s: string, n: number) => ([...s].length > n ? `${[...s].slice(0, n).join("").trimEnd()}…` : s);
+
+/** 句子里能点的几个字。button 不能跟着句子折行，所以用 span */
+function Word({ className, title, onPick, children }: { className?: string; title?: string; onPick: () => void; children: string }) {
+  return (
+    <span role="button" tabIndex={0} className={`word ${className ?? ""}`} title={title} onClick={onPick}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        onPick();
+      }}>{children}</span>
+  );
+}
+
+/** 句子里的一件事，点了就打开。后面小字写着是哪个项目的 */
+function Thing({ task, tip, day, from, open }: { task: Task; tip: string; day: string; from?: Project; open: Open }) {
+  const say = task.say.replace(/[。！!；;，,\s]+$/, "");
+  const short = clip(say, LONGEST.task);
+  return (
+    <>
+      <Word className="thing" title={[short === say ? "" : say, tip].filter(Boolean).join("\n") || undefined} onPick={() => open("task", task.id)}>{short}</Word>
+      {from && <small><Word title={from.name} onPick={() => open("project", from.id)}>{clip(from.name, LONGEST.project)}</Word></small>}
+      {day && <small>{day}</small>}
+    </>
+  );
+}
+
+/** 量一屏放得下几格，放不下的整行收起来；连一格都放不下，先收“有时间还可以”那句，要你定的更要紧。
+ *  要排在 DotField 前面：它量圆点时，收起来的已经收好了 */
+function Fit({ onFit }: { onFit: (cells: number, spare: boolean) => void }) {
   const measure = () => {
     const plan = document.querySelector<HTMLElement>(".plan");
-    if (!plan) return;
+    const spare = document.querySelector<HTMLElement>(".advice[data-spare]");
+    spare?.removeAttribute("data-out");
+    if (!plan) return onFit(Infinity, true);
     const cells = [...plan.children] as HTMLElement[];
-    const out = cells.findIndex((c) => c.offsetTop + c.offsetHeight > plan.clientHeight + 1);
-    const n = out < 0 ? cells.length : out;
+    const count = () => {
+      const out = cells.findIndex((c) => c.offsetTop + c.offsetHeight > plan.clientHeight + 1);
+      return out < 0 ? cells.length : out;
+    };
+    let n = count();
+    if (!n && spare) {
+      spare.setAttribute("data-out", "");
+      n = count();
+    }
     cells.forEach((c, i) => c.toggleAttribute("data-out", i >= n));
-    onFit(n);
+    onFit(n, !spare?.hasAttribute("data-out"));
   };
   useLayoutEffect(measure);
   useLayoutEffect(() => {
