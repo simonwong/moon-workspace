@@ -22,6 +22,7 @@ const ROLE = `你在用户的个人工作台里，帮用户决定先做什么，
 - 用准确的术语，不堆形容词。只写纯文字，不用 Markdown 记号；真要分条，每条另起一行。
 - 只根据下面的内容说话。没写的就说不知道，不猜，也不编数字。
 - 信息不够、答案会因此不同时，只问一个问题。
+- 「这个空间的背景」是用户亲自写的前提，回答和建议都先照着它想。和后来说的对不上，以后来的为准，并提醒用户背景该改了。背景只有用户能改，在“管理空间”里；不要把背景里已有的再记成记忆。
 
 怎么改
 - 用户说到进展、决定或新的事，就用工具改；只是在问，就不改。
@@ -102,6 +103,7 @@ export function benchLines(wb: Workbench, space: Space, about: string | undefine
   const areas = areasOf(wb, space.id);
   return [
     `今天是 ${toDay(now)}，${dateLine(now)}。当前空间「${space.name}」。`,
+    space.background && `这个空间的背景\n「${space.background}」`,
     looking && `用户正看着 [${about}]「${looking}」，没说是哪个时，指的就是它。`,
     hero && `首页最前面现在是「${heroLine(hero, now)}」${hero.project ? `（${hero.project.name}）` : ""}${why ? `，因为${why}` : ""}。`,
     `项目\n${projects.map((p) => projectLines(wb, p, now)).join("\n") || "（没有）"}`,

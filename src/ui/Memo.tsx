@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { type Span, parseMemo, MAX_MEMO } from "../domain/memo";
+import { type Span, parseMemo } from "../domain/memo";
 import { Button } from "./controls";
 import { composing } from "./keys";
 
@@ -8,7 +8,7 @@ const Spans = ({ of }: { of: Span[] }) => (
 );
 
 /** 一段说明：平时按样子排好，点一下就改。离开就保存，Esc 放弃 */
-export function Memo({ label, value, hint, onSave }: { label: string; value?: string; hint: string; onSave: (v: string) => string | undefined }) {
+export function Memo({ label, value, hint, max, onSave }: { label: string; value?: string; hint: string; max: number; onSave: (v: string) => string | undefined }) {
   const [editing, setEditing] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -74,7 +74,7 @@ export function Memo({ label, value, hint, onSave }: { label: string; value?: st
   if (editing)
     return (
       <div className="memo-edit">
-        <textarea ref={input} autoFocus rows={4} maxLength={MAX_MEMO} defaultValue={value} aria-label={label} placeholder={hint} onInput={fit} onBlur={save} onKeyDown={onKeyDown} />
+        <textarea ref={input} autoFocus rows={4} maxLength={max} defaultValue={value} aria-label={label} placeholder={hint} onInput={fit} onBlur={save} onKeyDown={onKeyDown} />
         <small>行首写“- ”是列表，⌘B 加粗，网址自己变成链接</small>
       </div>
     );

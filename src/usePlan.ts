@@ -16,7 +16,7 @@ export function keptPlans(): Record<string, Plan> {
 /** 手停下这么久，才在眼前换先后，免得正要点的那件忽然挪走 */
 const CALM_MS = 2000;
 
-/** 每个空间每天第一次看首页时，让 AI 排一次，顺带定太久没动静的收不收。排好之前先照本机的规则 */
+/** 每个空间每天第一次看首页时，让 AI 排一次，顺带定太久没动静的收不收。改了空间的背景，再排一次。排好之前先照本机的规则 */
 export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Workbench>, space: Space, now: Date, home: boolean, show: (wb: Workbench) => void) {
   const [busy, setBusy] = useState<string | null>(null);
   /** 排好了，可是人正在用，等点头再换 */
@@ -24,7 +24,7 @@ export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Work
   const moved = useRef(0);
   const looking = useRef("");
   looking.current = home ? space.id : "";
-  /** 哪天哪个空间已经试过，没排成的不自己再试 */
+  /** 哪天哪个空间、照哪份背景已经试过，没排成的不自己再试 */
   const tried = useRef(new Set<string>());
   useEffect(() => {
     const on = () => void (moved.current = Date.now());
@@ -44,10 +44,12 @@ export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Work
     show({ ...box.current, plans });
   };
   const today = toDay(now);
+  const turn = `${space.id} ${today} ${space.background ?? ""}`;
+  const plan = planOf(box.current, space.id, today);
   /** asked 是人点的，排好就换 */
   const arrange = async (asked: boolean): Promise<string | undefined> => {
     const { id } = space;
-    tried.current.add(`${id} ${today}`);
+    tried.current.add(turn);
     setBusy(id);
     setReady(null);
     try {
@@ -70,15 +72,15 @@ export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Work
   /** 只有一件能做，就没有先后可排，除非要定它收不收 */
   const doable = turnOf(box.current, space.id, today);
   const can = !!ai.connected && (doable.length > 1 || doable.some((t) => isStale(box.current, t, now)));
-  const due = home && can && !busy && !planOf(box.current, space.id, today) && !tried.current.has(`${space.id} ${today}`);
+  const due = home && can && !busy && (!plan || plan.background !== space.background) && !tried.current.has(turn);
   useEffect(() => {
     if (due) void arrange(false);
-  }, [due, space.id, today]);
+  }, [due, turn]);
 
   return {
     can,
     busy: busy === space.id,
-    made: !!planOf(box.current, space.id, today),
+    made: !!plan,
     ready: ready?.spaceId === space.id && ready.plan.day === today ? () => use(ready.spaceId, ready.plan) : undefined,
     again: () => arrange(true),
   };

@@ -1,6 +1,6 @@
 import { type Page, FIRST, browser } from "./browser";
 import { many, moods, rich } from "./data";
-import type { Workbench } from "../../src/domain/model";
+import { type Workbench, apply } from "../../src/domain/model";
 import type { Check } from "./run";
 import { inWindow } from "./window";
 
@@ -28,6 +28,9 @@ async function on(url: string, ok: Check, what: string, set: Parameters<typeof i
   }
 }
 
+/** 写了背景的，重开以后也不用重排 */
+const known = () => { const wb = rich(); return apply(wb, { do: "set-background", id: wb.activeSpaceId, background: "晚上才有时间" }, new Date().toISOString()).wb; };
+
 export async function views(url: string, ok: Check) {
   await Promise.all([
     // AI 自己排好，直接换上
@@ -52,7 +55,7 @@ export async function views(url: string, ok: Check) {
       await click("重新排");
       ok(`没排成要说原因：${await ev(NOTICE)}`, await until(`${NOTICE} !== ''`));
       ok("没排成，原来的还在", (await ev(FIRST)) === "修好手机上地图拖不动的问题");
-    }),
+    }, known),
     // 挑了十件就说十件；放不下的收进“还有几件”，从不滚动。旧的那两件只收它说的
     on(url, ok, "AI 挑十件", { wait: 60, connected: true, plan: ["修好手机", "录第 11 期", "给 40 个", "给自行车", "把旧照片", "续一年", "回小林", "整理书架", "订体检", "写一篇"].map((s, i) => [s, `第 ${i + 1} 个理由`, ...(i === 1 ? [true] as const : [])] as [string, string, true?]), fold: ["修台灯"] }, async (page) => {
       const { ev, until, click, shot } = page;
@@ -104,6 +107,27 @@ export async function views(url: string, ok: Check) {
       await page.shot("视图-换上");
       await click("换上");
       ok("点了才换", await until(`${FIRST} === '录第 11 期'`));
+    }),
+    // 写了背景，AI 看得到，今天也照新的重排一次
+    on(url, ok, "空间的背景", { wait: 60, connected: true, plan: [["录第 11 期", "先录一期接上"]] }, async (page) => {
+      const { ev, until, click, shot } = page;
+      const rested = () => ev("(document.activeElement.blur(), new Promise((r) => setTimeout(r, 2300)))");
+      await until(`${FIRST} === '录第 11 期'`);
+      ok("没写背景，就不提", (await ev("go.asked")) === 1 && !(await ev<string>("go.sent")).includes("这个空间的背景\\n"));
+      await click("更多");
+      await click("管理空间");
+      await click("个人的背景");
+      await page.type("晚上才有时间\n- 先把地图修好");
+      await page.key("Enter", 13, 4);
+      ok(`存下了，排成列表：${await ev(NOTICE)}`, await until(`${NOTICE}.includes('「个人」的背景已保存') && document.querySelector('.spaces .memo li').textContent === '先把地图修好'`));
+      await shot("视图-背景");
+      await ev("void (go.plan = [['修好手机', '背景里说先修它']])");
+      await click("返回");
+      await rested();
+      ok("回到首页，照新的背景重排", (await until(`${FIRST} === '修好手机上地图拖不动的问题' || ${FOOT}.includes('换上')`)) && (await ev("go.asked")) === 2 && (await ev<string>("go.sent")).includes("先把地图修好"));
+      if (await page.has("换上")) await click("换上");
+      await Bun.sleep(500);
+      ok("只重排一次", (await ev("go.asked")) === 2);
     }),
     // 自动排不成，照自己的规则，不打扰
     on(url, ok, "AI 没排成", { wait: 60, connected: true }, async ({ ev, until }) => {

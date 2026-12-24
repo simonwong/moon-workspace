@@ -4,7 +4,7 @@ import { type Change, plan } from "../src/ai/changes";
 import { benchLines, brief } from "../src/ai/context";
 import { toDay } from "../src/domain/dates";
 import { LIFECYCLES } from "../src/domain/lifecycle";
-import { type Op, type Plan, type Workbench, MAX_NOTE, apply, ask, empty, tasksOf, turnOf, underwayOf } from "../src/domain/model";
+import { type Op, type Plan, type Workbench, MAX_BACKGROUND, MAX_NOTE, apply, ask, empty, tasksOf, turnOf, underwayOf } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
 import { homeOf, isFolded, meansOf } from "../src/domain/view";
 
@@ -183,6 +183,35 @@ describe("AI 排的今天", () => {
     expect(read([{ id: `[${id("乙")}]`, why: "**先送审**。" }, { id: "x999", why: "没有" }, { id: id("公司的事"), why: "别处的" }, { id: id("乙"), why: "又一次" }, { id: id("甲"), why: " " }, { id: id("丙"), why: `挡着 [${id("甲")}]` }], "\n```\n")).toEqual([["乙", "先送审"], ["丙", "挡着"]]);
     expect(read([{ id: id("甲"), why: "长".repeat(200) }])[0]![1]!.length).toBeLessThanOrEqual(61);
     for (const bad of ["排不出来", "{\"picks\":[]}", "{\"picks\":[{\"id\":\"x999\",\"why\":\"猜的\"}]}", "{\"a\":1}"]) expect(() => readPlan(bad, wb, wb.spaces[mine]!, day(0))).toThrow();
+  });
+});
+
+describe("空间的背景", () => {
+  const set = (wb: Workbench, background: string, id = wb.activeSpaceId) => act(wb, { do: "set-background", id, background });
+  const of = (wb: Workbench) => wb.spaces[wb.activeSpaceId]!.background;
+  test("存得下来，能清空，也能撤销；太长的不收", () => {
+    const wb = set(start(), "  晚上才有时间\n- 先做上架  ");
+    expect(of(wb)).toBe("晚上才有时间\n- 先做上架");
+    expect(fromRows(diff(null, wb).put).spaces).toEqual(wb.spaces);
+    expect(of(set(wb, " "))).toBeUndefined();
+    expect(of(act(set(wb, "换了"), { do: "undo" }))).toBe(of(wb));
+    expect(apply(wb, { do: "set-background", id: wb.activeSpaceId, background: "长".repeat(MAX_BACKGROUND + 1) }, day(0).toISOString()).refused).toBe(true);
+  });
+  test("对话和排今天都看得到，只带当前空间的；没写就一个字不提", () => {
+    const one = set(start(), "只有周末有空");
+    const two = act(one, { do: "space", name: "工作" });
+    const [mine, work] = Object.values(two.spaces);
+    for (const see of [(s: typeof mine) => benchLines(two, s!, undefined, day(0)), (s: typeof mine) => brief(two, s!, undefined, day(0))]) {
+      expect(see(mine)).toContain("这个空间的背景\n「只有周末有空」");
+      expect(see(work)).not.toContain("只有周末有空");
+    }
+    expect(benchLines(two, work!, undefined, day(0))).not.toContain("背景");
+  });
+  test("合并空间，两边的背景都留着", () => {
+    const one = set(start(), "甲的背景");
+    const two = set(act(one, { do: "space", name: "工作" }), "乙的背景");
+    const [mine, work] = Object.values(two.spaces);
+    expect(act(two, { do: "merge-space", id: work!.id, into: mine!.id }).spaces[mine!.id]!.background).toBe("甲的背景\n乙的背景");
   });
 });
 

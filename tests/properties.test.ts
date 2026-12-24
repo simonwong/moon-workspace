@@ -23,7 +23,7 @@ const phrases = ["做完了", "先停一停", "不做了", "等小王回复", "�
 /** 随机操作只带序号，执行时才落到当时存在的对象上，这样大多数操作真的会生效 */
 type Raw = { k: string; a: number; b: number; t: string; d: Draft; on: string; kind: Kind };
 const KS = [
-  "space", "rename-space", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-links", "set-kind", "rank-project", "note-stage", "then", "then",
+  "space", "rename-space", "set-background", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-links", "set-kind", "rank-project", "note-stage", "then", "then",
   "task", "task", "loose", "later", "force", "edit-task", "assign", "note", "accept", "accept", "decline", "defer", "drop-task", "arrived", "finish", "finish", "finish",
   "wait", "happen", "happen", "happen", "set-stage", "pause", "resume", "keep", "reopen", "end", "move-space", "lead", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
 ];
@@ -43,6 +43,7 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
   switch (r.k) {
     case "space": return { do: "space", name: r.t, text: r.t };
     case "rename-space": return { do: "rename-space", id: spaceId, name: r.t };
+    case "set-background": return { do: "set-background", id: spaceId, background: r.b % 4 ? r.t : "" };
     case "space-up": return { do: "space-up", id: spaceId };
     case "merge-space": return { do: "merge-space", id: spaceId, into: pick(spaces, r.b) };
     case "remove-space": return { do: "remove-space", id: r.b % 4 ? "none" : spaceId };

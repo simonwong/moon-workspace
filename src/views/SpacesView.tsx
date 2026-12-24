@@ -1,8 +1,9 @@
 import { ArrowLeft, Ellipsis, Merge, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { type Workbench, isEnded, isLive } from "../domain/model";
+import { MAX_BACKGROUND, type Workbench, isEnded, isLive } from "../domain/model";
 import { spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem } from "../ui/controls";
+import { Memo } from "../ui/Memo";
 import { Rename } from "../ui/Rename";
 import type { Run } from "./shared";
 
@@ -58,6 +59,7 @@ export function SpacesView({ wb, run }: { wb: Workbench; run: Run }) {
                     )}
                   </Menu>
                 </header>
+                <Memo label={`${s.name}的背景`} value={s.background} max={MAX_BACKGROUND} hint="写几句背景：现在是什么情况，什么最要紧，哪些可以放一放。AI 做决定前都会先看" onSave={(background) => run({ do: "set-background", id: s.id, background })} />
               </div>
             </li>
           );
