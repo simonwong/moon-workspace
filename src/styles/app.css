@@ -538,7 +538,6 @@ main:focus-visible,
 .scene h1,
 .words > :is(.mood, .advice),
 .hero-note,
-.notice,
 .entries,
 .lines,
 .new-form,
@@ -569,6 +568,13 @@ main:focus-visible,
 
 @keyframes open {
   from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+@keyframes shut {
+  to {
     opacity: 0;
     scale: 0.96;
   }
@@ -685,42 +691,6 @@ main:focus-visible,
   margin-top: var(--space-3);
   color: var(--fg-secondary);
   font-size: var(--text-lg);
-}
-
-.notice {
-  display: flex;
-  align-items: center;
-  color: var(--fg-secondary);
-  white-space: nowrap;
-}
-
-.notice span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.notice svg {
-  flex: none;
-  margin-right: var(--space-2);
-  color: var(--done);
-}
-
-.notice .btn {
-  margin-left: var(--space-1);
-}
-
-/* 固定在顶栏下面，标题不因为它出现而移动。底色往外淡开，滚到内容上也看得清，空的地方看不出边 */
-.notice-place {
-  position: fixed;
-  top: var(--bar);
-  left: 6.25vw;
-  z-index: 19;
-  max-width: min(640px, 87.5vw);
-}
-
-.notice {
-  background: var(--bg-canvas);
-  box-shadow: 0 0 12px 12px var(--bg-canvas);
 }
 
 .answers {
@@ -2534,35 +2504,72 @@ textarea.editable-input {
   margin-left: auto;
 }
 
-/* 没存上的提示不放进对话：对话会收起，它要一直看得到 */
-.trouble {
+/* 页面上的提示都在眼睛旁边，和眼睛同一排，往左往上长。不放进对话：对话会收起，没存上的要一直看得到 */
+.notices {
   position: fixed;
+  right: calc(var(--space-6) + 64px + var(--space-2));
   bottom: var(--space-6);
-  left: 50%;
-  z-index: 24;
+  /* 在眼睛底下那层淡底色的上面 */
+  z-index: 26;
+  display: grid;
+  justify-items: end;
+  gap: var(--space-2);
+  max-width: min(480px, 100vw - 120px);
+}
+
+/* 空着的时候不占那条缝 */
+.notices > :empty {
+  position: absolute;
+}
+
+.notice {
+  --lines: 2;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: min(560px, 100vw - 160px);
   min-height: var(--control-xl);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   border-radius: var(--radius-card);
   background: var(--bg-raised);
   box-shadow: var(--lift-float);
-  translate: -50%;
-  animation: rise var(--rise) var(--ease-out);
+  transform-origin: calc(100% + 40px) 50%;
+  animation: open var(--rise) var(--ease-out);
 }
 
-.trouble svg {
+/* 说完收回眼睛里 */
+.notice[data-leaving] {
+  pointer-events: none;
+  animation: shut var(--fade) var(--ease-out) forwards;
+}
+
+.notice svg {
   flex: none;
+  color: var(--done);
+}
+
+.notice svg:is(.lucide-info, .lucide-undo-2) {
+  color: var(--fg-secondary);
+}
+
+.notice.trouble svg {
   color: var(--risk);
 }
 
-.trouble span {
+.notice span {
   flex: 1;
   min-width: 0;
+  line-height: 20px;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+/* 后面没有按钮，右边和左边留一样宽 */
+.notice span:last-child {
+  margin-right: var(--space-2);
+}
+
+.notice .btn {
+  flex: none;
 }
 
 .failed {
@@ -2676,6 +2683,7 @@ textarea.editable-input {
   @keyframes drop { from { opacity: 0; } }
   @keyframes pop { from { opacity: 0; } }
   @keyframes open { from { opacity: 0; } }
+  @keyframes shut { to { opacity: 0; } }
   @keyframes digit { from { opacity: 0; } }
   @keyframes swap { from { opacity: 0; } }
 }
