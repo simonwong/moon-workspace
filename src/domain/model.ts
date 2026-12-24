@@ -30,6 +30,9 @@ export interface Project {
   links?: Link[];
   /** 你自己写给自己看的，见 memo.ts */
   memo?: string;
+  /** 名下没定优先级的任务跟着它。ranked 是哪天定的 */
+  priority?: Priority;
+  ranked?: string;
   /** 活动状态由手上的任务算出来，不另存 */
   stage: string;
   /** 从哪天开始算回访 */
@@ -54,6 +57,9 @@ export interface Task {
   /** 你说了先做它，从这时起算。可以是以后的某天 */
   first?: string;
   why?: string; fires?: string; when?: When;
+  /** 做完它，接着做什么。做完时变成下一件任务，那件的 from 记着是从谁来的 */
+  then?: string;
+  from?: string;
   wait?: { on: string; until: string };
   /** 提议来自候选任务，没采纳就放回去 */
   pooled?: boolean;
@@ -84,6 +90,14 @@ export interface Digest {
   count: number;
 }
 
+/** 今天先做哪几件，AI 排的。只记在这台 Mac，不进数据库：两台各排各的，不能算两边都改过 */
+export interface Plan {
+  day: string;
+  at: string;
+  /** born 是那件任务的 at。换了一份数据，同一个编号可能是另一件 */
+  picks: { id: string; born: string; why: string }[];
+}
+
 export type Tables = { spaces: Space; areas: Area; projects: Project; tasks: Task; memories: Memory };
 type Name = keyof Tables;
 type Before = { [K in Name]: { table: K; id: string; was: Tables[K] | null } }[Name];
@@ -94,6 +108,7 @@ export interface Change {
   /** 顺带换了空间、清了摘要的，记下原来的样子 */
   active?: string;
   digests?: Record<string, Digest>;
+  notes?: Record<string, string>;
 }
 export interface Workbench {
   version: 4;
@@ -105,6 +120,10 @@ export interface Workbench {
   memories: Record<string, Memory>;
   /** 按空间 */
   digests: Record<string, Digest>;
+  /** 你改写过的阶段说明，键是“类型.阶段”。没写的用 lifecycle.ts 里的 */
+  notes: Record<string, string>;
+  /** 按空间，见 Plan */
+  plans?: Record<string, Plan>;
   entries: Entry[];
   changes: Change[];
   seq: number;
@@ -118,12 +137,14 @@ const WEIGHT: Record<Priority, number> = { urgent: 2, high: 1, medium: 0, low: -
 export const MAX_CHANGES = 500;
 /** 一个空间最多记多少条。每次对话都会带上，太多了就没有重点 */
 export const MAX_MEMORIES = 40;
+/** 阶段说明每次对话也会带上 */
+export const MAX_NOTE = 200;
 
 export const empty = (): Workbench => ({
-  version: 4, activeSpaceId: "", spaces: {}, areas: {}, projects: {}, tasks: {}, memories: {}, digests: {}, entries: [], changes: [], seq: 0,
+  version: 4, activeSpaceId: "", spaces: {}, areas: {}, projects: {}, tasks: {}, memories: {}, digests: {}, notes: {}, entries: [], changes: [], seq: 0,
 });
 
-type TaskInput = Draft & { when?: When; aliases?: string[]; priority?: Priority };
+type TaskInput = Draft & { when?: When; aliases?: string[]; priority?: Priority; then?: string };
 export type Op =
   | { do: "space"; name: string; text?: string; advice?: boolean; max?: number; foldAfterDays?: number | null }
   | { do: "edit-space"; id: string; patch: Partial<Pick<Space, "name" | "max" | "foldAfterDays" | "advice">> }
@@ -133,9 +154,9 @@ export type Op =
   | { do: "rename-area"; id: string; name: string }
   | { do: "drop-area"; id: string }
   | { do: "project"; spaceId: string; areaId?: string; name: string; kind: Kind; stage?: string; text?: string; first?: TaskInput }
-  | { do: "edit-project"; id: string; patch: Partial<Pick<Project, "name" | "goal" | "stop" | "areaId" | "kind" | "links" | "memo">>; text?: string }
+  | { do: "edit-project"; id: string; patch: Partial<Pick<Project, "name" | "goal" | "stop" | "areaId" | "kind" | "links" | "memo" | "priority">>; text?: string }
   | { do: "task"; spaceId: string; projectId?: string; draft: TaskInput; text?: string; /** true 放进候选，false 马上开始；不填就看手上有没有在做的，标了高和紧急的直接开始 */ later?: boolean }
-  | { do: "edit-task"; id: string; patch: Partial<Pick<Task, "say" | "done" | "owner" | "priority" | "when">>; text?: string }
+  | { do: "edit-task"; id: string; patch: Partial<Pick<Task, "say" | "done" | "owner" | "priority" | "when" | "then">>; text?: string }
   | { do: "assign"; id: string; projectId?: string }
   | { do: "note"; on?: string; text: string; /** 没听明白时，要怎么说才行 */ hint?: string }
   | { do: "accept" | "decline" | "arrived"; id: string }
@@ -152,6 +173,7 @@ export type Op =
   | { do: "remember"; spaceId: string; text: string }
   | { do: "edit-memory"; id: string; text: string }
   | { do: "forget"; id: string }
+  | { do: "note-stage"; kind: Kind; stage: string; /** 空的就换回原来的说明 */ text: string }
   | { do: "undo" };
 
 export interface Result { wb: Workbench; tell: string; refused?: true }
@@ -171,6 +193,19 @@ export function tasksOf(wb: Workbench, projectId: string): readonly Task[] {
   return groups.get(projectId) ?? NONE;
 }
 export const weight = (t?: { priority?: Priority }) => (t?.priority ? WEIGHT[t.priority] : 0);
+/** 这件有多要紧。自己没定的，跟着项目走 */
+export const heft = (wb: Workbench, t?: Partial<Task>) => weight(t?.priority ? t : wb.projects[t?.projectId ?? ""]);
+/** 从什么时候起这么要紧 */
+const raisedAt = (wb: Workbench, t: Task) => {
+  const own = pickedAt(t);
+  const p = t.priority ? undefined : wb.projects[t.projectId ?? ""]?.ranked;
+  return p && p > own ? p : own;
+};
+/** 今天的安排，过了今天就不算 */
+export const planOf = (wb: Workbench, spaceId: string, today: string): Plan | undefined => {
+  const p = wb.plans?.[spaceId];
+  return p?.day === today ? p : undefined;
+};
 /** 一共几件事，说给人听 */
 const count = (projects: number, tasks: number) => [projects && `${projects} 个项目`, tasks && `${tasks} 个独立任务`].filter(Boolean).join("、");
 /** 日子有多近：2 是今天到期，1 是前后三天内，0 是还早、过了更久，或没有日子 */
@@ -190,23 +225,34 @@ function leads(wb: Workbench, spaceId: string, today: string): Map<string, strin
   for (const t of Object.values(wb.tasks)) {
     if (t.spaceId !== spaceId || t.state !== "open") continue;
     if (t.first && toDay(new Date(t.first)) <= today) at.set(t.id, t.first);
-    if (weight(t) > 0) raised.push(t);
+    if (heft(wb, t) > 0) raised.push(t);
   }
-  for (const [id, first] of at) if (raised.some((t) => weight(t) > weight(wb.tasks[id]) && pickedAt(t) > first)) at.delete(id);
+  for (const [id, first] of at) if (raised.some((t) => heft(wb, t) > heft(wb, wb.tasks[id]) && raisedAt(wb, t) > first)) at.delete(id);
   return at;
 }
 /** 比先后时逐项看，前一项一样才看下一项。首页、项目页、发给 AI 的都用这一个 */
-export type Reason = "said" | "level" | "today" | "order" | "near" | "since";
+export type Reason = "said" | "level" | "ai" | "today" | "order" | "near" | "since";
 /** 首页上问你的那格可能没有任务，只有项目 */
 export type Turn = Partial<Task> & { id: string };
 export function inTurn(wb: Workbench, spaceId: string, today: string) {
   const said = leads(wb, spaceId, today);
   const order = wb.spaces[spaceId]?.order ?? [];
-  const spot = (t: Turn) => { const i = weight(t) > 0 ? -1 : order.indexOf(t.projectId ?? t.id); return i < 0 ? order.length : i; };
+  const spot = (t: Turn) => { const i = heft(wb, t) > 0 ? -1 : order.indexOf(t.projectId ?? t.id); return i < 0 ? order.length : i; };
   const day = (t: Turn) => (soon(t, today) === 1 ? t.when!.to : "");
+  const plan = planOf(wb, spaceId, today);
+  // 安排好以后你又标了高的，不等下次重排，先提到前面
+  const picked = (t: Turn) => {
+    if (!plan) return 0;
+    if (t.at && heft(wb, t) > 0 && raisedAt(wb, t as Task) > plan.at) return -1;
+    const i = plan.picks.findIndex((x) => x.id === t.id && x.born === t.at);
+    return i < 0 ? plan.picks.length : i;
+  };
   const steps: [Reason, (a: Turn, b: Turn) => number][] = [
     ["said", (a, b) => (said.get(b.id) ?? "").localeCompare(said.get(a.id) ?? "")],
-    ["level", (a, b) => weight(b) - weight(a)],
+    // 急事不归 AI 排
+    ["level", (a, b) => Number(heft(wb, b) > 1) - Number(heft(wb, a) > 1)],
+    ["ai", (a, b) => picked(a) - picked(b)],
+    ["level", (a, b) => heft(wb, b) - heft(wb, a)],
     ["today", (a, b) => Number(soon(b, today) > 1) - Number(soon(a, today) > 1)],
     ["order", (a, b) => spot(a) - spot(b)],
     ["near", (a, b) => soon(b, today) - soon(a, today) || day(a).localeCompare(day(b))],
@@ -306,6 +352,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
     const change: Change = { at: now, before, entries: said, tell };
     if (next.activeSpaceId !== wb.activeSpaceId) change.active = wb.activeSpaceId;
     if (next.digests !== wb.digests) change.digests = wb.digests;
+    if (next.notes !== wb.notes) change.notes = wb.notes;
     return { wb: { ...next, changes: [...wb.changes, change].slice(-MAX_CHANGES) }, tell };
   };
   const setTask = (id: string, patch: Partial<Task>) => put("tasks", id, { ...next.tasks[id]!, ...patch });
@@ -318,6 +365,21 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
     return t;
   };
   const close = (id: string, state: "done" | "declined" | "dropped") => setTask(id, { state, closedAt: now, wait: undefined, pooled: undefined });
+  /** 写过“做完以后”的，接着那件变成任务：手上没有别的就直接开始，不然先放候选。返回接上的那句 */
+  const follow = (id: string): string | undefined => {
+    const t = next.tasks[id]!;
+    const p = t.projectId ? next.projects[t.projectId]! : undefined;
+    // 恢复过又做完的，上次接上的那件还在，不再来一件
+    if (!t.then || (p && isEnded(p)) || Object.values(next.tasks).some((x) => x.from === id)) return;
+    const n = newTask(t.spaceId, t.projectId, { say: t.then }, "candidate");
+    setTask(n.id, { from: id });
+    if (!p || (!p.paused && !first(p.id))) start(n.id);
+    return t.then;
+  };
+  /** 点错了完成又恢复：接上的那件还没动过，就一起收回 */
+  const unfollow = (id: string) => {
+    for (const x of Object.values(next.tasks)) if (x.from === id && x.say === next.tasks[id]!.then && ["candidate", "open", "proposed"].includes(x.state) && !next.entries.some((e) => e.on === x.id)) put("tasks", x.id, null);
+  };
   /** 收回提议：来自候选的放回候选，其余作废。人没点过头的，不算放弃 */
   const withdraw = (projectId: string) => {
     for (const t of tasksOf(next, projectId))
@@ -481,12 +543,16 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       }
       if (rest.memo !== undefined) {
         rest.memo = rest.memo.trim() || undefined;
-        if ((rest.memo?.length ?? 0) > MAX_MEMO) return no(`备注最多 ${MAX_MEMO} 个字`);
+        if ((rest.memo?.length ?? 0) > MAX_MEMO) return no(`说明最多 ${MAX_MEMO} 个字`);
       }
       say(op.text, p.id);
       setProject(p.id, rest);
+      if ("priority" in rest) {
+        setProject(p.id, { ranked: now });
+        return ok(rest.priority ? `「${p.name}」优先级已改为${PRIORITIES[rest.priority]}，没定优先级的任务跟着它` : `「${p.name}」已去掉优先级`);
+      }
       if ("links" in rest) return ok((rest.links?.length ?? 0) < (p.links?.length ?? 0) ? "链接已删除" : "链接已保存");
-      if ("memo" in rest) return ok(rest.memo ? "备注已保存" : "备注已清空");
+      if ("memo" in rest) return ok(rest.memo ? "说明已保存" : "说明已清空");
       if (!kind || kind === p.kind) return ok(`已更新「${op.patch.name ?? p.name}」`);
       // 换了类型就换一套阶段：两边都有的留在原地，回访的日子也不动；没有的从头开始
       const stay = LIFECYCLES[kind].some((s) => s.id === p.stage);
@@ -528,6 +594,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
         if (!priority) return ok("已去掉优先级");
         return ok(`优先级已改为${PRIORITIES[priority]}${idle ? "，还没开始" : top && top.id !== t.id ? `，排在「${top.say}」后面` : ""}`);
       }
+      if ("then" in op.patch) return ok(op.patch.then ? "已记下，做完它就接着这件" : "已去掉做完以后的事");
       if ("when" in op.patch) return ok(when ? `日期已改为 ${dayText(when.to, new Date(now))}` : "已去掉日期");
       return ok(t.fires && !next.tasks[t.id]!.fires ? "已更新任务，完成它不再带着项目换阶段" : "已更新任务");
     }
@@ -597,12 +664,20 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       say(op.text, t.id);
       close(t.id, "done");
       const p = t.projectId ? next.projects[t.projectId]! : undefined;
-      if (!p) return ok("任务已完成");
+      if (!p) {
+        const more = follow(t.id);
+        return ok(more ? `任务已完成，接着是「${more}」` : "任务已完成");
+      }
       const m = stageOf(p.kind, p.stage).moves.find((x) => x.on === t.fires);
-      if (m) { enter(p.id, m.to, m); return ok(after(p.id)); }
+      if (m) {
+        enter(p.id, m.to, m);
+        const more = follow(t.id);
+        return ok(after(p.id) + (more ? `，接着是「${more}」` : ""));
+      }
+      const more = follow(t.id);
       propose(p.id);
       const then = p.paused ? undefined : first(p.id);
-      return ok(then ? `任务已完成，接着是「${then.say}」` : "任务已完成");
+      return ok(["任务已完成", then && `接着是「${then.say}」`, more && then?.say !== more && `「${more}」放进了候选`].filter(Boolean).join("，"));
     }
     case "happen": {
       const p = next.projects[op.id];
@@ -612,8 +687,10 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       say(op.text, p.id);
       if (p.paused) setProject(p.id, { paused: undefined });
       // 提交上架这类任务，说到结果就等于做完了，不管它在进行、在等还是在候选里
-      for (const t of tasksOf(next, p.id)) if (isLive(t) && t.fires === m.on) close(t.id, "done");
+      const did = tasksOf(next, p.id).filter((t) => isLive(t) && t.fires === m.on);
+      for (const t of did) close(t.id, "done");
       enter(p.id, m.to, m, m.on === "broken");
+      for (const t of did) follow(t.id);
       return ok(after(p.id));
     }
     case "set-stage": {
@@ -660,6 +737,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       if (!t || isLive(t)) return no("任务没有结束");
       const on = t.projectId ? next.projects[t.projectId]! : undefined;
       if (on && isEnded(on)) return no(`「${on.name}」已结束`);
+      unfollow(t.id);
       setTask(t.id, { state: "candidate", closedAt: undefined });
       // 点错了“提交审核”这类任务的完成，阶段也跟着退回去
       const [was, last] = (on?.visits ?? []).slice(-2);
@@ -726,6 +804,17 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       put("memories", m.id, { ...m, text });
       return ok("记忆已更新");
     }
+    case "note-stage": {
+      const s = LIFECYCLES[op.kind].find((x) => x.id === op.stage);
+      if (!s) return no("没有这个阶段");
+      const text = op.text.trim();
+      if (text.length > MAX_NOTE) return no(`最多 ${MAX_NOTE} 个字`);
+      const key = `${op.kind}.${op.stage}`;
+      const { [key]: _, ...rest } = next.notes;
+      const own = text && text !== s.means;
+      next.notes = own ? { ...rest, [key]: text } : rest;
+      return ok(own ? `「${s.name}」的说明已保存` : `「${s.name}」已换回原来的说明`);
+    }
     case "forget": {
       if (!next.memories[op.id]) return no("没有这条记忆");
       put("memories", op.id, null);
@@ -781,6 +870,8 @@ export function applyFor(wb: Workbench, entryId: string, ops: Op[], now: string,
   const did = summary ?? tells.join("；");
   const tell = [was?.undone ? undefined : was?.tell, did].filter(Boolean).join("\n");
   const change: Change = { at: now, before, entries: [entryId], tell: [same?.tell, did].filter(Boolean).join("\n") };
+  const notes = same?.notes ?? cur.changes.find((c) => c.notes)?.notes;
+  if (notes) change.notes = notes;
   const active = same?.active ?? cur.changes.find((c) => c.active)?.active;
   if (active) change.active = active;
   const next = { ...cur, changes: [...(same ? wb.changes.slice(0, -1) : wb.changes), change].slice(-MAX_CHANGES) };
@@ -804,6 +895,7 @@ function undo(wb: Workbench): Result {
   }
   if (last.active && next.spaces[last.active]) next.activeSpaceId = last.active;
   if (last.digests) next.digests = last.digests;
+  if (last.notes) next.notes = last.notes;
   // 一句话分几次改的，只撤了后一次，前面的还算数
   next.entries = wb.entries.map((e) => {
     if (!last.entries.includes(e.id)) return e;

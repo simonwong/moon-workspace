@@ -3,7 +3,7 @@ import { diff } from "../../src/domain/rows";
 
 /** 装作在真窗口里：Go 那边每问一次隔 wait 毫秒才答，AI 一段段地说。密钥填 good 才对。
  *  页面开之前放进去，不碰真的数据、钥匙串和网络 */
-export function inWindow(data: Workbench, { wait = 600, connected = false, empty = "" }: { wait?: number; connected?: boolean; /** 库是空的，iCloud 又没读到的原因 */ empty?: string } = {}): string {
+export function inWindow(data: Workbench, { wait = 600, connected = false, empty = "", plan = null }: { wait?: number; connected?: boolean; /** 库是空的，iCloud 又没读到的原因 */ empty?: string; /** AI 排的今天：[任务里的几个字, 理由] */ plan?: [string, string][] | null } = {}): string {
   const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
   const backups = Array.from({ length: 12 }, (_, i) => ({ name: `b${i}`, at: day(i), kind: "daily" }));
   return `(() => {
@@ -13,7 +13,8 @@ export function inWindow(data: Workbench, { wait = 600, connected = false, empty
   let linked = ${connected}, model = "", rev = ${empty ? 0 : 1};
   // 测试里拨的开关：存不上的原因、别的 Mac 更新了、叫过哪些
   // ai 里排着 AI 接下来几轮怎么答，每轮 { parts, end } 或 { status, message }；没排就说那句现成的
-  const go = (globalThis.go = { broken: "", newer: false, calls: [], ai: [], told: [] });
+  // plan 是它排的今天：一串 [任务里的几个字, 理由]；没给就排不成。asked 是问过几次
+  const go = (globalThis.go = { broken: "", newer: false, calls: [], ai: [], told: [], plan: ${JSON.stringify(plan)}, asked: 0 });
   const sync = { state: "ok", from: "", at: ${JSON.stringify(day(0))}, why: "", since: "", bad: "" };
   const answers = {
     "Service.Load": () => ({ rev, rows: ${JSON.stringify(diff(null, data).put)}, waiting: rev ? "" : ${JSON.stringify(empty)} }),
@@ -44,7 +45,11 @@ export function inWindow(data: Workbench, { wait = 600, connected = false, empty
   globalThis.fetch = async (to, init) => {
     const url = String(to?.url ?? to);
     if (!url.startsWith("ai://")) return real(to, init);
-    const turn = go.ai.shift();
+    const body = String(init?.body ?? (await to.text?.()) ?? "");
+    const sorting = body.includes("挑出今天最该先做的几件");
+    if (sorting) go.asked++;
+    const sorted = () => ({ parts: [{ text: JSON.stringify({ picks: go.plan.map(([say, why]) => ({ id: new RegExp("\\\\[(x\\\\d+)\\\\]「[^」]*" + say).exec(body)?.[1] ?? "没有", why })) }) }], end: "STOP" });
+    const turn = !sorting ? go.ai.shift() : go.plan ? sorted() : { status: 503, message: "忙" };
     if (turn?.status) return new Response(JSON.stringify({ error: { code: turn.status, message: turn.message } }), { status: turn.status, headers: { "content-type": "application/json" } });
     const parts = turn?.parts ?? "先补隐私政策里的联系邮箱。它挡着提交审核，补完当天就能送审；其余两件都可以等，这周之内看一眼就行，不急着今天做。".match(/.{1,4}/gs).map((text) => ({ text }));
     const finish = turn ? turn.end : "STOP";

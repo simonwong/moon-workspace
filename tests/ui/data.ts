@@ -113,3 +113,36 @@ export function one(): Workbench {
   b.run(1, { do: "project", spaceId: space, areaId: area, name: "J", kind: "other", first: { say: "买" } });
   return { ...b.wb, activeSpaceId: space };
 }
+
+/** 一个资料齐全、手上事多的项目，和一个刚建的、一个平常的。都是编的 */
+export function rich(): Workbench {
+  const b = build();
+  const on = (n: number) => { const d = addDays(toDay(new Date()), n); return { text: d, from: d, to: d }; };
+  const space = b.run(400, { do: "space", name: "个人" });
+  const area = b.run(390, { do: "area", spaceId: space, name: "独立开发" });
+  const p = b.run(300, { do: "project", spaceId: space, areaId: area, name: "候鸟地图", kind: "site", first: { say: "搭好首页" } });
+  b.run(290, { do: "finish", id: nextOf(b.wb, p)!.id });
+  for (let i = 0; i < 34; i++) {
+    const t = b.run(280 - i * 7, { do: "task", spaceId: space, projectId: p, draft: { say: `${["补全观测点", "修正迁徙路线", "压缩地图图片", "回复读者来信"][i % 4]} 第 ${i + 1} 批` }, later: false });
+    b.run(279 - i * 7, { do: "finish", id: t });
+  }
+  b.run(200, { do: "happen", id: p, on: "launched" });
+  b.run(160, { do: "happen", id: p, on: "found" });
+  const add = (n: number, draft: Extract<Op, { do: "task" }>["draft"], later = false) => b.run(n, { do: "task", spaceId: space, projectId: p, draft, later });
+  add(20, { say: "修好手机上地图拖不动的问题", priority: "high", then: "再压缩一批地图图片" });
+  add(15, { say: "给 40 个观测点补照片" });
+  add(12, { say: "把路线数据换成新版格式，旧的留一份备查", when: on(6) });
+  add(9, { say: "写一篇怎样看懂迁徙图的说明", priority: "low" });
+  for (const [say, who, days] of [["观测点照片的授权", "鸟类协会回信", 9], ["英文版的校对", "小林", 7], ["地图服务的报价", "服务商", 12]] as const) b.run(3, { do: "wait", id: add(5, { say }), on: who, days });
+  for (const say of ["做深色的地图", "按季节筛选路线", "加上潮汐时间", "导出成图片", "做一个观鸟日历", "支持离线查看", "整理常见问题", "试试语音播报"]) add(4, { say }, true);
+  const edit = (patch: Extract<Op, { do: "edit-project" }>["patch"], id = p) => b.run(3, { do: "edit-project", id, patch });
+  edit({ goal: "让第一次看鸟的人，出门前五分钟就知道附近今天能看到什么、该去哪", stop: "连续两个迁徙季都没有人用" });
+  edit({ links: [{ url: "https://github.com/moonunder/bird-atlas" }, { url: "https://birds.example.com", name: "线上地址" }, { url: "https://search.example.com/console", name: "搜索后台" }, { url: "https://data.example.org/routes", name: "路线数据来源" }] });
+  edit({ memo: "**发布前要做的**\n1. 跑一遍路线数据的校验\n2. 在旧手机上打开一次地图\n3. 看一眼搜索后台有没有报错\n\n**别忘了**\n- 地图服务每月 5 万次以内免费，超了会停\n- 协会的联系人只在周二、周四回信\n- 旧版数据说明在 https://data.example.org/routes/v1\n\n照片一律先问授权再放上去，来源写在图下面。" });
+  edit({ priority: "high" });
+  const pod = b.run(70, { do: "project", spaceId: space, name: "周末播客", kind: "ongoing", first: { say: "录第 11 期" }, text: "两周一期，先做起来" });
+  edit({ goal: "两周一期，先做满二十期" }, pod);
+  b.run(1, { do: "project", spaceId: space, areaId: area, name: "旧书架", kind: "tool" });
+  b.run(2, { do: "task", spaceId: space, draft: { say: "给自行车打气" } });
+  return { ...b.wb, activeSpaceId: space };
+}

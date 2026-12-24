@@ -190,14 +190,16 @@ export async function daily(url: string, ok: Check) {
       await click("相册");
       await click("更多操作");
       const items = await ev<string>("[...document.querySelectorAll('.menu [role^=menuitem]')].map((b) => b.textContent).join()");
-      ok(`已经是按钮的，菜单里不再列：${items}`, !items.includes("已通过") && items.startsWith("改名"));
-      await click("改名");
+      ok(`已经是按钮的，菜单里不再列：${items}`, !items.includes("已通过") && items.includes("设定停止条件") && !items.includes("暂停"));
+      await page.esc();
+      await click("项目名称：");
+      await ev("document.activeElement.select()");
       await page.type("旧照片");
       await page.shot("日常-改名");
       await page.enter();
-      ok("项目改名", await until("document.querySelector('.source').textContent === '旧照片'"));
-      await ev("scrollTo(0, 400)");
-      await click("更多操作");
+      ok("项目改名", await until("document.querySelector('main h1').textContent === '旧照片'"));
+      await click("状态：");
+      await ev("scrollTo(0, 60)");
       await click("暂停");
       ok("滚下去也看得到提示", await ev("(() => { const r = document.querySelector('.notice').getBoundingClientRect(); return document.elementFromPoint(r.x + 30, r.y + 14)?.closest('.notice') !== null; })()"));
       await page.shot("日常-提示");
@@ -246,7 +248,7 @@ export async function daily(url: string, ok: Check) {
       await click("说下一步");
       ok("先到那个项目，再打开对话", (await until("document.querySelector('.project-head') && document.querySelector('.chat-panel').dataset.open === 'true'")));
       await page.say("画三张草图");
-      ok(`说的就是它的下一步：${await ev(H1)}`, await until(`(${H1}) === '先画三张草图。'`));
+      ok("说的就是它的下一步", await until("document.querySelector('.cols h3').textContent === '先画三张草图。'"));
     }),
     on(url, days(), ok, async (page, all) => {
       const { ev, click, size } = page;
@@ -265,7 +267,9 @@ export async function daily(url: string, ok: Check) {
         await look("全部");
         await click("相册");
         await look("项目");
-        await click("返回");
+        await click("更多");
+        await click("Mindset");
+        await look("Mindset");
         await all();
         await click("寄快递");
         await look("任务");

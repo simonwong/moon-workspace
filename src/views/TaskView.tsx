@@ -2,16 +2,15 @@ import { ArrowUpToLine, Ellipsis, FolderInput, FolderMinus } from "lucide-react"
 import { useState } from "react";
 import { dayText, daysBetween, parseWhen, toDay } from "../domain/dates";
 import { KINDS } from "../domain/lifecycle";
-import { type Op, type Priority, type Project, type Task, type TaskState, type Workbench, PRIORITIES, isEnded, isLive, nextOf } from "../domain/model";
+import { type Op, type Priority, type Project, type Task, type TaskState, type Workbench, isEnded, isLive, nextOf } from "../domain/model";
 import { deadline, entriesOf, homeOf, isFolded, isFront, quietDays, skipLabel, spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
-import { LEVEL_MARKS, STATE_MARKS } from "../ui/marks";
+import { STATE_MARKS } from "../ui/marks";
 import { Segmented } from "../ui/Segmented";
-import { type Open, type Run, Entries, Orb } from "./shared";
+import { type Open, type Run, Entries, LEVELS, Orb } from "./shared";
 
-const LEVELS = [["none", "没定", LEVEL_MARKS.none] as const, ...(["urgent", "high", "medium", "low"] as const).map((id) => [id, PRIORITIES[id], LEVEL_MARKS[id]] as const)];
 const STATE: Record<TaskState, string> = { candidate: "候选", proposed: "提议", open: "进行中", waiting: "等待中", done: "已完成", declined: "已跳过", dropped: "已放弃" };
 const state = (id: TaskState) => [id, STATE[id], STATE_MARKS[id]] as const;
 /** 选了另一个状态，等于做哪件事。等待先写“对方”、一周后回访，下面都能改 */
@@ -67,6 +66,12 @@ export function TaskView({ wb, t, now, run, open }: { wb: Workbench; t: Task; no
           )}
           <dt>完成标准</dt>
           <dd>{live ? <Editable label="完成标准" value={t.done} hint="写一句怎样算完成" onSave={(done) => run({ do: "edit-task", id: t.id, patch: { done: done || undefined } })} /> : (t.done ?? "没有写")}</dd>
+          {(live || t.then) && (
+            <>
+              <dt>做完以后</dt>
+              <dd>{live ? <Editable label="做完以后" value={t.then} hint="接着做什么" max={200} onSave={(then) => run({ do: "edit-task", id: t.id, patch: { then: then || undefined } })} /> : t.then}</dd>
+            </>
+          )}
           <dt>执行者</dt>
           <dd>
             {live ? (

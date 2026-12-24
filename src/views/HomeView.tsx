@@ -1,12 +1,14 @@
 import { ChevronRight } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { type Space, type Workbench, activityOf } from "../domain/model";
-import { type Line, DENSITY, deadline, heroLine, homeOf, reasons } from "../domain/view";
+import { greet, toDay } from "../domain/dates";
+import { type Line, DENSITY, deadline, heroLine, homeOf, reasons, tipOf } from "../domain/view";
+import type { Planner } from "../usePlan";
 import { Button } from "../ui/controls";
 import { DotField } from "../ui/DotField";
-import { type Open, type Run, Answers, Level, Orb } from "./shared";
+import { type Open, type Run, Answers, Orb } from "./shared";
 
-export function HomeView({ wb, space, now, run, open, onAll, onSay }: { wb: Workbench; space: Space; now: Date; run: Run; open: Open; onAll: () => void; onSay: (projectId?: string) => void }) {
+export function HomeView({ wb, space, now, run, open, planner, onFail, onAll, onSay }: { wb: Workbench; space: Space; now: Date; run: Run; open: Open; planner: Planner; onFail: (why: string) => void; onAll: () => void; onSay: (projectId?: string) => void }) {
   const { hero, why, rest, hidden } = homeOf(wb, space, now);
   const [fit, setFit] = useState(Infinity);
   const more = hidden + Math.max(0, rest.length - fit);
@@ -19,6 +21,7 @@ export function HomeView({ wb, space, now, run, open, onAll, onSay }: { wb: Work
         <DotField />
         <Orb id="empty" density={0.06} className="sky" />
         <div className="words" data-clear="80" data-up>
+          <p className="hello">{greet(now)}</p>
           <h1>现在没有要做的。</h1>
           <div className="answers">
             <Button tone="primary" digit={1} onClick={() => onSay()}>说一件</Button>
@@ -28,13 +31,18 @@ export function HomeView({ wb, space, now, run, open, onAll, onSay }: { wb: Work
       </section>
     );
 
-  const note = hero.ask ? hero.ask.note : hero.task && reasons(why, hero.task, now);
+  const today = toDay(now);
+  const tip = (l: Line) => (l.task && !l.ask ? tipOf(wb, l.task, today) : "");
+  // AI 说了为什么是它，就不再抄一遍当初写的理由
+  const own = why && why !== tip(hero);
+  const note = hero.ask ? hero.ask.note : hero.task && reasons(why || tip(hero), own || !tip(hero) ? hero.task : { ...hero.task, why: undefined }, now);
   return (
     <section className="scene" data-layout="home">
       <Fit onFit={setFit} />
       <DotField />
       <Orb id={hero.id} density={1} current className="sky" />
       <div className="words" data-clear="80" data-up>
+        <p className="hello">{greet(now)}，{hero.ask ? "先定一件事" : "今天建议"}</p>
         <Source line={hero} open={open} />
         <h1 key={`${hero.id} ${heroLine(hero, now)}`}>
           <button type="button" className="pick" onClick={() => go(hero)}><span className="clamp" title={heroLine(hero, now)}>{heroLine(hero, now)}</span></button>
@@ -46,7 +54,7 @@ export function HomeView({ wb, space, now, run, open, onAll, onSay }: { wb: Work
       {rest.length > 0 && (
         <div className="plan">
           {rest.map((l) => {
-            const sub = l.ask ? l.ask.note : l.task && deadline(l.task, now);
+            const sub = l.ask ? l.ask.note : l.task && [tip(l), deadline(l.task, now)].filter(Boolean).join("。");
             return (
               <section key={l.id}>
                 <Orb id={l.id} density={density(l)} />
@@ -65,6 +73,8 @@ export function HomeView({ wb, space, now, run, open, onAll, onSay }: { wb: Work
       )}
       <div className="plan-foot" data-clear="80" data-band data-down>
         <Button tone="ghost" onClick={onAll}>{more ? `还有 ${more} 件` : "全部项目"}<ChevronRight size={16} /></Button>
+        {planner.ready ? <Button tone="ghost" onClick={planner.ready}>AI 排好了，换上</Button>
+          : planner.can && <Button tone="ghost" widest="正在排今天的…" disabled={planner.busy} onClick={() => void planner.again().then((no) => no && onFail(no))}>{planner.busy ? "正在排今天的…" : planner.made ? "重新排" : "让 AI 排一下"}</Button>}
       </div>
     </section>
   );
@@ -92,12 +102,11 @@ function Fit({ onFit }: { onFit: (n: number) => void }) {
 /** 这件事来自哪个项目 */
 function Source({ line, open }: { line: Line; open: Open }) {
   const { project, task, others } = line;
-  if (!project) return <p className="source">独立任务{task && <Level task={task} />}</p>;
+  if (!project) return <p className="source">独立任务</p>;
   return (
     <p className="source">
       <button type="button" className="pick" title={project.name} onClick={() => open("project", project.id)}>{project.name}</button>
       {task?.state === "proposed" && <span>提议</span>}
-      {task && <Level task={task} />}
       {!!others && <span>{`另有 ${others} 件进行中`}</span>}
     </p>
   );

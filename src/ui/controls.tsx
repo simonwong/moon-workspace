@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Check, ChevronsUpDown, type LucideIcon } from "lucide-react";
 import { EASE, isInstant } from "./motion";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement>;
   tone?: "primary" | "secondary" | "ghost";
   /** 字会换的，写上最长的那个：宽度按它留，换的时候旁边不动 */
   widest?: string;
@@ -40,21 +41,22 @@ export interface MenuItem {
 }
 
 const ITEM = "[role^=menuitem]";
-/** 与 app.css 里菜单的一行、最高、顶栏同值 */
+/** 与 app.css 里菜单的一行、最高、宽、顶栏同值 */
 const ROW = 32;
 const TALLEST = 320;
+const WIDE = 192;
 const BAR = 56;
 const EDGE = 8;
 
 /** 往哪边长、最多多高：原来那边放不下，就去宽敞的一边，再放不下就在里面滚 */
-function roomFor(anchor: HTMLElement, rows: number, up: boolean): { up: boolean; most: number } {
+function roomFor(anchor: HTMLElement, rows: number, up: boolean): { up: boolean; most: number; left: boolean } {
   const a = anchor.getBoundingClientRect();
   const above = a.bottom - BAR - EDGE;
   const below = innerHeight - a.top - EDGE;
   const need = Math.min(rows * ROW + EDGE, TALLEST);
   const flip = need > (up ? above : below) && (up ? below > above : above > below);
   const to = flip ? !up : up;
-  return { up: to, most: Math.min(TALLEST, Math.max(to ? above : below, ROW * 2)) };
+  return { up: to, most: Math.min(TALLEST, Math.max(to ? above : below, ROW * 2)), left: a.left + WIDE + EDGE > innerWidth };
 }
 const GROW_MS = 220;
 const SHRINK_MS = 140;
@@ -85,7 +87,7 @@ export function Menu({
   const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const [{ up, most }, setRoom] = useState({ up: wanted, most: TALLEST });
+  const [{ up, most, left }, setRoom] = useState({ up: wanted, most: TALLEST, left: false });
   const open = phase === "open";
   const shut = () => setPhase(isInstant() ? "closed" : "closing");
   const midway = useRef<Box | null>(null);
@@ -152,7 +154,7 @@ export function Menu({
         setPhase("open");
       }, open)}
       {phase !== "closed" && (
-        <div className="menu" ref={menu} role="menu" data-up={up || undefined} data-closing={phase === "closing" || undefined} inert={phase === "closing"}>
+        <div className="menu" ref={menu} role="menu" data-up={up || undefined} data-left={left || undefined} data-closing={phase === "closing" || undefined} inert={phase === "closing"}>
           <div className="menu-list" role="none" style={{ maxHeight: most }}>
             {items.map(({ label, icon: Icon, digit, risk, on, onSelect }, i) => (
               <button
@@ -187,10 +189,12 @@ export function Menu({
 }
 
 /** 几选一，选项多或不常改时用；两三个常用的用 Segmented */
-export function Select<T extends string | number>({ label, named, items, value, up, placeholder = "", digits, hot, onPick }: {
+export function Select<T extends string | number>({ label, named, shown, items, value, up, placeholder = "", digits, hot, onPick }: {
   label: string;
   /** 旁边没有别的字说明它是什么时，把 label 也写出来 */
   named?: boolean;
+  /** 按钮上写别的，不写选中那项的名字 */
+  shown?: string;
   items: readonly (readonly [value: T, name: string, icon?: MenuItem["icon"]])[];
   value: T;
   up?: boolean;
@@ -209,7 +213,7 @@ export function Select<T extends string | number>({ label, named, items, value, 
         <button type="button" className="select" aria-label={`${label}：${name}`} data-key={hot} aria-keyshortcuts={hot?.toUpperCase()} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
           {named && <small>{label}</small>}
           {Icon && <Icon size={16} />}
-          <span title={hot ? `按 ${hot.toUpperCase()}` : name}>{name}</span>
+          <span title={hot ? `按 ${hot.toUpperCase()}` : name}>{shown ?? name}</span>
           <ChevronsUpDown size={14} />
         </button>
       )}

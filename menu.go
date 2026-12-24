@@ -65,6 +65,7 @@ func menu(desk *Desk, making bool) *mygo.Menu {
 		{Label: "前往", Submenu: []*mygo.MenuItem{
 			item("首页", "", "home"),
 			item("全部项目", "", "all"),
+			item("Mindset", "", "mindset"),
 			item("已结束", "", "ended"),
 			item("管理空间", "", "spaces"),
 			mygo.Separator(),

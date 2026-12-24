@@ -1,0 +1,199 @@
+import { describe, expect, test } from "bun:test";
+import { readPlan } from "../src/ai/arrange";
+import { type Change, plan } from "../src/ai/changes";
+import { benchLines, brief } from "../src/ai/context";
+import { toDay } from "../src/domain/dates";
+import { LIFECYCLES } from "../src/domain/lifecycle";
+import { type Op, type Plan, type Workbench, MAX_NOTE, apply, ask, empty, tasksOf, turnOf, underwayOf } from "../src/domain/model";
+import { diff, fromRows } from "../src/domain/rows";
+import { homeOf, meansOf } from "../src/domain/view";
+
+/** 项目的优先级、做完以后、阶段的说明、AI 排的今天。时间都是给定的，从 2026-12-24 上午起 */
+const day = (n: number) => new Date(new Date(2026, 11, 24, 10).getTime() + n * 86_400_000);
+const act = (wb: Workbench, op: Op, n = 0) => { const r = apply(wb, op, day(n).toISOString()); if (r.refused) throw new Error(r.tell); return r.wb; };
+const tell = (wb: Workbench, op: Op, n = 0) => apply(wb, op, day(n).toISOString()).tell;
+const start = () => act(empty(), { do: "space", name: "个人", max: 3, foldAfterDays: null }, -30);
+const task = (wb: Workbench, say: string) => Object.values(wb.tasks).find((t) => t.say === say)!;
+const add = (wb: Workbench, say: string, n = 0, more: Partial<Extract<Op, { do: "task" }>["draft"]> = {}, projectId?: string, later = false) =>
+  act(wb, { do: "task", spaceId: wb.activeSpaceId, projectId, draft: { say, ...more }, later }, n);
+const project = (wb: Workbench, name: string, n = 0, kind: "other" | "app" = "other") => {
+  const next = act(wb, { do: "project", spaceId: wb.activeSpaceId, name, kind, first: { say: `${name}第一件` } }, n);
+  return { wb: next, id: Object.values(next.projects).find((p) => p.name === name)!.id };
+};
+const order = (wb: Workbench, n = 0) => turnOf(wb, wb.activeSpaceId, toDay(day(n))).map((t) => t.say);
+const home = (wb: Workbench, n = 0) => homeOf(wb, wb.spaces[wb.activeSpaceId]!, day(n));
+
+describe("项目的优先级", () => {
+  const two = () => { const a = project(start(), "甲"); return { ...project(a.wb, "乙", 1), a: a.id }; };
+  test("没定的任务跟着项目走，理由说清是项目标的", () => {
+    const { wb, id } = two();
+    expect(order(wb, 2)).toEqual(["甲第一件", "乙第一件"]);
+    const up = act(wb, { do: "edit-project", id, patch: { priority: "high" } }, 2);
+    expect(order(up, 2)).toEqual(["乙第一件", "甲第一件"]);
+    expect(home(up, 2).why).toBe("项目标了高");
+    expect(task(up, "乙第一件").priority).toBeUndefined();
+    expect(order(act(up, { do: "edit-project", id, patch: { priority: undefined } }, 3), 3)).toEqual(["甲第一件", "乙第一件"]);
+  });
+  test("任务自己定了的，照自己的", () => {
+    let { wb, id } = two();
+    wb = act(wb, { do: "edit-project", id, patch: { priority: "high" } }, 2);
+    wb = act(wb, { do: "edit-task", id: task(wb, "乙第一件").id, patch: { priority: "low" } }, 2);
+    expect(order(wb, 2)).toEqual(["甲第一件", "乙第一件"]);
+  });
+  test("同一个项目里，自己标了高的那件，不说成“标高得早”", () => {
+    let { wb, id } = two();
+    wb = add(wb, "丙", 2, { priority: "high" }, id);
+    wb = add(wb, "丁", 3, {}, id);
+    wb = act(wb, { do: "edit-project", id, patch: { priority: "high" } }, 4);
+    wb = act(wb, { do: "drop-task", id: task(wb, "乙第一件").id }, 4);
+    expect(order(wb, 4).slice(0, 2)).toEqual(["丙", "丁"]);
+    expect(home(wb, 4).why).toBe("你标了高");
+  });
+  test("说过先做的，后来别的项目标了高，就让给它；先标高再说先做的，不让", () => {
+    const { wb, id, a } = two();
+    const led = act(wb, { do: "lead", id: task(wb, "甲第一件").id }, 2);
+    expect(order(act(led, { do: "edit-project", id, patch: { priority: "high" } }, 3), 3)[0]).toBe("乙第一件");
+    const high = act(wb, { do: "edit-project", id, patch: { priority: "high" } }, 2);
+    expect(order(act(high, { do: "lead", id: task(wb, "甲第一件").id }, 3), 3)[0]).toBe("甲第一件");
+    expect(high.projects[a]!.priority).toBeUndefined();
+  });
+  test("能撤销，也存得下来", () => {
+    const { wb, id } = two();
+    const up = act(wb, { do: "edit-project", id, patch: { priority: "urgent" } }, 2);
+    expect(fromRows(diff(null, up).put).projects[id]!.priority).toBe("urgent");
+    expect(act(up, { do: "undo" }, 2).projects[id]!.priority).toBeUndefined();
+  });
+});
+
+describe("做完以后", () => {
+  const then = (wb: Workbench, say: string, next: string | undefined, n = 0) => act(wb, { do: "edit-task", id: task(wb, say).id, patch: { then: next } }, n);
+  const finish = (wb: Workbench, say: string, n = 1) => act(wb, { do: "finish", id: task(wb, say).id }, n);
+  test("独立任务做完，接着那件就开始", () => {
+    const wb = finish(add(start(), "买木板", 0, { then: "钉架子" }), "买木板");
+    expect(task(wb, "钉架子")).toMatchObject({ state: "open", from: task(wb, "买木板").id, projectId: undefined });
+    expect(home(wb, 1).hero?.task?.say).toBe("钉架子");
+  });
+  test("项目手上没有别的就开始，不再另外提议；还有别的在做就先放候选", () => {
+    const { wb, id } = project(start(), "甲", 0, "app");
+    const one = finish(then(wb, "甲第一件", "接着的"), "甲第一件");
+    expect(underwayOf(one, id, toDay(day(1))).map((t) => t.say)).toEqual(["接着的"]);
+    expect(tasksOf(one, id).filter((t) => t.state === "proposed")).toEqual([]);
+    const two = finish(then(add(wb, "另一件", 0, {}, id), "甲第一件", "接着的"), "甲第一件");
+    expect(task(two, "接着的").state).toBe("candidate");
+    expect(underwayOf(two, id, toDay(day(1))).map((t) => t.say)).toEqual(["另一件"]);
+  });
+  test("提示说得出接着哪件", () => {
+    const wb = add(start(), "买木板", 0, { then: "钉架子" });
+    expect(tell(wb, { do: "finish", id: task(wb, "买木板").id })).toContain("钉架子");
+    expect(tell(wb, { do: "edit-task", id: task(wb, "买木板").id, patch: { then: undefined } })).toBe("已去掉做完以后的事");
+  });
+  test("没做完就放弃的、项目一起结束的，不会冒出来", () => {
+    const wb = add(start(), "买木板", 0, { then: "钉架子" });
+    expect(task(act(wb, { do: "drop-task", id: task(wb, "买木板").id }), "钉架子")).toBeUndefined();
+    const p = project(start(), "甲");
+    expect(task(act(then(p.wb, "甲第一件", "接着的"), { do: "end", id: p.id, how: "completed" }, 1), "接着的")).toBeUndefined();
+  });
+  test("点错了完成又恢复：没动过的那件一起收回，动过的留着，再做完也不会多出一件", () => {
+    const wb = finish(add(start(), "买木板", 0, { then: "钉架子" }), "买木板");
+    const back = act(wb, { do: "reopen", id: task(wb, "买木板").id, to: "open" }, 2);
+    expect(task(back, "钉架子")).toBeUndefined();
+    const used = act(wb, { do: "note", on: task(wb, "钉架子").id, text: "钉了一半" }, 1);
+    const kept = act(used, { do: "reopen", id: task(wb, "买木板").id, to: "open" }, 2);
+    expect(task(kept, "钉架子")).toBeDefined();
+    expect(Object.values(finish(kept, "买木板", 3).tasks).filter((t) => t.say === "钉架子").length).toBe(1);
+  });
+  test("撤销做完，两件都回到原样", () => {
+    const wb = add(start(), "买木板", 0, { then: "钉架子" });
+    const back = act(finish(wb, "买木板"), { do: "undo" }, 1);
+    expect(back.tasks).toEqual(wb.tasks);
+  });
+});
+
+describe("阶段的说明", () => {
+  const care = LIFECYCLES.site.find((s) => s.id === "care")!;
+  const note = (text: string): Op => ({ do: "note-stage", kind: "site", stage: "care", text });
+  test("每个阶段都写着说明，也都放得下", () => {
+    for (const s of Object.values(LIFECYCLES).flat()) { expect(s.means).toBeTruthy(); expect(s.means.length).toBeLessThanOrEqual(MAX_NOTE); }
+  });
+  test("改写以后存得下来，AI 看到的是改写的；清空或写回一样的，就用原来的", () => {
+    const base = act(start(), { do: "project", spaceId: Object.keys(start().spaces)[0]!, name: "小站", kind: "site" });
+    const mine = act(base, note("只看有没有报错"));
+    expect(meansOf(mine, "site", care)).toBe("只看有没有报错");
+    expect(fromRows(diff(null, mine).put).notes).toEqual(mine.notes);
+    const seen = brief(mine, mine.spaces[mine.activeSpaceId]!, undefined, day(0));
+    expect(JSON.stringify(seen)).toContain("只看有没有报错");
+    expect(JSON.stringify(seen)).not.toContain(care.means);
+    for (const text of ["  ", care.means]) expect(act(mine, note(text)).notes).toEqual({});
+    expect(meansOf(act(mine, { do: "undo" }), "site", care)).toBe(care.means);
+  });
+  test("太长的、没有的阶段不收", () => {
+    expect(apply(start(), note("长".repeat(MAX_NOTE + 1)), day(0).toISOString()).refused).toBe(true);
+    expect(apply(start(), { do: "note-stage", kind: "site", stage: "没有", text: "x" }, day(0).toISOString()).refused).toBe(true);
+  });
+  test("旧的数据里没有说明，照常打开", () => {
+    const rows = diff(null, start()).put.filter((r) => r.id !== "notes");
+    const old = fromRows(rows);
+    expect(meansOf(old, "site", care)).toBe(care.means);
+    expect(meansOf(act(old, note("我的")), "site", care)).toBe("我的");
+  });
+});
+
+describe("AI 排的今天", () => {
+  const four = () => ["甲", "乙", "丙", "丁"].reduce((w, say, i) => add(w, say, i - 5), start());
+  const with_ = (wb: Workbench, picks: string[], n = 0): Workbench => ({
+    ...wb, plans: { [wb.activeSpaceId]: { day: toDay(day(n)), at: day(n).toISOString(), picks: picks.map((say) => ({ id: task(wb, say).id, born: task(wb, say).at, why: `因为${say}` })) } satisfies Plan },
+  });
+  test("照它排的先后，理由用它写的；没挑的排在后面", () => {
+    const wb = with_(four(), ["丙", "乙"]);
+    expect(order(wb)).toEqual(["丙", "乙", "甲", "丁"]);
+    expect(home(wb).why).toBe("因为丙");
+  });
+  test("你说过先做的、标了紧急的，不归它排；排好以后你再标高的，提到前面", () => {
+    const wb = with_(four(), ["丙", "乙"]);
+    const set = (say: string, priority: "high" | "urgent", w = wb) => act(w, { do: "edit-task", id: task(w, say).id, patch: { priority } }, 0.1);
+    expect(order(act(wb, { do: "lead", id: task(wb, "丁").id }, 0.1))[0]).toBe("丁");
+    expect(order(set("甲", "urgent"))[0]).toBe("甲");
+    expect(order(set("甲", "high"))[0]).toBe("甲");
+    // 排的时候就已经是高的，它看过了，照它的
+    const seen = with_(act(four(), { do: "edit-task", id: task(four(), "甲").id, patch: { priority: "high" } }, -1), ["丙", "甲"]);
+    expect(order(seen)[0]).toBe("丙");
+  });
+  test("过了今天就不算", () => expect(order(with_(four(), ["丙"]), 1)).toEqual(["甲", "乙", "丙", "丁"]));
+  test("不进数据库，也不同步", () => {
+    const wb = four();
+    const put = diff(wb, with_(wb, ["丙"]));
+    expect([put.put, put.del]).toEqual([[], []]);
+  });
+  test("排好以后接着用、撤销，安排都还在", () => {
+    const wb = act(act(with_(four(), ["丙", "乙"]), { do: "finish", id: task(four(), "丙").id }, 0.1), { do: "undo" }, 0.1);
+    expect(order(wb)[0]).toBe("丙");
+  });
+  test("读它的回答：多写的字、方括号都认；编号不对的、别的空间的、重复的、没写理由的不要；最多比名额多一件", () => {
+    let wb = four();
+    const mine = wb.activeSpaceId;
+    wb = act(wb, { do: "space", name: "工作" });
+    wb = act(wb, { do: "task", spaceId: wb.activeSpaceId, draft: { say: "公司的事" } });
+    const id = (say: string) => task(wb, say).id;
+    const read = (picks: object[], around = "") => readPlan(`${around}${JSON.stringify({ picks })}${around}`, wb, wb.spaces[mine]!, day(0)).picks.map((p) => [wb.tasks[p.id]!.say, p.why]);
+    expect(read([{ id: `[${id("乙")}]`, why: "**先送审**。" }, { id: "x999", why: "没有" }, { id: id("公司的事"), why: "别处的" }, { id: id("乙"), why: "又一次" }, { id: id("甲"), why: " " }, { id: id("丙"), why: `挡着 [${id("甲")}]` }], "\n```\n")).toEqual([["乙", "先送审"], ["丙", "挡着"]]);
+    const small = { ...wb.spaces[mine]!, max: 1 };
+    expect(readPlan(JSON.stringify({ picks: ["甲", "乙", "丙", "丁"].map((s) => ({ id: id(s), why: s })) }), wb, small, day(0)).picks.length).toBe(2);
+    expect(read([{ id: id("甲"), why: "长".repeat(200) }])[0]![1]!.length).toBeLessThanOrEqual(61);
+    for (const bad of ["排不出来", "{\"picks\":[]}", "{\"picks\":[{\"id\":\"x999\",\"why\":\"猜的\"}]}", "{\"a\":1}"]) expect(() => readPlan(bad, wb, wb.spaces[mine]!, day(0))).toThrow();
+  });
+});
+
+test("AI 能改项目的优先级，能写做完以后；它看到的内容里也有", () => {
+  const { wb, id } = project(start(), "甲");
+  const q = ask(wb, wb.activeSpaceId, "几件事", day(0).toISOString());
+  const go = (...c: Change[]) => plan(q.wb, wb.activeSpaceId, q.id, c, day(0).toISOString());
+  const r = go({ do: "edit_project", id, priority: "high" }, { do: "edit_task", id: task(wb, "甲第一件").id, then: "甲第二件" });
+  if (!r.ok) throw new Error(r.why);
+  expect(r.says.join()).toContain("优先级改为高");
+  expect(r.says.join()).toContain("做完接着「甲第二件」");
+  const seen = benchLines(r.wb, r.wb.spaces[r.wb.activeSpaceId]!, undefined, day(0));
+  expect(seen).toContain("「甲」其他，优先级高");
+  expect(seen).toContain("做完以后接着「甲第二件」");
+  const off = plan(r.wb, r.wb.activeSpaceId, q.id, [{ do: "edit_project", id, priority: "none" }], day(0).toISOString());
+  expect(off.ok && off.wb.projects[id]!.priority).toBeUndefined();
+});

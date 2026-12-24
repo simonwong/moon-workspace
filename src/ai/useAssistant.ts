@@ -1,7 +1,7 @@
 import { isMyGo } from "mygo-runtime";
 import { dependencies } from "../../package.json";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { type Space, type Workbench, answer, digest } from "../domain/model";
+import { type Plan, type Space, type Workbench, answer, digest } from "../domain/model";
 import { Gemini, Service } from "../mygo";
 import type { Change } from "./changes";
 import type { Load, Said } from "./context";
@@ -40,8 +40,8 @@ const NONE = "没有改动。";
 
 /** 没接 AI 的人用不到，接了才载入 */
 const load = async () => {
-  const [talk, gemini, changes, context, compress] = await Promise.all([import("./talk"), import("./gemini"), import("./changes"), import("./context"), import("./compress")]);
-  return { ...talk, ...gemini, ...changes, ...context, ...compress };
+  const [talk, gemini, changes, context, compress, arrange] = await Promise.all([import("./talk"), import("./gemini"), import("./changes"), import("./context"), import("./compress"), import("./arrange")]);
+  return { ...talk, ...gemini, ...changes, ...context, ...compress, ...arrange };
 };
 
 /** 对话里的 AI：接上没有、正在答哪一句。答案和改动都写回工作台，这里只留正在进行的 */
@@ -129,6 +129,19 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
     } finally {
       pressing.current = false;
       setSqueezing(false);
+    }
+  };
+
+  /** 排今天的先后。没排成就抛出能给人看的原因 */
+  const arrange = async (spaceId: string): Promise<Plan | undefined> => {
+    const { arrange, adapter, plain } = await load();
+    const at = box.current;
+    const space = at.spaces[spaceId];
+    if (!space) return;
+    try {
+      return await arrange(at, space, new Date(), adapter(using.current || undefined));
+    } catch (e) {
+      throw new Error(plain(e instanceof Error ? e : new Error(String(e))));
     }
   };
 
@@ -234,6 +247,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
     waiting: live?.talk.state === "asking",
     /** 放下没答上的那句 */
     forget: () => setLive(null),
+    arrange,
     squeeze,
     squeezing,
     meter(wb: Workbench, space: Space, about: string | undefined, now: Date): Meter | null {

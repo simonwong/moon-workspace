@@ -8,12 +8,13 @@ import { motion } from "./motion";
 import { pages } from "./pages";
 import { speed } from "./speed";
 import { trouble } from "./trouble";
+import { views } from "./views";
 import { worstCase } from "./worst";
 
 /** 界面检查：后台开一个无界面的浏览器，不弹窗、不抢焦点。截图在 tests/ui/shots */
 export type Check = (what: string, pass: boolean) => void;
 
-const parts = { pages, chat, daily, motion, trouble, worst: worstCase };
+const parts = { pages, chat, daily, motion, trouble, worst: worstCase, views };
 const only = process.argv.slice(2);
 // 查的是打包以后的页面，和装上的一样快，内容安全策略也在
 const out = mkdtempSync(join(tmpdir(), "moon-dist-"));

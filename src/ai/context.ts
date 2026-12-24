@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { type When, dateLine, daysBetween, dayText, toDay } from "../domain/dates";
-import { KINDS, stageOf } from "../domain/lifecycle";
+import { KINDS, LIFECYCLES, stageOf } from "../domain/lifecycle";
 import { type Entry, type Project, type Space, type Task, type Workbench, PRIORITIES, activityOf, byAge, isLive, memoriesOf, orderedIn, tasksOf, underwayOf } from "../domain/model";
-import { ACTIVITY, areasOf, endedIn, entriesOf, heroLine, homeOf, isFolded, quietDays, reviewDay, saidIn } from "../domain/view";
+import { ACTIVITY, areasOf, endedIn, entriesOf, heroLine, homeOf, isFolded, meansOf, quietDays, reviewDay, saidIn } from "../domain/view";
 import { Change, GUIDE } from "./changes";
 
 /** 发给模型的全部内容都在这个文件里拼。只有当前空间的，别的空间一个字也不带 */
@@ -28,6 +28,7 @@ const ROLE = `你在用户的个人工作台里，帮用户决定先做什么，
 - 只改一处用 change。要改两处以上，一次放进 change_many，用户会先看到清单再决定；不要拆开多次调用。
 - 工具会按项目的生命周期处理后面的事：说已提交审核，用 event，阶段会自己走，也会提议下一步，不要再手动补任务。
 - 一个项目可以有好几件同时进行，排在最前的叫下一步。先后逐项比：用户说过先做的、优先级（紧急、高、中、低，没定的和中一样）、今天到期的、早先排过的、前后三天内到日子的、开始得早的。用户说先做哪件、哪件最高或最要紧，用 lead；只说比较要紧或不急，用 edit_task 改优先级。
+- 项目也可以有优先级，名下没定的任务跟着它。用户说做完这件接着做哪件，用 edit_task 的 then，不要另加任务。
 - 手上有在做的，新想到的先放候选；用户说现在就做或很急，才马上开始，急事的优先级填 urgent。结束的项目不能再加任务。
 - 界面会自己显示改了什么，工具做成以后不要再复述；没有要补充的就不说。
 - 日子都换算成具体日期再说和再填；旧对话里的“明天”按那句话说的那天算。过了日子的任务，先问做完没有，不替用户改日子。
@@ -60,6 +61,7 @@ function taskLine(t: Task, today: string): string {
     t.done && `完成标准「${clip(t.done)}」`,
     t.why && `理由「${clip(t.why)}」`,
     t.when && dated(t.when, today),
+    t.then && `做完以后接着「${clip(t.then)}」`,
     t.wait && `在等「${t.wait.on}」，${t.wait.until} 回访`,
   ].filter(Boolean).join("，");
 }
@@ -74,7 +76,7 @@ function projectLines(wb: Workbench, p: Project, now: Date): string {
   const review = reviewDay(p);
   const words = entriesOf(wb, p.id);
   return [
-    `- [${p.id}]「${p.name}」${KINDS[p.kind]}，阶段「${stage.name}」，${ACTIVITY[activityOf(wb, p)]}，${quietDays(wb, p, now)} 天没有进展${p.areaId ? `，领域「${wb.areas[p.areaId]!.name}」` : ""}${review ? `，${review} 回访` : ""}`,
+    `- [${p.id}]「${p.name}」${KINDS[p.kind]}${p.priority ? `，优先级${PRIORITIES[p.priority]}` : ""}，阶段「${stage.name}」，${ACTIVITY[activityOf(wb, p)]}，${quietDays(wb, p, now)} 天没有进展${p.areaId ? `，领域「${wb.areas[p.areaId]!.name}」` : ""}${review ? `，${review} 回访` : ""}`,
     p.goal && `  目标「${clip(p.goal)}」`,
     p.stop && `  停止条件「${clip(p.stop)}」`,
     stage.moves.length > 0 && `  可用的事件 ${stage.moves.map((m) => `${m.on}=${m.label}`).join("，")}`,
@@ -83,8 +85,14 @@ function projectLines(wb: Workbench, p: Project, now: Date): string {
   ].filter(Boolean).join("\n");
 }
 
+/** 各类型的阶段是什么样子，和用户在 Mindset 里看到的是同一份。只带这个空间用到的类型 */
+const stageLines = (wb: Workbench, projects: Project[]) => {
+  const kinds = [...new Set(projects.map((p) => p.kind))];
+  return kinds.length ? `各阶段是什么样子\n${kinds.map((k) => `- ${KINDS[k]}\n${LIFECYCLES[k].map((s) => `  「${s.name}」${meansOf(wb, k, s)}`).join("\n")}`).join("\n")}` : "";
+};
+
 /** 工作台现在的样子 */
-function benchLines(wb: Workbench, space: Space, about: string | undefined, now: Date): string {
+export function benchLines(wb: Workbench, space: Space, about: string | undefined, now: Date): string {
   const ids = orderedIn(wb, space.id);
   const projects = ids.flatMap((id) => wb.projects[id] ?? []);
   const loose = ids.flatMap((id) => wb.tasks[id] ?? []);
@@ -98,12 +106,13 @@ function benchLines(wb: Workbench, space: Space, about: string | undefined, now:
     hero && `首页最前面现在是「${heroLine(hero, now)}」${hero.project ? `（${hero.project.name}）` : ""}${why ? `，因为${why}` : ""}。`,
     `项目\n${projects.map((p) => projectLines(wb, p, now)).join("\n") || "（没有）"}`,
     `独立任务\n${loose.map((t) => `- ${taskLine(t, toDay(now))}${isFolded(wb, t, now) ? "，太久没动，已收起" : t.state === "candidate" ? "，候选" : ""}`).join("\n") || "（没有）"}`,
+    stageLines(wb, projects),
     areas.length > 0 && `领域 ${areas.map((a) => `「${a.name}」`).join("")}`,
     ended.length > 0 && `最近结束的\n${ended.map((x) => `- [${x.id}]「${clip(x.name)}」${x.note}，${toDay(new Date(x.at))}`).join("\n")}`,
   ].filter(Boolean).join("\n\n");
 }
 
-const memoryLines = (wb: Workbench, spaceId: string) => {
+export const memoryLines = (wb: Workbench, spaceId: string) => {
   const mine = memoriesOf(wb, spaceId);
   return mine.length ? `长期记住的\n${mine.map((m) => `- [${m.id}]「${m.text}」`).join("\n")}` : "";
 };

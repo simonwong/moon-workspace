@@ -8,6 +8,8 @@
 
 html {
   background: var(--bg-canvas);
+  /* 用键盘走到的东西，不停在顶栏底下 */
+  scroll-padding: 72px 0 24px;
 }
 
 body {
@@ -397,8 +399,8 @@ main:focus-visible,
   right: calc(var(--space-1) * -1);
 }
 
-/* 按钮靠左的，往右长，不盖住前面的按钮和名字 */
-:is(.area, .answers, .traits, .task dd) .menu {
+/* 按钮靠左的，往右长，不盖住前面的按钮和名字；右边放不下的除外 */
+:is(.area, .answers, .chips, .project-name, .task dd) .menu:not([data-left]) {
   right: auto;
   left: 0;
   justify-content: flex-start;
@@ -652,16 +654,12 @@ main:focus-visible,
   flex: none;
 }
 
-:is(.facts, .row) li:has(.level) {
+.row li:has(.level) {
   display: flex;
 }
 
-:is(.facts, .row) li .level {
+.row li .level {
   align-self: flex-start;
-}
-
-.facts li .level {
-  margin-top: var(--space-1);
 }
 
 .hero-note {
@@ -765,6 +763,14 @@ time {
   min-height: var(--hero);
 }
 
+/* 招呼写在主句上方空着的地方，不把下面的往下推 */
+.hello {
+  margin: calc(-20px - var(--space-3)) 0 var(--space-3);
+  line-height: 20px;
+  color: var(--fg-secondary);
+  font-size: var(--text-lg);
+}
+
 .words .source {
   font-size: var(--text-lg);
 }
@@ -853,6 +859,10 @@ time {
   padding-right: var(--space-2);
 }
 
+.plan-foot .widest {
+  justify-items: start;
+}
+
 @media (max-height: 760px) {
   [data-layout="home"] {
     --lines: 3;
@@ -879,108 +889,499 @@ time {
 
 /* ---------- 项目页 ---------- */
 
+/* 顶上是资料，中间照时间排：做完了、现在、在等、接下来；底下是说明 */
 [data-layout="project"] {
   padding-top: 96px;
 }
 
-.project-head .source {
-  font-size: var(--text-lg);
+[data-layout="project"] h2 {
+  color: var(--fg-secondary);
+  font-size: var(--text-md);
+  font-weight: 400;
+  line-height: 28px;
 }
 
-.view {
-  margin-top: var(--space-10);
+.project-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-10);
+}
+
+.project-name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+/* 名字折成两行时，跟着第一行的中线 */
+.project-name .menu-anchor {
+  top: -6px;
+}
+
+.project-name h1 {
+  min-width: 0;
+}
+
+/* 改名时要有地方写，不按原来那几个字的宽 */
+.project-name h1:has(textarea) {
+  flex: 1;
+}
+
+.project-head > .editable {
+  margin-top: var(--space-1);
+  font-size: var(--text-lg);
+  line-height: 28px;
+}
+
+.project-head > .editable:not([data-empty="true"]) {
+  color: var(--fg-secondary);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.chips .menu-anchor {
+  max-width: 100%;
+}
+
+.chips .select {
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: 0 var(--space-3);
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.chips .select > svg:last-child {
+  display: none;
+}
+
+.chips .mark {
+  color: var(--fg-primary);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  height: var(--control);
+  color: var(--fg-primary);
+  text-decoration: none;
+}
+
+.link > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link > svg {
+  flex: none;
+  color: var(--fg-tertiary);
+}
+
+a.link:hover > span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link.add {
+  color: var(--fg-tertiary);
+}
+
+.links .new-form {
+  flex: none;
+  width: min(560px, 100%);
+}
+
+.links .why {
+  flex: 1 1 100%;
+}
+
+.project-path {
+  padding-top: var(--space-2);
+  text-align: right;
 }
 
 .path {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--fg-tertiary);
+  line-height: 28px;
   list-style: none;
 }
 
 .path li {
-  flex: 1;
-  min-width: 0;
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
 }
 
-.path-orb {
-  display: grid;
-  place-items: center;
-  height: 160px;
+.path li > .pick {
+  margin: 0;
 }
 
-/* 窗口窄时圆也小，几站不会叠到一起 */
-.path .orb {
-  width: min(64px, 9vw);
-  height: min(64px, 9vw);
+.path li > :is(span, .pick) {
+  padding: 0 var(--space-1);
 }
 
-.path [aria-current] .orb {
-  width: min(152px, 22vw);
-  height: min(152px, 22vw);
-}
-
-.path li > div {
-  padding: var(--space-2) var(--space-2) 0;
-}
-
-.path strong,
-.path .pick {
-  font-size: var(--text-lg);
+.path [aria-current] {
+  color: var(--fg-primary);
   font-weight: 600;
 }
 
-.path small {
+.path li > svg {
+  flex: none;
+  color: var(--fg-tertiary);
+}
+
+.project-path small {
   display: block;
-  margin-top: var(--space-1);
+  padding-right: calc(var(--control) + var(--space-1));
   color: var(--fg-secondary);
   font-size: var(--text-sm);
 }
 
-.path small span {
-  display: inline-block;
-}
-
-/* 用内边距而不是外边距，点阵才会一直让到上面那排字 */
-.below {
-  padding-top: var(--space-6);
-}
-
-.facts {
+.cols {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.25fr) minmax(0, 1.1fr);
   gap: var(--space-8);
+  margin-top: var(--space-6);
 }
 
-.facts h2 {
-  margin-bottom: var(--space-1);
-  color: var(--fg-secondary);
-  font-size: var(--text-md);
-  font-weight: 400;
+.col-orb {
+  display: grid;
+  place-items: center start;
+  height: 112px;
+  padding-left: var(--space-2);
 }
 
-.facts :is(ul, .editable, .editable-input, .aside) + h2 {
+.col-orb .orb {
+  width: 40px;
+  height: 40px;
+}
+
+[data-col="doing"] .orb {
+  width: 88px;
+  height: 88px;
+}
+
+[data-col="doing"] h3 {
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: 30px;
+  text-wrap: balance;
+}
+
+[data-col="doing"] .hero-note {
+  margin-top: var(--space-1);
+}
+
+[data-col="doing"] .answers {
+  margin-top: var(--space-3);
+}
+
+.also {
   margin-top: var(--space-5);
 }
 
-/* 文字对齐上面的字，底色向左多出一圈 */
-.traits {
+.tasks li {
   display: flex;
   flex-wrap: wrap;
-  margin: var(--space-4) 0 0 calc(var(--space-2) * -1);
+  align-items: baseline;
 }
 
-.traits .menu-anchor {
-  max-width: 100%;
+.tasks .level {
+  vertical-align: -4px;
 }
 
-.traits .select {
-  max-width: 100%;
+.tasks li small:not(.level) {
+  margin-left: var(--space-2);
+  color: var(--fg-secondary);
 }
 
-.facts .pick,
-.facts .aside {
+[data-col="waiting"] .tasks li small:not(.level) {
+  flex-basis: 100%;
+  margin: 0 0 var(--space-1);
+}
+
+.cols .pick,
+.cols .aside {
   font-size: var(--text-lg);
   line-height: 28px;
+}
+
+.cols h3 .pick {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--fg-tertiary);
+}
+
+input.add-task {
+  width: 100%;
+  height: 28px;
+  border-radius: var(--radius-chip);
+  font-size: var(--text-lg);
+}
+
+.project-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-6) var(--space-10);
+  padding-top: var(--space-8);
+}
+
+.project-foot .editable {
+  font-size: var(--text-lg);
+  line-height: 28px;
+}
+
+.said {
+  grid-column: 1 / -1;
+}
+
+.said > .btn {
+  margin-left: calc(var(--space-3) * -1);
+}
+
+.said .widest {
+  justify-items: start;
+}
+
+.memo,
+.memo-edit {
+  max-width: 60ch;
+  font-size: var(--text-lg);
+  line-height: 24px;
+}
+
+.memo {
+  user-select: text;
+}
+
+.memo > * + * {
+  margin-top: var(--space-2);
+}
+
+.memo :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+.memo ul {
+  list-style: disc;
+}
+
+.memo ol {
+  list-style: decimal;
+}
+
+.memo a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.memo a:hover {
+  text-decoration: underline;
+}
+
+.memo > .btn {
+  margin-left: calc(var(--space-3) * -1);
+  color: var(--fg-tertiary);
+}
+
+.memo-edit textarea {
+  display: block;
+  width: calc(100% + var(--space-2) * 2);
+  margin: 0 calc(var(--space-2) * -1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  font: inherit;
+  resize: none;
+}
+
+.memo-edit small {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--fg-tertiary);
+  font-size: var(--text-sm);
+}
+
+/* 窄窗口：先看现在，其余三栏排在下面 */
+@media (max-width: 960px) {
+  [data-layout="project"] {
+    padding-top: 80px;
+  }
+
+  .project-top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .project-path {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    order: -1;
+    padding: 0;
+    text-align: left;
+  }
+
+  .path {
+    justify-content: flex-start;
+    margin-left: calc(var(--space-1) * -1);
+  }
+
+  .project-path small {
+    padding: 0 0 0 var(--space-1);
+  }
+
+  .cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5) var(--space-6);
+    margin-top: var(--space-2);
+  }
+
+  .col-orb {
+    height: 56px;
+  }
+
+  .col-orb .orb {
+    width: 28px;
+    height: 28px;
+  }
+
+  [data-col="doing"] {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    grid-column: 1 / -1;
+    order: -1;
+    align-items: start;
+  }
+
+  [data-col="doing"] .col-orb {
+    height: 96px;
+    padding-left: 0;
+  }
+
+  .project-foot {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Mindset ---------- */
+
+[data-layout="mindset"] {
+  padding-top: 96px;
+}
+
+[data-layout="mindset"] header p {
+  margin: var(--space-2) 0 var(--space-6);
+  color: var(--fg-secondary);
+  font-size: var(--text-lg);
+}
+
+[data-layout="mindset"] .segmented {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.nodes {
+  display: grid;
+  gap: var(--space-8);
+  margin-top: var(--space-10);
+}
+
+.nodes li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-8);
+}
+
+.node-orb {
+  display: grid;
+  place-items: center;
+  height: 72px;
+}
+
+.node-orb .orb {
+  width: 56px;
+  height: 56px;
+}
+
+.nodes h2 {
+  display: inline;
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: 30px;
+}
+
+.nodes .here {
+  margin-left: var(--space-3);
+  color: var(--fg-secondary);
+}
+
+.nodes .editable {
+  margin-top: var(--space-1);
+  font-size: var(--text-lg);
+  line-height: 24px;
+}
+
+.nodes .btn {
+  margin: var(--space-1) 0 0 calc(var(--space-3) * -1);
+}
+
+.nodes dl {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-1) var(--space-3);
+  padding-top: var(--space-1);
+  line-height: 24px;
+}
+
+.nodes dt {
+  color: var(--fg-secondary);
+}
+
+.nodes dd > span {
+  display: block;
+}
+
+.nodes i {
+  margin: 0 var(--space-2);
+  color: var(--fg-tertiary);
+  font-style: normal;
+}
+
+@media (max-width: 960px) {
+  .nodes li {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: var(--space-4) var(--space-6);
+  }
+
+  .nodes dl {
+    grid-column: 2;
+  }
 }
 
 .editable[data-empty="true"] {
@@ -996,13 +1397,6 @@ time {
   border-radius: var(--radius-chip);
   font: inherit;
   letter-spacing: inherit;
-}
-
-/* 项目名写在标题上面那行，字原地变成输入框 */
-.rename-project {
-  display: block;
-  width: min(480px, 100%);
-  border-radius: var(--radius-chip);
 }
 
 .why {
@@ -1066,6 +1460,13 @@ textarea.editable-input {
   margin: var(--space-8) 0;
 }
 
+@media (max-height: 700px) {
+  .task dl {
+    gap: var(--space-2) 0;
+    margin: var(--space-5) 0;
+  }
+}
+
 .task dt {
   color: var(--fg-secondary);
   line-height: 24px;
@@ -1101,7 +1502,7 @@ textarea.editable-input {
 /* ---------- 全部项目 ---------- */
 
 [data-layout="all"] {
-  padding-top: 112px;
+  padding-top: 88px;
 }
 
 /* 左边是名字，右边是内容，和下面几行同一条线 */
@@ -1224,7 +1625,28 @@ textarea.editable-input {
   gap: var(--space-2);
   align-items: center;
   min-height: var(--control-xl);
-  margin: var(--space-4) 0 0 var(--label-lg);
+}
+
+.all-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-8);
+  margin-bottom: var(--space-6);
+}
+
+.scene .all-head h1 {
+  font-size: var(--text-title);
+}
+
+.create:has(.new-form) {
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.cell .level {
+  vertical-align: -4px;
 }
 
 .new-form {
@@ -2058,11 +2480,6 @@ textarea.editable-input {
 }
 
 @media (max-width: 960px) {
-  /* 窄的时候占满一行，领域的名字才看得到 */
-  .create {
-    margin-left: 0;
-  }
-
   .plan {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2074,7 +2491,7 @@ textarea.editable-input {
 
 /* 窗口最窄 720，更窄是字放大了：都排成一列 */
 @media (max-width: 640px) {
-  :is(.plan, .spaces, .facts, .area, .row, .month) {
+  :is(.plan, .spaces, .cols, .area, .row, .month) {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -2085,10 +2502,6 @@ textarea.editable-input {
   [data-layout="home"] .sky {
     left: 80%;
     width: 96px;
-  }
-
-  .project-bar {
-    flex-wrap: wrap;
   }
 
   .new-form {

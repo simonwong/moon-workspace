@@ -20,7 +20,7 @@ async function tour(page: Page, name: string, ok: Check) {
     ok(`${name} ${what} 的字没有撑破${spill && `：${spill}`}`, !spill);
   };
   await look("首页");
-  for (const p of ["全部项目", "已结束", "管理空间"]) {
+  for (const p of ["全部项目", "Mindset", "已结束", "管理空间"]) {
     await page.click("更多");
     await page.click(p);
     await look(p);
@@ -32,7 +32,7 @@ async function tour(page: Page, name: string, ok: Check) {
   await page.esc();
 }
 
-/** 全部项目那页底部：建一个领域，再建一个项目归进去，然后在项目页改类型 */
+/** 全部项目那页顶上：建一个领域，再建一个项目归进去，然后在项目页改类型 */
 async function create(page: Page, ok: Check) {
   const pick = async (label: string, item: string) => {
     await page.click(`${label}：`);
@@ -64,26 +64,29 @@ async function create(page: Page, ok: Check) {
   await page.click("新建");
   ok("项目建在选的领域里", await page.until("[...document.querySelectorAll('.area')].find((a) => a.querySelector('h2')?.textContent === '试验田')?.textContent.includes('装书架')"));
   await page.click("装书架");
-  await page.until("document.querySelector('.traits')");
+  await page.until("document.querySelector('.chips')");
   await pick("类型", "站点");
   ok("项目页能改类型，阶段跟着换", await page.until("document.querySelector('.path')?.textContent.includes('等收录')"));
   await pick("领域", "无");
-  ok("项目页能移出领域", await page.until("document.querySelector('.source')?.textContent === '装书架'"));
+  ok("项目页能移出领域", await page.until("document.querySelector('[aria-label^=领域]')?.textContent === '领域'"));
   await page.shot("示例-改类型");
 }
 
 /** 一个项目同时做两件，改优先级，最前面的跟着换 */
 async function parallel(page: Page, ok: Check) {
   const h1 = () => page.ev<string>("document.querySelector('main h1').textContent");
+  /** 项目页上“现在”那件 */
+  const now = () => page.ev<string>("document.querySelector('.cols h3').textContent");
   const back = async () => { await page.click("返回"); await Bun.sleep(300); };
   // 重新载入会留在原来那页，这里要从首页开始
   await page.ev("sessionStorage.clear()");
   await page.open();
   ok(`首页最前面是优先级高的那件：${await h1()}`, (await h1()) === "先加上结束时的提示音。");
   ok("首页写着还有几件在进行", await page.ev("document.querySelector('.words .source').textContent.includes('另有 1 件进行中')"));
+  ok("首页不标优先级", !(await page.ev("document.querySelector('main .level')")));
   await page.click("番茄钟");
   await page.shot("示例-并行-项目");
-  ok("项目页列出同时进行的", await page.ev("document.querySelector('.facts').textContent.includes('同时进行写上架要用的介绍')"));
+  ok("项目页列出同时进行的", await page.ev("document.querySelector('.also').textContent.includes('同时在做写上架要用的介绍')"));
   await page.click("写上架要用的介绍");
   await page.ev("document.activeElement.blur()");
   await page.key("p", 35);
@@ -94,13 +97,13 @@ async function parallel(page: Page, ok: Check) {
   await page.shot("示例-并行-任务");
   await page.click("先做这件");
   await back();
-  ok(`说了先做，就排到最前：${await h1()}`, (await h1()) === "先写上架要用的介绍。" && (await page.ev("document.querySelector('.hero-note').textContent.includes('你说过先做它')")));
+  ok(`说了先做，就排到最前：${await now()}`, (await now()) === "先写上架要用的介绍。" && (await page.ev("document.querySelector('.hero-note').textContent.includes('你说过先做它')")));
   await page.click("试试深色的图标");
   await page.click("开始");
   await back();
-  ok("开始另一件，手上的都还在", (await h1()) === "先写上架要用的介绍。" && (await page.ev("document.querySelector('.facts').textContent.includes('同时进行加上结束时的提示音优先级高试试深色的图标优先级低')")));
+  ok("开始另一件，手上的都还在", (await now()) === "先写上架要用的介绍。" && (await page.ev("['加上结束时的提示音优先级高', '试试深色的图标优先级低'].every((s) => document.querySelector('.also').textContent.includes(s))")));
   await page.click("完成");
-  ok(`做完一件，轮到下一件：${await h1()}`, await page.until("document.querySelector('main h1').textContent === '先加上结束时的提示音。'"));
+  ok(`做完一件，轮到下一件：${await now()}`, await page.until("document.querySelector('.cols h3').textContent === '先加上结束时的提示音。'"));
   await back();
   await page.click("给自行车打气");
   const blue = () => page.ev<string>("document.querySelector('.orb.sky').dataset.current");
@@ -123,7 +126,7 @@ async function parallel(page: Page, ok: Check) {
   await page.click("先做这件");
   ok("说了先做就变蓝", await page.until("document.querySelector('.orb.sky').dataset.current === 'true'"));
   await back();
-  ok(`独立任务也能先做，并标出来：${await h1()}`, (await h1()) === "先给自行车打气。" && (await page.ev("document.querySelector('.words .source').textContent")) === "独立任务优先级高");
+  ok(`独立任务也能先做：${await h1()}`, (await h1()) === "先给自行车打气。" && (await page.ev("document.querySelector('.words .source').textContent")) === "独立任务");
 }
 
 export async function pages(url: string, ok: Check) {

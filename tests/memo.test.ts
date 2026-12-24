@@ -61,7 +61,7 @@ describe("备注", () => {
     const { wb, id } = made();
     expect(wb.projects[id]!.memo).toBeUndefined();
     const r = edit(wb, id, { memo: "  记一下  " });
-    expect([r.tell, r.wb.projects[id]!.memo]).toEqual(["备注已保存", "记一下"]);
+    expect([r.tell, r.wb.projects[id]!.memo]).toEqual(["说明已保存", "记一下"]);
     expect(edit(r.wb, id, { memo: "长".repeat(5001) }).refused).toBe(true);
     expect(edit(r.wb, id, { memo: " " }).wb.projects[id]!.memo).toBeUndefined();
   });

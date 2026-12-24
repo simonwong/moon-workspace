@@ -29,8 +29,9 @@ export function Orb({ id, density, current = false, linked = false, className }:
   );
 }
 
+export const LEVELS = [["none", "没定", LEVEL_MARKS.none] as const, ...(["urgent", "high", "medium", "low"] as const).map((id) => [id, PRIORITIES[id], LEVEL_MARKS[id]] as const)];
 /** 定了才标，没定的不画 */
-export function Level({ task }: { task: Task }) {
+export function Level({ task }: { task: Pick<Task, "priority"> }) {
   if (!task.priority) return null;
   const Mark = LEVEL_MARKS[task.priority];
   return <small className="level" data-level={task.priority} title={`优先级${PRIORITIES[task.priority]}`}><Mark size={14} /><span className="sr">优先级{PRIORITIES[task.priority]}</span></small>;

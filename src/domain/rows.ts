@@ -3,7 +3,7 @@ import { type Change, type Workbench, empty } from "./model";
 
 /** 工作台和数据库的行互相转换。改动都会换新对象，所以比引用就知道哪几行要写 */
 const TABLES = ["spaces", "areas", "projects", "tasks", "memories"] as const;
-const META = ["version", "activeSpaceId", "seq", "digests"] as const;
+const META = ["version", "activeSpaceId", "seq", "digests", "notes"] as const;
 
 /** 改动记录自己没有编号，存的时候给一个 */
 const changeIds = new WeakMap<Change, string>();

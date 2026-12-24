@@ -1,6 +1,10 @@
+import type { Kind } from "./domain/lifecycle";
+
 export interface Route {
-  page: "home" | "all" | "ended" | "spaces" | "settings" | "project" | "task";
+  page: "home" | "all" | "ended" | "mindset" | "spaces" | "settings" | "project" | "task";
   id?: string;
+  /** Mindset 先看哪一类 */
+  kind?: Kind;
   /** 离开时停在哪：滚到多高，在哪个空间，正搜着什么。返回时照原样 */
   left?: { y: number; space: string; query?: string; /** 搜索结果底下那页滚到多高 */ under?: number };
 }

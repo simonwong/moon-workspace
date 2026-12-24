@@ -150,7 +150,8 @@ function raster(s: Scene): Cells {
   const gate = new Float32Array(max);
   const orb = new Int16Array(max);
   const far = new Float32Array(max);
-  const chain = s.orbs.filter((o) => o.linked);
+  // 照眼睛看到的次序连：先从上到下，同一排的从左到右
+  const chain = s.orbs.filter((o) => o.linked).sort((a, b) => (Math.abs(a.y - b.y) > 24 ? a.y - b.y : a.x - b.x));
   const all = s.orbs.map((o, i) => ({ o, i, halo: spread(o.r) }));
   let n = 0;
 

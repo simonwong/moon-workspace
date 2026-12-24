@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { dayText } from "../domain/dates";
 import { KINDS, LIFECYCLES, stageOf } from "../domain/lifecycle";
-import { type Op, type Priority, type Workbench, PRIORITIES, applyFor, isEnded, isLive, memoriesOf, nextOf, tasksOf, weight } from "../domain/model";
+import { type Op, type Priority, type Project, type Workbench, PRIORITIES, applyFor, isEnded, isLive, memoriesOf, nextOf, tasksOf, weight } from "../domain/model";
 
 /** AI 能改什么。每一种都落到 model.ts 的一个操作上，规则由那边把关 */
 const DO = [
@@ -19,7 +19,8 @@ export const Change = z.object({
   say: z.string().optional().describe("add_task、edit_task：任务，一件能做完的事，动词开头，不带句号，也不写“明天”这类日子"),
   done: z.string().optional().describe("add_task、edit_task：完成标准，看得见的结果"),
   later: z.boolean().optional().describe("add_task：true 放进候选；false 马上开始，手上别的照样进行；不填则手上没有在做的、或优先级是 high、urgent 才开始"),
-  priority: z.enum(["urgent", "high", "normal", "low", "none"]).optional().describe("add_task、edit_task、lead：优先级。urgent 是急事，比如线上出了故障，马上开始，排在 high 前面。用户说了多要紧才填；none 去掉已有的"),
+  priority: z.enum(["urgent", "high", "normal", "low", "none"]).optional().describe("add_task、edit_task、edit_project、lead：优先级。urgent 是急事，比如线上出了故障，马上开始，排在 high 前面。用户说了多要紧才填；none 去掉已有的"),
+  then: z.string().optional().describe("add_task、edit_task：做完它以后接着做的那一件，写法和 say 一样。做完时会自己变成任务"),
   when: z.object({ text: z.string().describe("用户原话里的时间，如 周五前"), from: day, to: day }).optional().describe("add_task、edit_task：用户说了时间才填。text 照抄用户说的，from 和 to 自己算成日期"),
   undated: z.boolean().optional().describe("edit_task：true 去掉原来的日期"),
   name: z.string().optional().describe("add_project、edit_project、add_area：名字"),
@@ -38,8 +39,8 @@ export const Change = z.object({
 });
 export type Change = z.infer<typeof Change>;
 
-export const GUIDE = `add_task 加任务；edit_task 改任务的说法、完成标准、优先级或日期；finish 任务做完了；start 开始做一个候选或提议，可以和别的同时进行；decline 跳过一条提议；defer 把进行中的放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
-add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目；reopen 重新开始；
+export const GUIDE = `add_task 加任务；edit_task 改任务的说法、完成标准、优先级、日期，或做完以后接着做什么；finish 任务做完了；start 开始做一个候选或提议，可以和别的同时进行；decline 跳过一条提议；defer 把进行中的放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
+add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件、优先级；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目；reopen 重新开始；
 move_space 移到别的空间；lead 先做这件：排到所有事前面，做完、放回候选或又说了先做别的为止，id 填任务，或项目（指它的下一步）。用户说“先做 X”“X 优先级最高”“X 最要紧”都用它，说了“最高”再填 priority 为 high；add_area 新建领域；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
 remember 长期记住一句话；edit_memory 改一条记忆；forget 删一条记忆。`;
 
@@ -93,15 +94,15 @@ function read(wb: Workbench, spaceId: string, c: Change): { op: Op; says: string
       const priority = level(c.priority);
       const later = c.later ?? (!!p && !!nextOf(wb, p.id) && weight({ priority }) < 1);
       return {
-        op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when, priority }), later },
-        says: `${p ? `${p.name}：` : ""}${later ? "加候选任务" : p ? "开始" : "加独立任务"}「${say}」${c.when ? `，${dayText(c.when.to)}${c.when.from === c.when.to ? "" : "前"}` : ""}${priority ? `，优先级${PRIORITIES[priority]}` : ""}`,
+        op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when, priority, then: c.then }), later },
+        says: `${p ? `${p.name}：` : ""}${later ? "加候选任务" : p ? "开始" : "加独立任务"}「${say}」${c.when ? `，${dayText(c.when.to)}${c.when.from === c.when.to ? "" : "前"}` : ""}${priority ? `，优先级${PRIORITIES[priority]}` : ""}${c.then ? `，做完接着「${c.then}」` : ""}`,
       };
     }
     case "edit_task": {
       const t = find.task(c.id);
-      const patch = { ...cut({ say: c.say, done: c.done }), ...(c.priority && { priority: level(c.priority) }), ...((c.when || c.undated) && { when: c.when }) };
+      const patch = { ...cut({ say: c.say, done: c.done, then: c.then }), ...(c.priority && { priority: level(c.priority) }), ...((c.when || c.undated) && { when: c.when }) };
       if (!Object.keys(patch).length) throw new Unclear("没有说要改什么");
-      return { op: { do: "edit-task", id: t.id, patch }, says: `任务「${t.say}」：${[c.say && `改为「${c.say}」`, c.done && `完成标准改为「${c.done}」`, c.priority && (level(c.priority) ? `优先级改为${PRIORITIES[level(c.priority)!]}` : "去掉优先级"), c.when ? `日期改为 ${dayText(c.when.to)}` : c.undated && "去掉日期"].filter(Boolean).join("，")}` };
+      return { op: { do: "edit-task", id: t.id, patch }, says: `任务「${t.say}」：${[c.say && `改为「${c.say}」`, c.done && `完成标准改为「${c.done}」`, c.priority && (level(c.priority) ? `优先级改为${PRIORITIES[level(c.priority)!]}` : "去掉优先级"), c.when ? `日期改为 ${dayText(c.when.to)}` : c.undated && "去掉日期", c.then && `做完接着「${c.then}」`].filter(Boolean).join("，")}` };
     }
     case "finish": { const t = find.task(c.id); return { op: { do: "finish", id: t.id }, says: `完成「${t.say}」` }; }
     case "start": {
@@ -130,8 +131,9 @@ function read(wb: Workbench, spaceId: string, c: Change): { op: Op; says: string
     }
     case "edit_project": {
       const p = find.project(c.id);
-      const patch = cut({ name: c.name, goal: c.goal, stop: c.stop, kind: c.kind, areaId: c.area ? find.area(c.area) : undefined });
-      const parts = [c.name && `改名为「${c.name}」`, c.kind && `类型改为「${KINDS[c.kind]}」`, c.area && `归入领域「${c.area}」`, c.goal && `目标改为「${c.goal}」`, c.stop && `停止条件改为「${c.stop}」`].filter(Boolean);
+      const patch = cut({ name: c.name, goal: c.goal, stop: c.stop, kind: c.kind, areaId: c.area ? find.area(c.area) : undefined }) as Partial<Project>;
+      if (c.priority) patch.priority = level(c.priority);
+      const parts = [c.name && `改名为「${c.name}」`, c.kind && `类型改为「${KINDS[c.kind]}」`, c.area && `归入领域「${c.area}」`, c.goal && `目标改为「${c.goal}」`, c.stop && `停止条件改为「${c.stop}」`, c.priority && (level(c.priority) ? `优先级改为${PRIORITIES[level(c.priority)!]}` : "去掉优先级")].filter(Boolean);
       if (!parts.length) throw new Unclear("没有说要改什么");
       return { op: { do: "edit-project", id: p.id, patch }, says: `${p.name}：${parts.join("，")}` };
     }

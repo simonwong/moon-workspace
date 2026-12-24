@@ -1,9 +1,9 @@
 import { addDays, daysBetween, dayText, mondayOf, toDay } from "./dates";
-import { type Stage, LIFECYCLES, stageOf } from "./lifecycle";
+import { type Kind, type Stage, LIFECYCLES, stageOf } from "./lifecycle";
 import {
   type Activity, type Entry, type Op, type Project, type Space, type Task, type Workbench,
   type Reason, type Turn,
-  activityOf, byAge, byPlan, inTurn, isEnded, isLive, isOverdue, orderedIn, pickedAt, soon, spaceOf, tasksOf, turnOf, underwayOf, weight,
+  activityOf, byAge, byPlan, heft, inTurn, isEnded, isLive, isOverdue, orderedIn, pickedAt, planOf, soon, spaceOf, tasksOf, turnOf, underwayOf, weight,
 } from "./model";
 
 /** 只读：从存下来的数据算出界面要显示的东西，不改任何东西 */
@@ -113,17 +113,28 @@ function overdueAsk(t: Task, now: Date, more = 0): Ask {
   };
 }
 /** 过了日子、该问的，先问要紧的，再问过得久的 */
-const overdueIn = (tasks: readonly Task[], today: string) =>
-  tasks.filter((t) => isOverdue(t, today)).sort((a, b) => weight(b) - weight(a) || a.when!.to.localeCompare(b.when!.to) || byAge(a, b));
+const overdueIn = (wb: Workbench, tasks: readonly Task[], today: string) =>
+  tasks.filter((t) => isOverdue(t, today)).sort((a, b) => heft(wb, b) - heft(wb, a) || a.when!.to.localeCompare(b.when!.to) || byAge(a, b));
 
-const WHY: Record<Reason, string> = { said: "你说过先做它", level: "优先级高", today: "今天到期", order: "你早先把它排在前面", near: "日子近", since: "开始得早" };
+const WHY: Record<Reason, string> = { said: "你说过先做它", level: "你标了高", ai: "", today: "今天到期", order: "你早先把它排在前面", near: "日子近", since: "开始得早" };
 /** 一句话说清 a 为什么排在别的前面：只说赢过后面那件的那一项。没有别的，就不用说 */
 export function reasonOf(wb: Workbench, a: Task, among: readonly Task[], today: string): string {
   const next = among[among.indexOf(a) + 1];
   if (!next || !among.includes(a)) return "";
   const by = inTurn(wb, a.spaceId, today).why(a, next)!;
-  return by === "level" && weight(a) !== 1 ? (weight(a) > 1 ? "标了紧急" : "别的都不急") : by === "since" ? (pickedAt(a) === pickedAt(next) ? "先记下的" : weight(a) > 1 ? "标紧急得早" : weight(a) > 0 ? "标高得早" : WHY.since) : WHY[by];
+  if (by === "ai") return tipOf(wb, a, today) || "AI 排在前面";
+  const level = heft(wb, a);
+  // 自己没定、跟着项目走的，说清是项目标的
+  const who = a.priority ? "你" : "项目";
+  if (by === "level") return level > 1 ? `${who}标了紧急` : level > 0 ? `${who}标了高` : "别的都不急";
+  // 后面那件只是跟着项目才高，说“标高得早”就看不懂了
+  if (by === "since" && a.priority && level > 0 && !next.priority) return level > 1 ? "你标了紧急" : "你标了高";
+  if (by === "since") return pickedAt(a) === pickedAt(next) ? "先记下的" : !a.priority || level < 1 ? WHY.since : level > 1 ? "标紧急得早" : "标高得早";
+  return WHY[by];
 }
+/** AI 今天为什么挑了这件，没挑就是空的 */
+export const tipOf = (wb: Workbench, t: Task, today: string): string =>
+  planOf(wb, t.spaceId, today)?.picks.find((x) => x.id === t.id && x.born === t.at)?.why ?? "";
 
 /** 项目里等人、等回访等到日子的那一问。过了日子的任务排在它后面问 */
 function arrivedOf(wb: Workbench, p: Project, now: Date): { task?: Task; ask: Ask } | null {
@@ -135,7 +146,7 @@ function arrivedOf(wb: Workbench, p: Project, now: Date): { task?: Task; ask: As
 
 /** 一个项目此刻最该让你看到的一样东西。只是在等、已暂停、已结束的，没有。
  *  over 是过了日子要问的那件；首页一次只问一件，由它指定，null 是这里先不问 */
-export function lineOf(wb: Workbench, p: Project, now: Date, over: Task | null | undefined = overdueIn(tasksOf(wb, p.id), toDay(now))[0]): Line | null {
+export function lineOf(wb: Workbench, p: Project, now: Date, over: Task | null | undefined = overdueIn(wb, tasksOf(wb, p.id), toDay(now))[0]): Line | null {
   const activity = activityOf(wb, p);
   if (activity === "paused" || activity === "ended") return null;
   const underway = underwayOf(wb, p.id, toDay(now));
@@ -149,13 +160,13 @@ export function lineOf(wb: Workbench, p: Project, now: Date, over: Task | null |
   const pause: Answer = { label: "暂停项目", op: { do: "pause", id: p.id }, quiet: true };
   const [next] = underway;
   const dated = mine.find((t) => dueSoon(t, now));
-  if (dated && weight(dated) >= weight(next)) return { ...base, task: dated, ask: dueAsk(dated, now), urgent: true };
+  if (dated && heft(wb, dated) >= heft(wb, next)) return { ...base, task: dated, ask: dueAsk(dated, now), urgent: true };
   if (next) {
     base.others--;
     const { quiet } = stageOf(p.kind, p.stage);
     const days = quietDays(wb, p, now);
     // 标了高、日子就在眼前的，就是要做，不再问还做不做
-    if (quiet && days >= quiet && weight(next) < 1 && !(next.when && daysBetween(next.when.to, toDay(now)) < quiet))
+    if (quiet && days >= quiet && heft(wb, next) < 1 && !(next.when && daysBetween(next.when.to, toDay(now)) < quiet))
       return { ...base, task: next, ask: { say: `${days} 天没有进展，还继续吗？`, answers: [{ label: "继续", op: { do: "keep", id: p.id } }, pause] } };
     return { ...base, task: next };
   }
@@ -191,7 +202,7 @@ export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
   const today = toDay(now);
   const turn = inTurn(wb, space.id, today);
   // 过了日子的，一次只问一件，不让首页变成一排问题
-  const overdue = overdueIn(Object.values(wb.tasks).filter((t) => {
+  const overdue = overdueIn(wb, Object.values(wb.tasks).filter((t) => {
     const p = wb.projects[t.projectId ?? ""];
     return t.spaceId === space.id && !p?.paused && !(p && arrivedOf(wb, p, now)) && !isFolded(wb, t, now);
   }), today);
@@ -208,7 +219,7 @@ export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
       // 在问那件做完没有，不耽误接着做下一件
       if (asking) return [...(line ? [line] : []), { ...l, ask: askOver }];
       if (!l.ask || !line || l.task === top) return [l];
-      if (weight(top) > 0 || (weight(top) === 0 && soon(top, today) > 1)) return [line, l];
+      if (heft(wb, top) > 0 || tipOf(wb, top, today) || (heft(wb, top) === 0 && soon(top, today) > 1)) return [line, l];
       covered.push({ line, ask: l });
       return [l];
     }
@@ -222,19 +233,19 @@ export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
   const at = (l: Line): Turn => l.task ?? { id: l.id, projectId: l.id, at: l.project!.since };
   const compare = (a: Line, b: Line) => turn.compare(at(a), at(b));
   const due = (l: Line) => soon(l.task, today) > 1;
-  const high = (l: Line) => weight(l.task) > 0;
-  const ready = Math.max(-2, ...lines.filter((l) => !l.ask).map((l) => weight(l.task)));
-  const best = covered.filter((c) => weight(c.line.task) > ready).sort((a, b) => compare(a.line, b.line))[0];
+  const high = (l: Line) => heft(wb, l.task) > 0 || (!!l.task && !l.ask && !!tipOf(wb, l.task, today));
+  const ready = Math.max(-2, ...lines.filter((l) => !l.ask).map((l) => heft(wb, l.task)));
+  const best = covered.filter((c) => heft(wb, c.line.task) > ready).sort((a, b) => compare(a.line, b.line))[0];
   if (best && lines.some((l) => !l.ask)) lines.splice(lines.indexOf(best.ask), 0, best.line);
   const sorted = [...lines].sort(compare);
   // 最前面放能动手的。只是它要是低，而有一件更要紧的正问你还做不做，就先问那件
   const act = sorted.find((l) => !l.ask);
-  const hero = (act && sorted.find((l) => l.ask && l.task?.state === "open" && weight(l.task) > weight(act.task) && compare(l, act) < 0)) ?? act ?? sorted[0] ?? null;
+  const hero = (act && sorted.find((l) => l.ask && l.task?.state === "open" && heft(wb, l.task) > heft(wb, act.task) && compare(l, act) < 0)) ?? act ?? sorted[0] ?? null;
   // 你说了先做的、优先级高的还在前面，接着是今天到期的、到日子的回访，其余照先后
-  const lead = (l: Line) => (high(l) || turn.isSaid(l.task?.id ?? "") ? 3 : due(l) && !l.ask && weight(l.task) === 0 ? 2 : l.urgent ? 1 : 0);
+  const lead = (l: Line) => (high(l) || turn.isSaid(l.task?.id ?? "") ? 3 : due(l) && !l.ask && heft(wb, l.task) === 0 ? 2 : l.urgent ? 1 : 0);
   const others = sorted.filter((l) => l !== hero).sort((a, b) => lead(b) - lead(a));
   // 标高的再多，也给要问的和今天到期的各留一格，靠前放，窗口小也看得到
-  const kept = [others.find((l) => l.urgent), others.find((l) => due(l) && !l.ask && weight(l.task) >= 0)].filter((l) => l !== undefined);
+  const kept = [others.find((l) => l.urgent), others.find((l) => due(l) && !l.ask && heft(wb, l.task) >= 0)].filter((l) => l !== undefined);
   kept.forEach((l, i) => {
     const slot = i + Math.max(0, Math.min(1, space.max - kept.length));
     if (slot < space.max && others.indexOf(l) > slot) others.splice(slot, 0, ...others.splice(others.indexOf(l), 1));
@@ -255,6 +266,8 @@ export function homeOf(wb: Workbench, space: Space, now: Date): HomeView {
   return { hero: hero && counted.shift()!, why, rest: counted, hidden: Math.max(0, others.length - space.max) };
 }
 
+/** 能动手的，收起的不算。AI 从这些里挑今天的先后 */
+export const actionable = (wb: Workbench, space: Space, now: Date): Task[] => turnOf(wb, space.id, toDay(now)).filter((t) => !isFolded(wb, t, now));
 /** 现在最前面的就是它 */
 export const isFront = (wb: Workbench, t: Task, now: Date) => turnOf(wb, t.spaceId, toDay(now))[0]?.id === t.id;
 
@@ -299,6 +312,9 @@ export function endedIn(wb: Workbench, spaceId: string): { id: string; name: str
       .map((t) => ({ id: t.id, name: t.say, note: `${(t.projectId && wb.projects[t.projectId]?.name) || "独立任务"}${t.state === "dropped" ? "，已放弃" : ""}`, at: t.closedAt! })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 }
+
+/** 一个阶段的说明：你改写过就用你的 */
+export const meansOf = (wb: Workbench, kind: Kind, s: Stage) => wb.notes[`${kind}.${s.id}`] ?? s.means;
 
 export interface StageMark { stage: Stage; state: "past" | "now" | "ahead"; note: string }
 /** 生命周期上的每一站。已经结束的只列走过的，没走到的不算完成 */

@@ -1,0 +1,169 @@
+import { type Page, browser } from "./browser";
+import { rich } from "./data";
+import type { Check } from "./run";
+import { inWindow } from "./window";
+
+/** 五个视图和 Mindset 各自该做到的：首页由 AI 排、项目详情能看能改、任务写得了做完以后 */
+
+const H1 = "document.querySelector('main h1')?.textContent";
+const NOTICE = "(document.querySelector('.notice')?.textContent ?? '')";
+const FOOT = "document.querySelector('.plan-foot').textContent";
+
+async function on(url: string, ok: Check, what: string, set: Parameters<typeof inWindow>[1] | null, walk: (page: Page) => Promise<void>) {
+  const page = await browser(url, set ? {} : { data: rich() });
+  try {
+    if (set) {
+      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: inWindow(rich(), set) });
+      await page.open();
+      await page.until("document.querySelector('main h1')");
+    }
+    await walk(page);
+    ok(`${what}没有报错：${page.errors[0]}`, !page.errors.length);
+  } catch (e) {
+    ok(`${what}走到一半：${e instanceof Error ? e.stack : e}`, false);
+  } finally {
+    await page.quit();
+  }
+}
+
+export async function views(url: string, ok: Check) {
+  await Promise.all([
+    // AI 自己排好，直接换上
+    on(url, ok, "AI 排今天", { wait: 60, connected: true, plan: [["录第 11 期", "停了两个多月，先录一期接上"], ["给自行车打气", "五分钟就能做完"]] }, async ({ ev, until, click, shot, open }) => {
+      ok(`AI 排的那件在最前面：${await ev(H1)}`, await until(`${H1} === '先录第 11 期。'`));
+      ok("写着它为什么排在这里", await ev("document.querySelector('.hero-note').textContent.includes('停了两个多月，先录一期接上')"));
+      ok("下面几件也写着理由", await ev("document.querySelector('.plan').textContent.includes('五分钟就能做完')"));
+      ok("打过招呼", await ev("/^(早上|上午|中午|下午|晚上|夜深了).*，今天建议$/.test(document.querySelector('.hello').textContent)"));
+      ok("首页不标优先级", !(await ev("document.querySelector('main .level')")));
+      ok("首页不滚动", (await ev("document.documentElement.scrollHeight - innerHeight")) === 0);
+      await shot("视图-首页");
+      ok(`今天排过了，可以重新排：${await ev(FOOT)}`, await ev(`${FOOT}.includes('重新排')`));
+      await open();
+      await until(`${H1} === '先录第 11 期。'`);
+      await Bun.sleep(500);
+      ok("重开以后还是它，不再问一遍", (await ev("go.asked")) === 0);
+      await ev("void (go.plan = [['修好手机', '不修就没人能用']])");
+      await click("重新排");
+      ok("点了重新排，排好就换", await until(`${H1} === '先修好手机上地图拖不动的问题。'`));
+      await ev("void (go.plan = null)");
+      await click("重新排");
+      ok(`没排成要说原因：${await ev(NOTICE)}`, await until(`${NOTICE} !== ''`));
+      ok("没排成，原来的还在", (await ev(H1)) === "先修好手机上地图拖不动的问题。");
+    }),
+    // 人正在动，就先不换
+    on(url, ok, "AI 排好时人在用", { wait: 700, connected: true, plan: [["录第 11 期", "先录一期接上"]] }, async (page) => {
+      const { ev, until, click } = page;
+      const before = await ev<string>(H1);
+      for (let i = 0; i < 40 && !(await page.has("换上")); i++) {
+        await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 300 + i, y: 700 });
+        await Bun.sleep(100);
+      }
+      ok("人在动的时候不挪，给个按钮", (await page.has("AI 排好了，换上")) && (await ev(H1)) === before);
+      await page.shot("视图-换上");
+      await click("换上");
+      ok("点了才换", await until(`${H1} === '先录第 11 期。'`));
+    }),
+    // 自动排不成，照自己的规则，不打扰
+    on(url, ok, "AI 没排成", { wait: 60, connected: true }, async ({ ev, until }) => {
+      await until("go.asked > 0");
+      ok("用自己的规则排，也说得出凭什么", (await until(`${H1} === '先修好手机上地图拖不动的问题。'`)) && (await ev("document.querySelector('.hero-note').textContent")) === "你标了高");
+      await Bun.sleep(1500);
+      ok("自己排不成不出提示", !(await ev(NOTICE)));
+      ok("可以自己点", await until(`${FOOT}.includes('让 AI 排一下')`));
+    }),
+    // 没接 AI 的，不问，也不露出按钮
+    on(url, ok, "没接 AI", { wait: 60 }, async ({ ev }) => {
+      await Bun.sleep(800);
+      ok("没接 AI 就不发东西、不给按钮", (await ev("go.asked")) === 0 && !(await ev<string>(FOOT)).includes("排"));
+    }),
+    on(url, ok, "项目详情", null, async (page) => {
+      const { ev, until, click, shot, cmd, key } = page;
+      await click("候鸟地图");
+      ok("标题是项目名", await until(`${H1} === '候鸟地图'`));
+      ok("四栏都在", (await ev("[...document.querySelectorAll('.cols section')].map((s) => s.querySelector('h2').textContent).join()")) === "做完了 36 件,现在,在等,接下来");
+      await shot("视图-项目");
+      ok("链接在浏览器里开", await ev("[...document.querySelectorAll('.links a')].length === 4 && [...document.querySelectorAll('.links a')].every((a) => a.target === '_blank')"));
+
+      await click("改链接");
+      await page.say("example.org/new 新的地方");
+      ok("加了一个链接", await until("document.querySelector('.links').textContent.includes('新的地方')"));
+      await page.say("不是网址");
+      ok("认不出网址要说", await until("document.querySelector('.links .why')?.textContent.includes('没认出网址')"));
+      await click("删掉搜索后台");
+      ok("删得掉", await until("!document.querySelector('.links').textContent.includes('搜索后台')"));
+      await page.esc();
+      ok("收起以后还在这页", (await until("document.querySelectorAll('.links a').length === 4")) && (await ev(H1)) === "候鸟地图");
+
+      await click("加一件");
+      await page.say("画一张海报");
+      await page.say("印二十份");
+      ok("一件接一件地加", await until("['画一张海报', '印二十份'].every((s) => document.querySelector('[data-col=later]').textContent.includes(s) || document.querySelector('[data-col=later]').textContent.includes('还有'))"));
+      await page.esc();
+      await click("还有 5 件");
+      ok("展开以后都看得到", await until("['画一张海报', '印二十份'].every((s) => document.querySelector('[data-col=later]').textContent.includes(s))"));
+
+      await ev("document.activeElement.blur()");
+      await key("p", 35);
+      ok("按 P 改项目优先级", await until("[...document.querySelectorAll('.menu [role=menuitemradio]')].map((b) => b.textContent).join() === '没定0,紧急1,高2,中3,低4'"));
+      await key("4", 21);
+      ok("说清名下没定的跟着走", await until(`${NOTICE}.includes('没定优先级的任务跟着它')`));
+      await cmd("z");
+
+      await click("修改说明");
+      await ev("document.querySelector('.memo-edit textarea').select()");
+      await page.type("- 第一条");
+      await page.enter();
+      await page.type("第二条");
+      await key("Enter", 13, 4);
+      ok("说明改好了，排成列表", await until("[...document.querySelectorAll('.memo li')].map((l) => l.textContent).join() === '第一条,第二条'"));
+
+      await ev("scrollTo(0, 0)");
+      await click("状态：");
+      await click("完结");
+      ok("状态里能完结", await until("document.querySelector('.cols h3').textContent === '项目已完结。'"));
+      await cmd("z");
+      await click("Mindset");
+      ok("点生命周期旁边的图标，就到这个类型", await until(`${H1} === 'Mindset' && document.querySelector('.segmented [aria-pressed=true]').textContent === '站点'`));
+    }),
+    on(url, ok, "Mindset", null, async (page) => {
+      const { ev, until, click, cmd } = page;
+      await click("更多");
+      await click("Mindset");
+      await until(`${H1} === 'Mindset'`);
+      const node = (name: string) => `[...document.querySelectorAll('.nodes li')].find((l) => l.querySelector('h2').textContent === '${name}')`;
+      for (const [kind, first] of [["APP", "开发"], ["工具", "开发"], ["长期", "进行"], ["站点", "搭建"]] as const) {
+        await click(kind);
+        ok(`${kind}从${first}开始，每一步都有说明`, (await until(`document.querySelector('.nodes h2').textContent === '${first}'`)) && (await ev("[...document.querySelectorAll('.nodes li')].every((l) => l.querySelector('.editable').textContent.length > 4)")));
+      }
+      ok("写着现在有哪些项目在这一步", await ev(`${node("改进")}.textContent.includes('候鸟地图')`));
+      const was = await ev<string>(`${node("改进")}.querySelector('.editable').textContent`);
+      await click("改进的说明");
+      await ev("document.activeElement.select()");
+      await page.type("一次只改一页，改完就停");
+      await page.enter();
+      ok("说明能改写", await until(`${node("改进")}.querySelector('.editable').textContent === '一次只改一页，改完就停'`));
+      await page.shot("视图-Mindset");
+      await click("换回原来的");
+      ok("换得回来", await until(`${node("改进")}.querySelector('.editable').textContent === ${JSON.stringify(was)}`));
+      await cmd("z");
+      ok("也能撤销", await until(`${node("改进")}.querySelector('.editable').textContent === '一次只改一页，改完就停'`));
+      await page.open();
+      ok("重开还在这一页，改的也在", (await until(`${H1} === 'Mindset'`)) && (await ev<string>("document.querySelector('.nodes').textContent")).includes("一次只改一页"));
+    }),
+    on(url, ok, "做完以后", null, async (page) => {
+      const { ev, until, click } = page;
+      await click("给自行车打气");
+      await click("做完以后");
+      await page.type("骑去换链条");
+      await page.enter();
+      ok(`记下了做完以后：${await ev(NOTICE)}`, await until(`${NOTICE}.includes('做完它就接着这件')`));
+      await page.shot("视图-任务");
+      await ev("document.activeElement.blur()");
+      await page.key("1", 49);
+      ok(`做完时说接着哪件：${await ev(NOTICE)}`, await until(`${NOTICE}.includes('骑去换链条')`));
+      await click("更多");
+      await click("全部项目");
+      ok("接着那件已经在做", await until("[...document.querySelectorAll('.row')].some((r) => r.textContent.startsWith('独立任务') && r.textContent.includes('骑去换链条'))"));
+    }),
+  ]);
+}

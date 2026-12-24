@@ -37,7 +37,7 @@ describe("谁在前，凭什么", () => {
     expect(order(wb)).toEqual(["今天", "后天", "没日子", "十天后"]);
     expect(top(wb)).toEqual(["今天", "今天到期"]);
     wb = level(wb, "没日子", "high");
-    expect(top(wb)).toEqual(["没日子", "优先级高"]);
+    expect(top(wb)).toEqual(["没日子", "你标了高"]);
   });
   test("别的都标了低，也说得出为什么", () => expect(top(add(add(start(), "乙", 0, { priority: "low" }), "甲", 1))).toEqual(["甲", "别的都不急"]));
   test("都标了高，先标的在前；重复标不重新排", () => {
@@ -90,7 +90,7 @@ describe("先做这件", () => {
   });
   test("普通的先做，后来有别的标了高，让给标高的；它本身也是高就不让", () => {
     const base = act(add(add(start(), "甲"), "乙"), { do: "lead", id: id(add(add(start(), "甲"), "乙"), "乙") }, 1);
-    expect(top(level(base, "甲", "high", 2), 2)).toEqual(["甲", "优先级高"]);
+    expect(top(level(base, "甲", "high", 2), 2)).toEqual(["甲", "你标了高"]);
     const top2 = act(base, { do: "lead", id: id(base, "乙"), high: true }, 1);
     const r = apply(top2, { do: "edit-task", id: id(top2, "甲"), patch: { priority: "high" } }, day(2).toISOString());
     expect(r.tell).toBe("优先级已改为高，排在「乙」后面");
@@ -140,7 +140,7 @@ describe("先做这件", () => {
     let wb = ["低的", "没定的", "中的", "高的", "急的"].reduce((w, say, i) => add(w, say, i), start());
     for (const [say, p] of [["低的", "low"], ["中的", "medium"], ["高的", "high"], ["急的", "urgent"]] as const) wb = level(wb, say, p, 5);
     expect(order(wb, 6)).toEqual(["急的", "高的", "没定的", "中的", "低的"]);
-    expect(top(wb, 6)).toEqual(["急的", "标了紧急"]);
+    expect(top(wb, 6)).toEqual(["急的", "你标了紧急"]);
     expect(order(level(level(wb, "没定的", "medium", 6), "中的", undefined, 7), 8)).toEqual(order(wb, 6));
     expect(apply(wb, { do: "edit-task", id: id(wb, "高的"), patch: { priority: undefined } }, day(6).toISOString()).tell).toBe("已去掉优先级");
   });
@@ -148,7 +148,7 @@ describe("先做这件", () => {
     const base = add(add(start(), "甲", 0, { priority: "high" }), "乙");
     const wb = act(base, { do: "lead", id: id(base, "甲") }, 1);
     expect(top(level(wb, "乙", "high", 2), 2)[0]).toBe("甲");
-    expect(top(level(wb, "乙", "urgent", 2), 2)).toEqual(["乙", "标了紧急"]);
+    expect(top(level(wb, "乙", "urgent", 2), 2)).toEqual(["乙", "你标了紧急"]);
   });
   test("怎么说算哪一档", () => {
     const wb = add(start(), "买机票");

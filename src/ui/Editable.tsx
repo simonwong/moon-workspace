@@ -7,6 +7,7 @@ interface Props {
   shown?: string;
   label: string;
   hint: string;
+  max?: number;
   /** 一出现就在改 */
   start?: boolean;
   /** 不行就返回原因，留在这里接着改 */
@@ -15,7 +16,7 @@ interface Props {
 }
 
 /** 点一下就能改的一句话，改的时候字的大小、换行和占的地方都不变。回车或移开保存，Esc 放弃 */
-export function Editable({ value, shown = value, label, hint, start = false, check, onSave }: Props) {
+export function Editable({ value, shown = value, label, hint, max, start = false, check, onSave }: Props) {
   const [editing, setEditing] = useState(start);
   const [why, setWhy] = useState<string>();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -61,6 +62,7 @@ export function Editable({ value, shown = value, label, hint, start = false, che
         className="pick editable editable-input"
         autoFocus
         rows={1}
+        maxLength={max}
         defaultValue={value}
         placeholder={hint}
         aria-label={label}

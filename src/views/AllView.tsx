@@ -16,7 +16,10 @@ export function AllView({ wb, space, now, run, open }: { wb: Workbench; space: S
   return (
     <section className="scene" data-layout="all">
       <DotField />
-      <h1 className="sr">全部项目</h1>
+      <header className="all-head" data-clear="24">
+        <h1>全部项目</h1>
+        <Create wb={wb} space={space} run={run} />
+      </header>
       {all.groups.map((g) => (
         <section key={g.id ?? "none"} className="area">
           <header data-clear="24">
@@ -47,7 +50,7 @@ export function AllView({ wb, space, now, run, open }: { wb: Workbench; space: S
                   <button key={p.id} type="button" className="cell" onClick={() => open("project", p.id)}>
                     <Orb id={p.id} density={DENSITY[state]} />
                     <span data-clear="16" data-band>
-                      <strong>{p.name}</strong>
+                      <strong>{p.name}<Level task={p} /></strong>
                       <small>{[stageOf(p.kind, p.stage).name, state !== "doing" && ACTIVITY[state], underway.length > 1 && `${underway.length} 件进行中`].filter(Boolean).join(" · ")}</small>
                       {now_ && <span>{now_}{underway[0] && <Level task={underway[0]} />}</span>}
                     </span>
@@ -70,7 +73,6 @@ export function AllView({ wb, space, now, run, open }: { wb: Workbench; space: S
             <ul>{all.paused.map((p) => <li key={p.id}><button type="button" className="pick" onClick={() => open("project", p.id)}>{p.name}</button></li>)}</ul>
           </div>
         )}
-        <Create wb={wb} space={space} run={run} />
       </div>
     </section>
   );
@@ -119,8 +121,8 @@ function NewProject({ wb, space, run, close }: { wb: Workbench; space: Space; ru
   const areas = areasOf(wb, space.id);
   return (
     <NewForm what="项目" max={24} close={close} onMake={(name) => run({ do: "project", spaceId: space.id, name, kind, areaId: areaId || undefined })}>
-      <Select up named label="类型" value={kind} items={Object.entries(KINDS) as [Kind, string][]} onPick={setKind} />
-      {areas.length > 0 && <Select up named label="领域" value={areaId} items={[["", "无"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={setAreaId} />}
+      <Select named label="类型" value={kind} items={Object.entries(KINDS) as [Kind, string][]} onPick={setKind} />
+      {areas.length > 0 && <Select named label="领域" value={areaId} items={[["", "无"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={setAreaId} />}
     </NewForm>
   );
 }

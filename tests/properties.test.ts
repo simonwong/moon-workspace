@@ -3,7 +3,7 @@ import * as fc from "fast-check";
 import { addDays, toDay } from "../src/domain/dates";
 import { type Draft, type Kind, LIFECYCLES, stageOf } from "../src/domain/lifecycle";
 import { listen } from "../src/domain/listen";
-import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, memoriesOf, inTurn, isOverdue, nextOf, tasksOf, turnOf, underwayOf, weight } from "../src/domain/model";
+import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, memoriesOf, inTurn, isOverdue, nextOf, tasksOf, turnOf, underwayOf, heft } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
 import { seed } from "../src/domain/seed";
 import { homeOf, isFolded, reviewOf } from "../src/domain/view";
@@ -23,7 +23,7 @@ const phrases = ["做完了", "先停一停", "不做了", "等小王回复", "�
 /** 随机操作只带序号，执行时才落到当时存在的对象上，这样大多数操作真的会生效 */
 type Raw = { k: string; a: number; b: number; t: string; d: Draft; on: string; kind: Kind };
 const KS = [
-  "space", "edit-space", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-links", "set-kind",
+  "space", "edit-space", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-links", "set-kind", "rank-project", "note-stage", "then", "then",
   "task", "task", "loose", "later", "force", "edit-task", "assign", "note", "accept", "accept", "decline", "defer", "drop-task", "arrived", "finish", "finish", "finish",
   "wait", "happen", "happen", "happen", "set-stage", "pause", "resume", "keep", "reopen", "end", "move-space", "lead", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
 ];
@@ -53,6 +53,9 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
     case "edit-project": return { do: "edit-project", id: p, patch: { goal: r.t, stop: r.t } };
     case "set-links": return { do: "edit-project", id: p, patch: { links: [{ url: `example.com/${encodeURIComponent(r.t)}` }], memo: `- **${r.t}**` } };
     case "set-kind": return { do: "edit-project", id: p, patch: { kind: r.kind } };
+    case "rank-project": return { do: "edit-project", id: p, patch: { priority: level(r.b) } };
+    case "note-stage": { const s = pick(LIFECYCLES[r.kind], r.a); return { do: "note-stage", kind: r.kind, stage: s, text: r.b % 4 ? r.t : "" }; }
+    case "then": return { do: "edit-task", id: t, patch: { then: r.t } };
     case "loose": return { do: "task", spaceId, draft: { ...r.d, when: due(r.b, now) }, text: r.t };
     case "task": case "later": case "force": return { do: "task", spaceId: q?.spaceId ?? spaceId, projectId: p, draft: { ...r.d, priority: level(r.b), when: due(r.a + r.b, now) }, text: r.t, later: r.k === "task" ? undefined : r.k === "later" };
     case "edit-task": return { do: "edit-task", id: t, patch: r.a % 5 === 4 ? { when: due(r.b, now) } : r.a % 2 ? { priority: level(r.a) } : { done: r.t, owner: "ai" } };
@@ -82,7 +85,7 @@ const start = () => {
   return wb;
 };
 const clock = (i: number) => new Date(Date.UTC(2027, 0, 1 + i, 4)).toISOString();
-const shape = ({ spaces, areas, projects, tasks, memories }: Workbench) => ({ spaces, areas, projects, tasks, memories });
+const shape = ({ spaces, areas, projects, tasks, memories, notes }: Workbench) => ({ spaces, areas, projects, tasks, memories, notes });
 const stats: Record<string, number> = {};
 const count = (k: string) => { stats[k] = (stats[k] ?? 0) + 1; };
 
@@ -93,7 +96,7 @@ function walk(raws: Raw[], check: (prev: Workbench, next: Workbench, op: Op, now
     const now = clock(i);
     const op = toOp(wb, r, now);
     const { wb: next, refused } = apply(wb, op, now);
-    if (!refused) count(`做成 ${op.do === "edit-project" && op.patch.kind && op.patch.kind !== wb.projects[op.id]!.kind ? "set-kind" : op.do === "edit-project" && op.patch.links ? "set-links" : op.do}`);
+    if (!refused) count(`做成 ${op.do === "edit-project" && op.patch.kind && op.patch.kind !== wb.projects[op.id]!.kind ? "set-kind" : op.do === "edit-project" && op.patch.links ? "set-links" : op.do === "edit-project" && "priority" in op.patch ? "rank-project" : op.do === "edit-task" && op.patch.then ? "then" : op.do}`);
     for (const p of Object.values(next.projects)) if (next.projects[p.id] !== wb.projects[p.id]) count(`走到 ${p.kind}/${p.stage}`);
     check(wb, next, op, now, refused);
     wb = next;
@@ -106,7 +109,7 @@ const LONG = 300_000;
 test("原话不丢：说过的每一句都在，内容和时间不变", () =>
   prop((prev, next, op, now, refused) => {
     for (const [i, e] of prev.entries.entries()) expect(next.entries[i]).toMatchObject({ id: e.id, at: e.at, text: e.text });
-    const spoken = "text" in op && op.do !== "remember" && op.do !== "edit-memory" && op.text;
+    const spoken = "text" in op && op.do !== "remember" && op.do !== "edit-memory" && op.do !== "note-stage" && op.text;
     if (!refused && spoken) expect(next.entries.at(-1)).toMatchObject({ text: spoken, at: now });
   }), LONG);
 
@@ -128,7 +131,7 @@ test("推进中的项目总有一个下一步，手上有事就没有提议；�
       if (act !== "paused") expect(underway.length > 0).toBe(act === "doing");
       expect(mine.filter((t) => t.state === "proposed").length).toBeLessThanOrEqual(underway.length ? 0 : 1);
       // 排最前的那件，没有谁的优先级比它高，除非你说了先做它
-      if (!underway[0]?.first) for (const t of underway) expect(weight(t)).toBeLessThanOrEqual(weight(underway[0]));
+      if (!underway[0]?.first) for (const t of underway) expect(heft(wb, t)).toBeLessThanOrEqual(heft(wb, underway[0]));
       if (act === "doing" || act === "deciding") expect(shown.has(p.id)).toBe(true);
       if (act === "paused" || act === "ended") expect(shown.has(p.id)).toBe(false);
     }
@@ -165,11 +168,11 @@ test("首页最前面的，优先级一定最高，除非你说了先做它", ()
       const { hero, rest } = homeOf(wb, { ...s, max: 999 }, new Date(now));
       // 手上在做的，不管这一格写的是任务还是一句提问，都算
       const doable = [hero, ...rest].filter((l) => l?.task?.state === "open");
-      if (!hero?.task?.first && doable.some((l) => !l!.ask)) expect(weight(hero!.task)).toBe(Math.max(...doable.map((l) => weight(l!.task))));
+      if (!hero?.task?.first && doable.some((l) => !l!.ask)) expect(heft(wb, hero!.task)).toBe(Math.max(...doable.map((l) => heft(wb, l!.task))));
       // 优先级高的，除非正要问你这件事本身，否则一定露出来
       for (const p of Object.values(wb.projects)) {
         const top = p.spaceId === s.id && activityOf(wb, p) === "doing" && underwayOf(wb, p.id, toDay(new Date(now)))[0];
-        if (top && weight(top) > 0) expect([hero, ...rest].some((l) => l?.task?.id === top.id)).toBe(true);
+        if (top && heft(wb, top) > 0) expect([hero, ...rest].some((l) => l?.task?.id === top.id)).toBe(true);
       }
     }
   }), LONG);
@@ -222,7 +225,7 @@ test("提议要你点头：下一步只来自你的操作，不会自己冒出�
     if (op.do === "undo") return;
     const fresh = Object.values(next.tasks).filter((t) => t.state === "open" && prev.tasks[t.id]?.state !== "open");
     if (!fresh.length) return;
-    const byYou = ["accept", "task", "project", "arrived", "reopen", "assign", "lead"].includes(op.do) || (op.do === "happen" && op.on === "broken");
+    const byYou = ["accept", "task", "project", "arrived", "reopen", "assign", "lead"].includes(op.do) || (op.do === "happen" && op.on === "broken") || fresh.every((t) => prev.tasks[t.from ?? ""]?.then === t.say);
     expect(byYou).toBe(true);
     expect(fresh.length).toBe(1);
   }), LONG);

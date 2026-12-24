@@ -1,4 +1,4 @@
-import { Archive, ChevronLeft, Ellipsis, Layers, LayoutGrid, Settings } from "lucide-react";
+import { Archive, ChevronLeft, Ellipsis, Layers, LayoutGrid, Settings, Waypoints } from "lucide-react";
 import { isMyGo } from "mygo-runtime";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAssistant } from "./ai/useAssistant";
@@ -8,6 +8,7 @@ import { type Entry, type Op, type Workbench, answer as reply, apply, applyFor, 
 import { type Bench, type Trouble, isTest } from "./domain/store";
 import { spacesOf, threadOf } from "./domain/view";
 import { Desk, events } from "./mygo";
+import { keptPlans, usePlan } from "./usePlan";
 import { type Place, type Route, isStill, keepPlace } from "./place";
 import { isStuck, useSync } from "./sync";
 import { Chat } from "./ui/Chat";
@@ -21,6 +22,7 @@ import { Segmented } from "./ui/Segmented";
 import { AllView } from "./views/AllView";
 import { HomeView } from "./views/HomeView";
 import { ListView } from "./views/ListView";
+import { MindsetView } from "./views/MindsetView";
 import { ProjectView } from "./views/ProjectView";
 import { type Notice, type Open, NoticeActions, NoticeLine, SyncLine, TroubleLine } from "./views/shared";
 import { SettingsView } from "./views/SettingsView";
@@ -53,7 +55,7 @@ function useNow(): Date {
 
 export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: Trouble | null; place: Place; reopen: () => Promise<void> }) {
   const now = useNow();
-  const [wb, show] = useState(bench.initial);
+  const [wb, show] = useState(() => ({ ...bench.initial, plans: keptPlans() }) as Workbench);
   // AI 答到一半，工作台可能已经变了；改动总是落在最新的上面
   const box = useRef(wb);
   const setWb = (w: Workbench) => {
@@ -135,6 +137,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   const spaces = spacesOf(wb);
   const space = wb.spaces[project?.spaceId ?? task?.spaceId ?? wb.activeSpaceId] ?? spaces[0]!;
   watching.current = chat ? space.id : null;
+  const planner = usePlan(ai, box, space, now, route.page === "home" && query === null, setWb);
 
   const main = useRef<HTMLElement>(null);
   useSlideIn(main, spaces.indexOf(space));
@@ -319,6 +322,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
   const answer = { onUndo: undo, onLead: (id: string) => void runOn(wb, { do: "lead", id }, { spoken: last?.spoken }), onAsTask: (op: Op) => void runOn(apply(wb, { do: "undo" }, new Date().toISOString()).wb, op, { spoken: last?.spoken }) };
   const menu: MenuItem[] = [
     { label: "全部项目", icon: LayoutGrid, onSelect: () => go({ page: "all" }) },
+    { label: "Mindset", icon: Waypoints, onSelect: () => go({ page: "mindset" }) },
     { label: "已结束", icon: Archive, onSelect: () => go({ page: "ended" }) },
     { label: "管理空间", icon: Layers, onSelect: () => go({ page: "spaces" }) },
     ...(isMyGo() ? [{ label: "设置", icon: Settings, onSelect: () => command("settings") }] : []),
@@ -389,13 +393,14 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
       <NoticeLine notice={last && !last.spoken ? last : undefined} {...answer} />
       <main ref={main} tabIndex={-1}>
         {searching ? <ListView key="search" kind="search" query={query!} wb={wb} space={space} now={now} open={open} />
-          : project ? <ProjectView key={project.id} p={project} {...shared} onSay={() => speak()} />
+          : project ? <ProjectView key={project.id} p={project} {...shared} onSay={() => speak()} onMindset={() => go({ page: "mindset", kind: project.kind })} />
           : task ? <TaskView key={task.id} t={task} {...shared} />
           : route.page === "all" ? <AllView space={space} {...shared} />
+          : route.page === "mindset" ? <MindsetView key={route.kind} wb={wb} space={space} kind={route.kind} run={run} />
           : route.page === "spaces" ? <SpacesView wb={wb} run={run} />
           : route.page === "settings" ? <SettingsView ai={ai} sync={sync} now={now} place={place} />
           : route.page === "ended" ? <ListView key="ended" kind="ended" wb={wb} space={space} now={now} open={open} />
-          : <HomeView space={space} {...shared} onAll={() => go({ page: "all" })} onSay={speak} />}
+          : <HomeView space={space} {...shared} planner={planner} onFail={(tell) => setLast({ tell, refused: true })} onAll={() => go({ page: "all" })} onSay={speak} />}
       </main>
 
       <Chat
