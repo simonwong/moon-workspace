@@ -156,6 +156,9 @@ function onProject(wb: Workbench, p: Project, word: string, text: string, now: D
   const done = DONE.test(left) ? (underway.length === 1 ? underway[0]!.id : undefined) : finished(wb, text, underway, [word, p.name]);
   if (done) return { op: { do: "finish", id: done, text } };
   if (DONE.test(left) && underway.length > 1) return { op: note(p.id, text, `手上有 ${underway.length} 件在做，说出是哪件才算完成`) };
+  // 说的是项目，指它手上最前面那件
+  const lead = underway.length > 0 && heardLead(p.id, left, text, now);
+  if (lead) return { op: lead };
   if (STOP.test(left)) return { op: { do: "pause", id: p.id, text } };
   if (END.test(left)) return { op: { do: "end", id: p.id, how: "dropped", text } };
 
@@ -178,10 +181,18 @@ function onProject(wb: Workbench, p: Project, word: string, text: string, now: D
 }
 
 const LEVELS: [RegExp, Priority | undefined][] = [
-  [/^(?:现在|这个)?(?:最急|很急|加急|最要紧|最重要|优先级?(?:调|改|设|提)?(?:到|为|成)?最?高)了?$/, "high"],
+  [/^(?:现在|这个)?(?:很急|加急|优先级?(?:调|改|设|提)?(?:到|为|成)?高)了?$/, "high"],
   [/^(?:不急|不着急|优先级?(?:调|改|设|降)?(?:到|为|成)?最?低)了?$/, "low"],
   [/^优先级?(?:调|改|设)?(?:到|为|成|回)?(?:中|普通|正常)$/, undefined],
 ];
+
+/** “先做它”“它优先级最高”，前面可以带一个日子：“明天先做它” */
+function heardLead(id: string, left: string, text: string, now: Date): Op | undefined {
+  const w = parseWhen(left, now);
+  const from = w && left.startsWith(w.when.text) ? w : undefined;
+  const m = /^(?:现在|这个|就|要|得|还是|接下来)*(?:先(?:做|搞|弄)|(最急|最要紧|最重要|最优先|优先级?(?:调|改|设|提)?(?:到|为|成|是)?最高))(?:这件|这个|它)?(?:吧|了)?$/.exec(from ? from.rest : left);
+  return m ? { do: "lead", id, ...(from && { from: from.when.from }), ...(m[1] && { high: true }), text } : undefined;
+}
 
 function onTask(wb: Workbench, t: Task, word: string, text: string, now: Date): Heard {
   const p = t.projectId ? wb.projects[t.projectId] : undefined;
@@ -193,6 +204,8 @@ function onTask(wb: Workbench, t: Task, word: string, text: string, now: Date): 
   if (DONE.test(left)) return { op: { do: "finish", id: t.id, text } };
   if (END.test(left) || (off !== undefined && (!off ? /了$/.test(left) : off !== "急" && t.say.includes(off)))) return { op: { do: "drop-task", id: t.id, text } };
   if (STOP.test(left) && t.state === "open") return { op: { do: "defer", id: t.id, text } };
+  const lead = heardLead(t.id, left, text, now);
+  if (lead) return { op: lead };
   const level = LEVELS.find(([r]) => r.test(left));
   if (level) return { op: { do: "edit-task", id: t.id, patch: { priority: level[1] }, text } };
   const day = /^(?:(?:推迟|推|改|延后?|延期|提前|挪)到(.+)|(.+?)再(?:做|弄|说|处理|换|办))$/.exec(left);

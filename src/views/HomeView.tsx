@@ -1,13 +1,13 @@
 import { ChevronRight } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { type Space, type Workbench, activityOf } from "../domain/model";
-import { type Line, DENSITY, deadline, heroLine, homeOf } from "../domain/view";
+import { type Line, DENSITY, deadline, heroLine, homeOf, reasons } from "../domain/view";
 import { Button } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { type Open, type Run, Answers, Level, Orb } from "./shared";
 
 export function HomeView({ wb, space, now, run, open, onAll, onSay }: { wb: Workbench; space: Space; now: Date; run: Run; open: Open; onAll: () => void; onSay: (projectId?: string) => void }) {
-  const { hero, rest, hidden } = homeOf(wb, space, now);
+  const { hero, why, rest, hidden } = homeOf(wb, space, now);
   const [fit, setFit] = useState(Infinity);
   const more = hidden + Math.max(0, rest.length - fit);
   const go = (l: Line) => (l.task && !l.ask ? open("task", l.task.id) : l.project ? open("project", l.project.id) : open("task", l.id));
@@ -28,7 +28,7 @@ export function HomeView({ wb, space, now, run, open, onAll, onSay }: { wb: Work
       </section>
     );
 
-  const note = hero.ask ? hero.ask.note : hero.task && ([deadline(hero.task, now), hero.task.why].filter(Boolean).join("。"));
+  const note = hero.ask ? hero.ask.note : hero.task && reasons(why, hero.task, now);
   return (
     <section className="scene" data-layout="home">
       <Fit onFit={setFit} />

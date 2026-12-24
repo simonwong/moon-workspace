@@ -18,6 +18,9 @@ function fromDay(day: string): Date {
   return new Date(y, m - 1, d);
 }
 
+/** 那天零点，本地时间 */
+export const dayStart = (day: string) => fromDay(day).toISOString();
+
 export function addDays(day: string, n: number): string {
   const d = fromDay(day);
   d.setDate(d.getDate() + n);

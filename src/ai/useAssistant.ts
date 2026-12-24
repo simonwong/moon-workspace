@@ -142,14 +142,15 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
     const goOn = changed && (!from || asked.tell !== from.tell);
     const said = from ? from.said : goOn ? asked.reply ?? "" : "";
     const paused = goOn ? undefined : from?.paused;
-    const text = goOn ? GO_ON : asked.text;
+    
     if (!from) keep({ id, spaceId, about, at: Date.now(), asked: asked.at, reply: asked.reply, said });
     else kept.current = from;
     setLive({ id, spaceId, talk: { state: "running", text: goOn ? said : "" } });
-    const { Conversation, adapter, plan, brief, historyOf, tokens, TOOLS, isFull } = await load();
+    const { Conversation, adapter, plan, brief, historyOf, saidOn, tokens, TOOLS, isFull } = await load();
+    const text = goOn ? GO_ON : saidOn(asked, new Date()) + asked.text;
     const system = brief(at, at.spaces[spaceId]!, about, new Date());
-    const before: Said[] = goOn ? [{ role: "user", text: asked.text }, { role: "assistant", text: [said, `（已改：${asked.tell}）`].filter(Boolean).join("\n") }] : [];
-    const history = [...historyOf(at, spaceId, id), ...before];
+    const before: Said[] = goOn ? [{ role: "user", text: saidOn(asked, new Date()) + asked.text }, { role: "assistant", text: [said, `（已改：${asked.tell}）`].filter(Boolean).join("\n") }] : [];
+    const history = [...historyOf(at, spaceId, new Date(), id), ...before];
     let wrote = Date.now();
     const tryOut = (changes: Change[]) => plan(box.current, spaceId, id, changes, new Date().toISOString());
     /** 满了就在答完以后压，不让你等 */

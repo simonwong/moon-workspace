@@ -4,7 +4,7 @@ import { type Op, type Task, type Workbench, PRIORITIES } from "../domain/model"
 import type { Trouble } from "../domain/store";
 import { type Answer, entriesOf } from "../domain/view";
 import type { Sync } from "../mygo";
-import { Button } from "../ui/controls";
+import { Button, Menu } from "../ui/controls";
 
 /** 做不成就返回原因 */
 export type Run = (op: Op) => string | undefined;
@@ -16,6 +16,8 @@ export interface Notice {
   refused?: boolean;
   undo?: boolean;
   asTask?: Op;
+  /** 标了高，前面还有别的：可以直接说先做它 */
+  lead?: string;
   /** 在对话里说的，就在对话里回，页面上不再提示 */
   spoken?: boolean;
 }
@@ -31,18 +33,21 @@ export function Level({ task }: { task: Task }) {
   return task.priority ? <small className="level" data-level={task.priority} title={`优先级${PRIORITIES[task.priority]}`}><span className="sr">优先级</span>{PRIORITIES[task.priority]}</small> : null;
 }
 
-export function NoticeActions({ notice, onUndo, onAsTask }: { notice: Notice; onUndo: () => void; onAsTask: (op: Op) => void }) {
+interface NoticeRun { onUndo: () => void; onAsTask: (op: Op) => void; onLead: (id: string) => void }
+
+export function NoticeActions({ notice, onUndo, onAsTask, onLead }: { notice: Notice } & NoticeRun) {
   const { asTask } = notice;
   return (
     <>
       {notice.undo && <Button tone="ghost" onClick={onUndo}>撤销</Button>}
       {asTask && <Button tone="ghost" onClick={() => onAsTask(asTask)}>改为任务</Button>}
+      {notice.lead && <Button tone="ghost" onClick={() => onLead(notice.lead!)}>先做这件</Button>}
     </>
   );
 }
 
 /** 刚做的事的回应，在顶栏下面，滚到哪都看得到。外框一直在，读屏才念得出后来写进去的字 */
-export function NoticeLine({ notice, ...actions }: { notice?: Notice; onUndo: () => void; onAsTask: (op: Op) => void }) {
+export function NoticeLine({ notice, ...actions }: { notice?: Notice } & NoticeRun) {
   return (
     <div className="notice-place" role="status">
       {notice && (
@@ -85,11 +90,16 @@ export function Answers({ answers, run, primary = false, digits = primary, onSay
   return (
     <>
       {onSay && answers.every((a) => a.quiet) && <Button tone={primary ? "primary" : "secondary"} digit={digits ? 1 : undefined} onClick={onSay}>说下一步</Button>}
-      {answers.map((a, i) => (
-        <Button key={`${i} ${a.label}`} tone={a.quiet ? "ghost" : primary && i === 0 ? "primary" : "secondary"} digit={digits && !a.quiet ? i + 1 : undefined} title={a.label.length > 12 ? a.label : undefined} onClick={() => run(a.op)}>
-          {a.label}
-        </Button>
-      ))}
+      {answers.map((a, i) => {
+        const look = { tone: a.quiet ? "ghost" : primary && i === 0 ? "primary" : "secondary", digit: digits && !a.quiet ? i + 1 : undefined, title: a.label.length > 12 ? a.label : undefined } as const;
+        const key = `${i} ${a.label}`;
+        if (a.op) return <Button key={key} {...look} onClick={() => run(a.op)}>{a.label}</Button>;
+        return (
+          <Menu key={key} items={a.choices.map((c) => ({ label: c.label, onSelect: () => run(c.op) }))}>
+            {(toggle, on) => <Button {...look} aria-haspopup="menu" aria-expanded={on} onClick={toggle}>{a.label}</Button>}
+          </Menu>
+        );
+      })}
     </>
   );
 }

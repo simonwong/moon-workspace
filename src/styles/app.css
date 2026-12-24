@@ -884,22 +884,7 @@ time {
   font-size: var(--text-lg);
 }
 
-/* 决定在左，换视图在右 */
-.project-bar {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-6);
-}
-
-/* 外框比按钮高一圈，往下让出这一圈，中线才对齐 */
-.project-bar .segmented {
-  margin-bottom: calc(var(--space-1) * -1);
-}
-
-/* 两个视图一样高，切换时下面不动 */
 .view {
-  min-height: 256px;
   margin-top: var(--space-10);
 }
 
@@ -955,64 +940,6 @@ time {
 /* 用内边距而不是外边距，点阵才会一直让到上面那排字 */
 .below {
   padding-top: var(--space-6);
-}
-
-.year-plot {
-  display: grid;
-  grid-template-columns: repeat(53, minmax(0, 1fr));
-}
-
-.week {
-  display: grid;
-  gap: var(--space-1);
-  align-content: end;
-}
-
-.week[data-on="true"] {
-  background: linear-gradient(var(--bg-hover), var(--bg-hover)) 0 0 / 100% calc(100% - 20px) no-repeat;
-}
-
-.week svg {
-  display: block;
-  width: min(100%, 15px);
-}
-
-.week small {
-  height: 20px;
-  color: var(--fg-tertiary);
-  font-size: var(--text-sm);
-  line-height: 20px;
-  white-space: nowrap;
-}
-
-.year figcaption {
-  display: grid;
-  /* 完成的事写得长时会到两行 */
-  min-height: 2lh;
-  margin-top: var(--space-2);
-  color: var(--fg-secondary);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.year figcaption p {
-  display: flex;
-  flex-wrap: wrap;
-  grid-area: 1 / 1;
-  gap: 0 var(--space-6);
-}
-
-.year [data-key]::before {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: var(--space-2);
-  background: var(--accent);
-  content: "";
-}
-
-.year [data-key="core"]::before {
-  background: var(--dot-core);
 }
 
 .facts {

@@ -1,34 +1,19 @@
-import { ArrowDownToLine, ArrowUpToLine, Ban, Check, CircleDot, CircleStop, Ellipsis, FolderInput, Pause, Pencil, Play } from "lucide-react";
-import { useRef, useState } from "react";
+import { ArrowUpToLine, Ban, Check, CircleDot, CircleStop, Ellipsis, FolderInput, Pause, Pencil, Play } from "lucide-react";
+import { useState } from "react";
 import { dayText, toDay } from "../domain/dates";
 import { type Kind, KINDS, stageOf } from "../domain/lifecycle";
 import { type Project, type Task, type Workbench, activityOf, isEnded, tasksOf, underwayOf } from "../domain/model";
-import { type Answer, areasOf, candidatesOf, entriesOf, lineOf, pathOf, reviewDay, spacesOf, yearOf } from "../domain/view";
+import { type Answer, areasOf, candidatesOf, entriesOf, isFront, lineOf, pathOf, reviewDay, spacesOf, reasonOf, reasons } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
-import { useSlideIn } from "../ui/motion";
 import { Rename } from "../ui/Rename";
-import { Segmented } from "../ui/Segmented";
-import { YearDots } from "../ui/YearDots";
 import { type Open, type Run, Answers, Entries, Level, Orb } from "./shared";
-
-type View = "path" | "year";
-const VIEWS: { id: View; name: string }[] = [{ id: "path", name: "生命周期" }, { id: "year", name: "近一年" }];
-/** 记住上次看的那个，换项目、重开都沿用 */
-const VIEW_KEY = "workbench-project-view";
 
 export function ProjectView({ wb, p, now, run, open, onSay }: { wb: Workbench; p: Project; now: Date; run: Run; open: Open; onSay: () => void }) {
   const [said, setSaid] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === "year" ? "year" : "path"));
-  const stageRef = useRef<HTMLDivElement>(null);
-  useSlideIn(stageRef, VIEWS.findIndex((v) => v.id === view));
-  const pickView = (v: View) => {
-    setView(v);
-    localStorage.setItem(VIEW_KEY, v);
-  };
   const stage = stageOf(p.kind, p.stage);
   const activity = activityOf(wb, p);
   /** 暂停时下一步也停着：先问要不要恢复，它列在下面 */
@@ -60,6 +45,9 @@ export function ProjectView({ wb, p, now, run, open, onSay }: { wb: Workbench; p
             ? `维护中，${dayText(review!)}回访。`
             : `等待${stage.waits ? stage.waits.on : waiting[0]!.wait!.on}，${dayText(stage.waits ? review! : waiting[0]!.wait!.until)}回访。`;
 
+  // 手上不止一件时，说清这件凭什么在前
+  const note = ask ? ask.note : next && reasons(reasonOf(wb, next, underway, toDay(now)), next, now);
+
   /** 只是在等，那些结果直接做成按钮 */
   const eventful = !ask && !next && !held && !isEnded(p) && !!stage.waits;
 
@@ -67,10 +55,9 @@ export function ProjectView({ wb, p, now, run, open, onSay }: { wb: Workbench; p
     ? []
     : [
         // 已经是按钮的不再列一遍
-        ...(ask?.answers.some((a) => a.op.do === "happen") || eventful ? [] : events.filter((e) => e.op.do === "happen" && e.op.on !== "drop").map((e) => ({ label: e.label, icon: CircleDot, onSelect: () => run(e.op) }))),
+        ...(ask?.answers.some((a) => a.op?.do === "happen") || eventful ? [] : stage.moves.filter((m) => m.on !== "drop").map((m) => ({ label: m.label, icon: CircleDot, onSelect: () => run({ do: "happen", id: p.id, on: m.on }) }))),
         { label: "改名", icon: Pencil, onSelect: () => setRenaming(true) },
-        { label: "排到最前", icon: ArrowUpToLine, onSelect: () => run({ do: "rank", id: p.id, where: "first" }) },
-        { label: "排到最后", icon: ArrowDownToLine, onSelect: () => run({ do: "rank", id: p.id, where: "last" }) },
+        ...(next && !ask && !isFront(wb, next, now) ? [{ label: "先做这件", icon: ArrowUpToLine, onSelect: () => run({ do: "lead", id: next.id }) }] : []),
         ...spacesOf(wb).filter((s) => s.id !== p.spaceId).map((s) => ({ label: `移到${s.name}空间`, icon: FolderInput, onSelect: () => run({ do: "move-space", id: p.id, spaceId: s.id }) })),
         ...(p.stop ? [] : [{ label: "设定停止条件", icon: CircleStop, onSelect: () => setStopping(true) }]),
         p.paused
@@ -90,7 +77,7 @@ export function ProjectView({ wb, p, now, run, open, onSay }: { wb: Workbench; p
           <p className="source">{area ? `${area} · ${p.name}` : p.name}{next && !ask && <Level task={next} />}</p>
         )}
         <h1 key={title}>{next && !ask ? <button type="button" className="pick" onClick={() => open("task", next.id)}>{title}</button> : title}</h1>
-        {ask?.note && <p key={ask.note} className="hero-note">{ask.note}</p>}
+        {note && <p key={note} className="hero-note">{note}</p>}
         <div className="project-bar">
           <div className="answers">
             {ask ? (
@@ -114,13 +101,11 @@ export function ProjectView({ wb, p, now, run, open, onSay }: { wb: Workbench; p
               </Menu>
             )}
           </div>
-          <Segmented label="视图" items={VIEWS} value={view} onPick={pickView} />
         </div>
         {said && <Entries wb={wb} id={p.id} />}
       </div>
 
-      <div className="view" ref={stageRef}>
-        {view === "path" ? (
+      <div className="view">
           <ol className="path" aria-label="生命周期">
             {pathOf(p).map((m) => (
               <li key={m.stage.id} aria-current={m.state === "now" ? "step" : undefined}>
@@ -139,11 +124,6 @@ export function ProjectView({ wb, p, now, run, open, onSay }: { wb: Workbench; p
               </li>
             ))}
           </ol>
-        ) : (
-          <div data-clear="20" data-band>
-            <YearDots weeks={yearOf(wb, p, now)} commits={p.commits} />
-          </div>
-        )}
       </div>
 
       <div className="below" data-clear="20" data-band>

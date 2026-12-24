@@ -65,7 +65,6 @@ async function create(page: Page, ok: Check) {
   ok("项目建在选的领域里", await page.until("[...document.querySelectorAll('.area')].find((a) => a.querySelector('h2')?.textContent === '试验田')?.textContent.includes('装书架')"));
   await page.click("装书架");
   await page.until("document.querySelector('.traits')");
-  await page.click("生命周期");
   await pick("类型", "站点");
   ok("项目页能改类型，阶段跟着换", await page.until("document.querySelector('.path')?.textContent.includes('等收录')"));
   await pick("领域", "无");
@@ -87,9 +86,11 @@ async function parallel(page: Page, ok: Check) {
   ok("项目页列出同时进行的", await page.ev("document.querySelector('.facts').textContent.includes('同时进行写上架要用的介绍')"));
   await page.click("写上架要用的介绍");
   await page.click("高");
+  ok("后标高的排在先标的后面，提示说得出跟谁排", await page.until("document.querySelector('.notice')?.textContent.includes('排在「加上结束时的提示音」后面')"));
   await page.shot("示例-并行-任务");
+  await page.click("先做这件");
   await back();
-  ok(`后提到高的排到最前：${await h1()}`, (await h1()) === "先写上架要用的介绍。");
+  ok(`说了先做，就排到最前：${await h1()}`, (await h1()) === "先写上架要用的介绍。" && (await page.ev("document.querySelector('.hero-note').textContent.includes('你说过先做它')")));
   await page.click("试试深色的图标");
   await page.click("开始");
   await back();
@@ -105,9 +106,10 @@ async function parallel(page: Page, ok: Check) {
   await page.shot("示例-任务小窗");
   await page.size(1280, 860);
   await page.click("高");
-  ok("提到高就变蓝", await page.until("document.querySelector('.orb.sky').dataset.current === 'true'"));
+  await page.click("先做这件");
+  ok("说了先做就变蓝", await page.until("document.querySelector('.orb.sky').dataset.current === 'true'"));
   await back();
-  ok(`独立任务提到高，也排到最前并标出来：${await h1()}`, (await h1()) === "先给自行车打气。" && (await page.ev("document.querySelector('.words .source').textContent")) === "独立任务优先级高");
+  ok(`独立任务也能先做，并标出来：${await h1()}`, (await h1()) === "先给自行车打气。" && (await page.ev("document.querySelector('.words .source').textContent")) === "独立任务优先级高");
 }
 
 export async function pages(url: string, ok: Check) {
@@ -124,8 +126,6 @@ export async function pages(url: string, ok: Check) {
         await page.shot(`${name}-项目`);
         const spill = await page.ev<string>(SPILL);
         ok(`${name} 项目页的字没有撑破${spill && `：${spill}`}`, !spill);
-        await page.click("近一年");
-        await page.shot(`${name}-近一年`);
       }
       if (name === "示例") await parallel(page, ok);
       if (name === "示例") await create(page, ok);

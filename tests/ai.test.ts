@@ -99,8 +99,9 @@ test("做成了但和想的不完全一样，照实说", () => {
   const urgent = run(b.wb, { do: "edit-task", id: nextOf(b.wb, b.app)!.id, patch: { priority: "high" } });
   const q = ask(urgent, b.mine, "改一下", NOW);
   const says = (wb: Workbench, c: Change) => { const r = plan(wb, b.mine, q.id, [c], NOW); return r.ok ? r.says[0] : r.why; };
-  expect(says(q.wb, { do: "rank", id: b.hair, where: "first" })).toBe("「剪头发」往前排，优先级更高的仍在前面");
-  expect(says(q.wb, { do: "rank", id: b.app, where: "first" })).toBe("「甲应用」排到最前");
+  expect(says(q.wb, { do: "lead", id: b.hair })).toBe("接下来先做「剪头发」");
+  expect(says(q.wb, { do: "lead", id: b.app, from: "2026-12-23" })).toBe("12 月 23 日起先做「补上邮箱」");
+  expect(says(q.wb, { do: "edit_task", id: b.hair, priority: "high" })).toBe("任务「剪头发」：优先级改为高，排在「补上邮箱」后面");
   expect(says(run(q.wb, { do: "pause", id: b.app }), { do: "add_task", project: "甲应用", say: "截图", later: true })).toBe("甲应用：加候选任务「截图」，项目还暂停着");
   expect(says(q.wb, { do: "add_task", project: "甲应用", say: "截图", later: false })).toBe("甲应用：开始「截图」，排在「补上邮箱」后面");
 });
@@ -109,11 +110,11 @@ describe("发给模型的内容", () => {
   const b = bench();
   test("贴进来的一篇长文不会把别的话全挤掉", () => {
     const wb = chatter(chatter(chatter(b.wb, b.mine, 3), b.mine, 1, "长".repeat(300_000)), b.mine, 3);
-    const h = historyOf(wb, b.mine);
+    const h = historyOf(wb, b.mine, now);
     expect(h.filter((m) => m.text.startsWith("随便聊聊")).length).toBe(6);
     expect(h.find((m) => m.text.startsWith("长"))!.text).toContain("没有带上");
     // 刚说的那句多带些
-    const last = historyOf(chatter(b.wb, b.mine, 1, "长".repeat(9000)), b.mine);
+    const last = historyOf(chatter(b.wb, b.mine, 1, "长".repeat(9000)), b.mine, now);
     expect(last.at(-2)!.text.length).toBeGreaterThan(9000);
   });
   test("只有当前空间的", () => {
@@ -130,7 +131,7 @@ describe("发给模型的内容", () => {
     const done = plan(q.wb, b.mine, q.id, [{ do: "finish", id: b.hair }], NOW);
     if (!done.ok) throw new Error();
     const next = ask(run(done.wb, { do: "undo" }), b.mine, "还没", NOW);
-    const h = historyOf(next.wb, b.mine, next.id);
+    const h = historyOf(next.wb, b.mine, now, next.id);
     expect(h.slice(-2)).toEqual([{ role: "user", text: "剪完了" }, { role: "assistant", text: "（做了又被用户撤销：完成「剪头发」）" }]);
     expect(JSON.stringify(h)).not.toContain("机密");
   });
@@ -186,13 +187,13 @@ describe("上下文的用量和历史", () => {
     const wb = chatter(b.wb, b.mine, 8);
     const old = foldable(wb, b.mine);
     const folded = digest(wb, b.mine, { text: "定了先补邮箱", upto: old.at(-1)!.id, count: old.length });
-    expect(historyOf(folded, b.mine).length).toBe(KEEP * 2);
+    expect(historyOf(folded, b.mine, now).length).toBe(KEEP * 2);
     expect(foldable(folded, b.mine)).toEqual([]);
     expect(brief(folded, folded.spaces[b.mine]!, undefined, now)).toContain("定了先补邮箱");
     expect(brief(folded, folded.spaces[b.work]!, undefined, now)).not.toContain("定了先补邮箱");
     expect(folded.entries).toEqual(wb.entries);
     const back = digest(folded, b.mine, null);
-    expect(historyOf(back, b.mine)).toEqual(historyOf(wb, b.mine));
+    expect(historyOf(back, b.mine, now)).toEqual(historyOf(wb, b.mine, now));
   });
   test("聊多了一定会到该压的时候，哪怕估得偏高；压完就不满了", () => {
     let wb = b.wb;
@@ -205,7 +206,7 @@ describe("上下文的用量和历史", () => {
   });
   test("一直没压成，也有个头，留下的是最近的", () => {
     const wb = chatter(b.wb, b.mine, 140, "很长的一句".repeat(300));
-    const h = historyOf(wb, b.mine);
+    const h = historyOf(wb, b.mine, now);
     expect(h.reduce((n, m) => n + tokens(m.text), 0)).toBeLessThanOrEqual(MOST);
     expect(h.length).toBeLessThan(280);
     expect(h.at(-1)!.text).toBe("回答139");
@@ -254,7 +255,7 @@ function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean | ((wb
   const end = new Promise<Extract<Talk, { state: "done" | "failed" }>>((resolve) => {
     conv = new Conversation({
       adapter: adapter(undefined, server.url.href), threadId: q.id, text,
-      system: brief(wb, wb.spaces[b.mine]!, undefined, now), history: historyOf(wb, b.mine, q.id),
+      system: brief(wb, wb.spaces[b.mine]!, undefined, now), history: historyOf(wb, b.mine, now, q.id),
       change(c) { const r = plan(wb, b.mine, q.id, c, NOW); if (r.ok) wb = r.wb; return r.ok ? { ok: true, tell: r.tell } : r; },
       preview(c) { const r = plan(wb, b.mine, q.id, c, NOW); return r.ok ? r.says : null; },
       counted: (n) => counts.push(n),

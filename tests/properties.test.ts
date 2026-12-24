@@ -1,14 +1,18 @@
-import { expect, test } from "bun:test";
+import { test as run, expect } from "bun:test";
 import * as fc from "fast-check";
 import { addDays, toDay } from "../src/domain/dates";
 import { type Draft, type Kind, LIFECYCLES, stageOf } from "../src/domain/lifecycle";
 import { listen } from "../src/domain/listen";
-import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, memoriesOf, nextOf, tasksOf, underwayOf, weight } from "../src/domain/model";
+import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, memoriesOf, inTurn, isOverdue, nextOf, tasksOf, turnOf, underwayOf, weight } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
 import { seed } from "../src/domain/seed";
-import { homeOf } from "../src/domain/view";
+import { homeOf, isFolded, reviewOf } from "../src/domain/view";
 
 const RUNS = Number(process.env.RUNS ?? 500);
+/** 分成几份同时跑：PART=1/3。每条都会跑到，只是在不同的进程里 */
+const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number) as [number, number];
+let nth = 0;
+const test = (name: string, fn: () => void, ms?: number) => { if (nth++ % parts === part - 1) run(name, fn, ms); };
 const kinds = Object.keys(LIFECYCLES) as Kind[];
 const events = [...new Set(Object.values(LIFECYCLES).flat().flatMap((s) => s.moves.map((m) => m.on)))];
 const text = fc.string({ minLength: 1, maxLength: 12 });
@@ -21,7 +25,7 @@ type Raw = { k: string; a: number; b: number; t: string; d: Draft; on: string; k
 const KS = [
   "space", "edit-space", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-kind",
   "task", "task", "loose", "later", "force", "edit-task", "assign", "note", "accept", "accept", "decline", "defer", "drop-task", "arrived", "finish", "finish", "finish",
-  "wait", "happen", "happen", "happen", "set-stage", "pause", "resume", "keep", "reopen", "end", "move-space", "rank", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
+  "wait", "happen", "happen", "happen", "set-stage", "pause", "resume", "keep", "reopen", "end", "move-space", "lead", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
 ];
 const raw: fc.Arbitrary<Raw> = fc.record({ k: fc.constantFrom(...KS), a: n, b: n, t: text, d: draft, on: fc.constantFrom(...events), kind: fc.constantFrom(...kinds) });
 const level = (i: number) => ([undefined, "high", "low"] as const)[i % 3];
@@ -62,7 +66,7 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
     case "reopen": return { do: "reopen", id: r.b % 2 ? p : pick(Object.values(wb.tasks).filter((x) => !isLive(x)), r.a) };
     case "end": return { do: "end", id: p, how: r.b % 2 ? "completed" : "dropped", text: r.t };
     case "move-space": return { do: "move-space", id: r.b % 2 ? p : t, spaceId };
-    case "rank": return { do: "rank", id: r.b % 2 ? p : t, where: r.a % 2 ? "first" : "last" };
+    case "lead": return { do: "lead", id: r.b % 2 ? p : t, from: r.a % 3 ? undefined : addDays(toDay(new Date(now)), r.a % 5), high: r.a % 2 > 0 };
     case "remember": return { do: "remember", spaceId, text: r.t };
     case "edit-memory": return { do: "edit-memory", id: pick(Object.values(wb.memories), r.b), text: r.t };
     case "forget": return { do: "forget", id: pick(Object.values(wb.memories), r.b) };
@@ -122,8 +126,8 @@ test("推进中的项目总有一个下一步，手上有事就没有提议；�
       const underway = underwayOf(wb, p.id, toDay(new Date(now)));
       if (act !== "paused") expect(underway.length > 0).toBe(act === "doing");
       expect(mine.filter((t) => t.state === "proposed").length).toBeLessThanOrEqual(underway.length ? 0 : 1);
-      // 排最前的那件，没有谁的优先级比它高
-      for (const t of underway) expect(weight(t)).toBeLessThanOrEqual(weight(underway[0]));
+      // 排最前的那件，没有谁的优先级比它高，除非你说了先做它
+      if (!underway[0]?.first) for (const t of underway) expect(weight(t)).toBeLessThanOrEqual(weight(underway[0]));
       if (act === "doing" || act === "deciding") expect(shown.has(p.id)).toBe(true);
       if (act === "paused" || act === "ended") expect(shown.has(p.id)).toBe(false);
     }
@@ -142,13 +146,25 @@ test("手上的事只会因为你动了它才离开：开始别的、别的有�
     expect(gone.map((t) => t.id)).toEqual(["id" in op ? op.id : ""]);
   }), LONG);
 
-test("首页最前面的，优先级一定最高", () =>
+test("先后只看数据：表里次序打乱也一样，任意两件都说得出凭什么", () =>
+  prop((_p, wb, _op, now) => {
+    const today = toDay(new Date(now));
+    const flipped = { ...wb, tasks: Object.fromEntries(Object.entries(wb.tasks).reverse()) };
+    for (const s of Object.values(wb.spaces)) {
+      const turn = turnOf(wb, s.id, today);
+      expect(turnOf(flipped, s.id, today).map((t) => t.id)).toEqual(turn.map((t) => t.id));
+      const { why } = inTurn(wb, s.id, today);
+      turn.slice(1).forEach((t, i) => expect(why(turn[i]!, t)).toBeDefined());
+    }
+  }), LONG);
+
+test("首页最前面的，优先级一定最高，除非你说了先做它", () =>
   prop((_p, wb, _op, now) => {
     for (const s of Object.values(wb.spaces)) {
       const { hero, rest } = homeOf(wb, { ...s, max: 999 }, new Date(now));
       // 手上在做的，不管这一格写的是任务还是一句提问，都算
       const doable = [hero, ...rest].filter((l) => l?.task?.state === "open");
-      if (doable.some((l) => !l!.ask)) expect(weight(hero!.task)).toBe(Math.max(...doable.map((l) => weight(l!.task))));
+      if (!hero?.task?.first && doable.some((l) => !l!.ask)) expect(weight(hero!.task)).toBe(Math.max(...doable.map((l) => weight(l!.task))));
       // 优先级高的，除非正要问你这件事本身，否则一定露出来
       for (const p of Object.values(wb.projects)) {
         const top = p.spaceId === s.id && activityOf(wb, p) === "doing" && underwayOf(wb, p.id, toDay(new Date(now)))[0];
@@ -205,7 +221,7 @@ test("提议要你点头：下一步只来自你的操作，不会自己冒出�
     if (op.do === "undo") return;
     const fresh = Object.values(next.tasks).filter((t) => t.state === "open" && prev.tasks[t.id]?.state !== "open");
     if (!fresh.length) return;
-    const byYou = ["accept", "task", "project", "arrived", "reopen", "assign"].includes(op.do) || (op.do === "happen" && op.on === "broken");
+    const byYou = ["accept", "task", "project", "arrived", "reopen", "assign", "lead"].includes(op.do) || (op.do === "happen" && op.on === "broken");
     expect(byYou).toBe(true);
     expect(fresh.length).toBe(1);
   }), LONG);
@@ -231,6 +247,11 @@ test("每次改动都能撤销，一路撤回最开始", () =>
     }
   }), { numRuns: RUNS }), LONG);
 
+/** 项目停着，或者正到了回访、等人的日子，先不问任务 */
+const asksNow = (wb: Workbench, t: Workbench["tasks"][string], now: string) => {
+  const p = wb.projects[t.projectId ?? ""];
+  return p ? !p.paused && !reviewOf(p, new Date(now)) && !tasksOf(wb, p.id).some((x) => x.state === "waiting" && x.wait!.until <= toDay(new Date(now))) : !isFolded(wb, t, new Date(now));
+};
 test("首页每个项目最多一格（有事要问你时，手上要紧的那件可以另占一格），最前面那件之外不超过设定的件数", () =>
   prop((_p, wb, _op, now) => {
     for (const s of Object.values(wb.spaces)) {
@@ -248,8 +269,10 @@ test("首页每个项目最多一格（有事要问你时，手上要紧的那�
         expect(seen).toBe(underwayOf(wb, id, toDay(new Date(now))).length);
       }
       expect(h.rest.length).toBeLessThanOrEqual(s.max);
-      // 有到日子的回访，前两格里一定看得到一个
       const all = homeOf(wb, { ...s, max: 999 }, new Date(now));
+      // 过了日子的，一次只问一件
+      expect([all.hero, ...all.rest].filter((l) => l?.ask?.answers.some((a) => a.choices)).length).toBe(Object.values(wb.tasks).some((t) => t.spaceId === s.id && isOverdue(t, toDay(new Date(now))) && asksNow(wb, t, now)) ? 1 : 0);
+      // 有到日子的回访，前两格里一定看得到一个
       if (s.max > 1 && [all.hero, ...all.rest].some((l) => l?.urgent)) expect([h.hero, ...h.rest.slice(0, 2)].some((l) => l?.urgent)).toBe(true);
     }
   }), LONG);
@@ -291,7 +314,8 @@ test("只写变化的行，读回来和写之前一样，撤销以后也一样",
     expect(diff(wb, wb)).toEqual({ put: [], del: [] });
   }), { numRuns: Math.ceil(RUNS / 10) }), LONG);
 
-test("随机操作走到了每个阶段、每种操作，不是空转", () => {
+// 每一份都查：这一份自己有没有走遍
+run("随机操作走到了每个阶段、每种操作，不是空转", () => {
   if (process.env.SHOW) console.log(Object.entries(stats).sort().map(([k, v]) => `${k} ${v}`).join("\n"));
   for (const kind of kinds) for (const s of LIFECYCLES[kind]) expect(stats[`走到 ${kind}/${s.id}`] ?? 0).toBeGreaterThan(20);
   const ops = KS.map((k) => (["loose", "later", "force"].includes(k) ? "task" : k)).filter((k) => k !== "speak");

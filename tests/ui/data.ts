@@ -90,7 +90,7 @@ export function worst(at = new Date()): Workbench {
   b.run(3, { do: "task", spaceId: space, draft: { say: "买" } });
   b.run(3, { do: "task", spaceId: space, draft: { say: "把 9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f 这笔订单的退款进度问清楚，顺便确认 $12,345,678.90 有没有写错" } });
   b.run(2, { do: "task", spaceId: space, draft: { say: "想一想要不要继续做播客" }, later: true });
-  b.run(1, { do: "rank", id: app, where: "first" });
+  b.run(1, { do: "lead", id: app });
   // 一个项目同时做好几件，优先级各不一样
   b.run(1, { do: "edit-task", id: nextOf(b.wb, app)!.id, patch: { priority: "high" } });
   b.run(1, { do: "task", spaceId: space, projectId: app, draft: { say: "改" }, later: false });

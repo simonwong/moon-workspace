@@ -1,3 +1,4 @@
+import { addDays, dayText, toDay } from "../../src/domain/dates";
 import type { Workbench } from "../../src/domain/model";
 import { type Page, browser } from "./browser";
 import { build } from "./data";
@@ -19,6 +20,18 @@ function days(): Workbench {
   b.run(1, { do: "task", spaceId: home, draft: { say: "寄快递" } });
   for (let i = 0; i < 30; i++) b.run(10, { do: "project", spaceId: home, areaId: solo, name: `小工具 ${i + 1}`, kind: "other", first: { say: "先想一想" } });
   b.run(3, { do: "project", spaceId: work, name: "季度汇报", kind: "other", first: { say: "收集数字" } });
+  return { ...b.wb, activeSpaceId: home };
+}
+
+/** 过了日子的：独立任务过了 5 天，项目里的过了 2 天，手上还有别的 */
+function late(): Workbench {
+  const b = build();
+  const ago = (n: number) => { const day = addDays(toDay(new Date()), -n); return { text: dayText(day), from: day, to: day }; };
+  const home = b.run(90, { do: "space", name: "个人", max: 3 });
+  const p = b.run(20, { do: "project", spaceId: home, name: "记账", kind: "tool", first: { say: "定好分类" } });
+  b.run(19, { do: "task", spaceId: home, projectId: p, draft: { say: "写介绍", when: ago(2) }, later: false });
+  b.run(9, { do: "task", spaceId: home, draft: { say: "续签证", when: ago(5) } });
+  b.run(1, { do: "task", spaceId: home, draft: { say: "寄快递" } });
   return { ...b.wb, activeSpaceId: home };
 }
 
@@ -162,7 +175,7 @@ export async function daily(url: string, ok: Check) {
       await click("更多操作");
       const menu = await ev<string>("[...document.querySelectorAll('.menu [role^=menuitem]')].map((b) => b.textContent).join()");
       ok("同名的项目分得清", menu.includes("归入 记账（独立开发）") && menu.includes("归入 记账（站点）") && menu.includes("归入 相册"));
-      ok("独立任务也能排先后", menu.includes("排到最前,排到最后"));
+      ok("已经在最前面的，不再给“先做这件”", !menu.includes("先做这件") && !menu.includes("排到"));
       await click("转为等待");
       await click("在等：对方");
       await ev("document.activeElement.select()");
@@ -183,9 +196,42 @@ export async function daily(url: string, ok: Check) {
       ok("项目改名", await until("document.querySelector('.source').textContent === '旧照片'"));
       await ev("scrollTo(0, 400)");
       await click("更多操作");
-      await click("排到最后");
+      await click("暂停");
       ok("滚下去也看得到提示", await ev("(() => { const r = document.querySelector('.notice').getBoundingClientRect(); return document.elementFromPoint(r.x + 30, r.y + 14)?.closest('.notice') !== null; })()"));
       await page.shot("日常-提示");
+    }),
+
+    // 过了日子的，一次问一件；日子只由你改
+    on(url, late(), ok, async (page) => {
+      const { ev, until, click } = page;
+      const words = () => ev<string>("document.querySelector('.stage, main').textContent");
+      ok(`正在问的不占最前面，手上的照样能做：${await ev(H1)}`, (await ev(H1)) === "先写介绍。");
+      ok("问过得最久的那件，说清还有几件", (await words()).includes("续签证：做完了吗？") && (await words()).includes("另有 1 件也过了日子") && !(await words()).includes("写介绍：做完了吗"));
+      const inside = "[...document.querySelectorAll('.plan .btn')].every((b) => { const r = b.getBoundingClientRect(), s = b.closest('section').getBoundingClientRect(); return r.width > 0 && r.right <= s.right + 1 && r.bottom <= innerHeight; })";
+      ok("四个回答都在格子里", await ev(inside));
+      await page.shot("日常-过期");
+      await click("改日子");
+      await until("document.querySelector('.menu')");
+      ok("改日子的选择都看得到", await ev("(() => { const items = [...document.querySelectorAll('.menu [role^=menuitem]')]; return items.length >= 4 && items.every((b) => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.menu') !== null; }); })()"));
+      await page.shot("日常-过期改日子");
+      await click("下周一");
+      ok(`改好了说得出哪天：${await ev(NOTICE)}`, await until(`(${NOTICE}).startsWith('日期已改为')`));
+      ok("接着问下一件，它让出最前面", await until(`document.querySelector('main').textContent.includes('写介绍：做完了吗？') && (${H1}) === '先定好分类。'`));
+      await click("还在做");
+      ok(`还在做，说几天后再问：${await ev(NOTICE)}`, (await until(`(${NOTICE}).includes('3 天后再问')`)) && (await until("!document.querySelector('main').textContent.includes('做完了吗')")));
+      await page.cmd("z");
+      ok("撤销以后又问", await until("document.querySelector('main').textContent.includes('写介绍：做完了吗？')"));
+      await click("寄快递");
+      await click("更多操作");
+      await click("先做这件");
+      ok(`说了先做：${await ev(NOTICE)}`, await until(`(${NOTICE}).includes('接下来先做「寄快递」')`));
+      await click("返回");
+      ok("说了先做，首页就是它，也说得出凭什么", await until(`(${H1}) === '先寄快递。' && document.querySelector('main').textContent.includes('你说过先做它')`));
+      for (const [w, h] of [[720, 520], [480, 640]] as const) {
+        await page.size(w, h);
+        ok(`${w}×${h} 四个回答也在格子里`, await until(inside));
+        await page.shot(`日常-过期${w}`);
+      }
     }),
 
     // 提议跳过以后有路可走；字放大到只剩三百多宽

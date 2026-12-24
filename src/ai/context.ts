@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dateLine, toDay } from "../domain/dates";
+import { type When, dateLine, daysBetween, dayText, toDay } from "../domain/dates";
 import { KINDS, stageOf } from "../domain/lifecycle";
 import { type Entry, type Project, type Space, type Task, type Workbench, PRIORITIES, activityOf, byAge, isLive, memoriesOf, orderedIn, tasksOf, underwayOf } from "../domain/model";
 import { ACTIVITY, areasOf, endedIn, entriesOf, heroLine, homeOf, isFolded, quietDays, reviewDay, saidIn } from "../domain/view";
@@ -27,9 +27,10 @@ const ROLE = `你在用户的个人工作台里，帮用户决定先做什么，
 - 用户说到进展、决定或新的事，就用工具改；只是在问，就不改。
 - 只改一处用 change。要改两处以上，一次放进 change_many，用户会先看到清单再决定；不要拆开多次调用。
 - 工具会按项目的生命周期处理后面的事：说已提交审核，用 event，阶段会自己走，也会提议下一步，不要再手动补任务。
-- 一个项目可以有好几件同时进行，排在最前的叫下一步。先后由优先级定；一样高时，日子近的、刚开始的在前。用户说哪件更要紧或不急，就用 edit_task 改优先级；那件还在候选里、用户又是现在就要做，再加一个 start。
-- 手上有在做的，新想到的先放候选；用户说现在就做或很急，才马上开始，很急的优先级填 high。结束的项目不能再加任务。
+- 一个项目可以有好几件同时进行，排在最前的叫下一步。先后逐项比：用户说过先做的、优先级、今天到期的、早先排过的、前后三天内到日子的、开始得早的。用户说先做哪件、哪件最高或最要紧，用 lead；只说比较要紧或不急，用 edit_task 改优先级。
+- 手上有在做的，新想到的先放候选；用户说现在就做或很急，才马上开始，急事加 urgent。结束的项目不能再加任务。
 - 界面会自己显示改了什么，工具做成以后不要再复述；没有要补充的就不说。
+- 日子都换算成具体日期再说和再填；旧对话里的“明天”按那句话说的那天算。过了日子的任务，先问做完没有，不替用户改日子。
 - 工具说做不成，照原因改一次；还不行就如实告诉用户。
 - 你碰不到工作台以外的东西：不能推送、发布、提交代码，也不能发外链。需要做这些时，说明要用户自己去做。
 
@@ -45,13 +46,20 @@ ${GUIDE}`;
 
 const clip = (s: string, n = 200) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-function taskLine(t: Task): string {
+/** 不发原话里的“明天”：过了一天，它就指错了日子 */
+function dated({ text, from, to }: When, today: string): string {
+  const left = daysBetween(today, to);
+  const span = from === to ? to : from <= today || /前$/.test(text) ? `最晚 ${to}` : `${from} 到 ${to}`;
+  return `日期 ${span}，${left < 0 ? `已过 ${-left} 天` : left === 0 ? "今天到期" : `还有 ${left} 天`}`;
+}
+
+function taskLine(t: Task, today: string): string {
   return [
     `[${t.id}]「${clip(t.say)}」`,
     t.priority && `优先级${PRIORITIES[t.priority]}`,
     t.done && `完成标准「${clip(t.done)}」`,
     t.why && `理由「${clip(t.why)}」`,
-    t.when && `时间「${t.when.text}」（${t.when.from} 到 ${t.when.to}）`,
+    t.when && dated(t.when, today),
     t.wait && `在等「${t.wait.on}」，${t.wait.until} 回访`,
   ].filter(Boolean).join("，");
 }
@@ -60,8 +68,9 @@ const said = (es: Entry[], n: number) => es.slice(-n).map((e) => `${toDay(new Da
 
 function projectLines(wb: Workbench, p: Project, now: Date): string {
   const stage = stageOf(p.kind, p.stage);
+  const today = toDay(now);
   const live = tasksOf(wb, p.id).filter(isLive).sort(byAge);
-  const by = (label: string, state: Task["state"]) => live.filter((t) => t.state === state).map((t) => `  ${label} ${taskLine(t)}`);
+  const by = (label: string, state: Task["state"]) => live.filter((t) => t.state === state).map((t) => `  ${label} ${taskLine(t, today)}`);
   const review = reviewDay(p);
   const words = entriesOf(wb, p.id);
   return [
@@ -69,7 +78,7 @@ function projectLines(wb: Workbench, p: Project, now: Date): string {
     p.goal && `  目标「${clip(p.goal)}」`,
     p.stop && `  停止条件「${clip(p.stop)}」`,
     stage.moves.length > 0 && `  可用的事件 ${stage.moves.map((m) => `${m.on}=${m.label}`).join("，")}`,
-    ...underwayOf(wb, p.id, toDay(now)).map((t, i) => `  ${i ? "进行中" : "下一步"} ${taskLine(t)}`), ...by("提议中", "proposed"), ...by("在等", "waiting"), ...by("候选", "candidate"),
+    ...underwayOf(wb, p.id, today).map((t, i) => `  ${i ? "进行中" : "下一步"} ${taskLine(t, today)}`), ...by("提议中", "proposed"), ...by("在等", "waiting"), ...by("候选", "candidate"),
     words.length > 0 && `  最近的原话 ${said(words, 4)}`,
   ].filter(Boolean).join("\n");
 }
@@ -79,16 +88,16 @@ function benchLines(wb: Workbench, space: Space, about: string | undefined, now:
   const ids = orderedIn(wb, space.id);
   const projects = ids.flatMap((id) => wb.projects[id] ?? []);
   const loose = ids.flatMap((id) => wb.tasks[id] ?? []);
-  const { hero } = homeOf(wb, space, now);
+  const { hero, why } = homeOf(wb, space, now);
   const looking = about ? wb.projects[about]?.name ?? wb.tasks[about]?.say : undefined;
   const ended = endedIn(wb, space.id).slice(0, 10);
   const areas = areasOf(wb, space.id);
   return [
     `今天是 ${toDay(now)}，${dateLine(now)}。当前空间「${space.name}」。`,
     looking && `用户正看着 [${about}]「${looking}」，没说是哪个时，指的就是它。`,
-    hero && `首页最前面现在是「${heroLine(hero, now)}」${hero.project ? `（${hero.project.name}）` : ""}。`,
-    `项目，按先后\n${projects.map((p) => projectLines(wb, p, now)).join("\n") || "（没有）"}`,
-    `独立任务，按先后\n${loose.map((t) => `- ${taskLine(t)}${isFolded(wb, t, now) ? "，太久没动，已收起" : t.state === "candidate" ? "，候选" : ""}`).join("\n") || "（没有）"}`,
+    hero && `首页最前面现在是「${heroLine(hero, now)}」${hero.project ? `（${hero.project.name}）` : ""}${why ? `，因为${why}` : ""}。`,
+    `项目\n${projects.map((p) => projectLines(wb, p, now)).join("\n") || "（没有）"}`,
+    `独立任务\n${loose.map((t) => `- ${taskLine(t, toDay(now))}${isFolded(wb, t, now) ? "，太久没动，已收起" : t.state === "candidate" ? "，候选" : ""}`).join("\n") || "（没有）"}`,
     areas.length > 0 && `领域 ${areas.map((a) => `「${a.name}」`).join("")}`,
     ended.length > 0 && `最近结束的\n${ended.map((x) => `- [${x.id}]「${clip(x.name)}」${x.note}，${toDay(new Date(x.at))}`).join("\n")}`,
   ].filter(Boolean).join("\n\n");
@@ -111,9 +120,14 @@ export interface Said { role: "user" | "assistant"; text: string }
 const LONG = 4000;
 const LONGEST = 20_000;
 const trim = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…（后面还有 ${s.length - n} 个字，没有带上）` : s);
-const saidAs = (e: Entry, n = LONG): Said[] => {
+/** 不是今天说的，写上是哪天说的，里面的“明天”才算得对 */
+export function saidOn(e: Entry, now: Date): string {
+  const day = toDay(new Date(e.at));
+  return day === toDay(now) ? "" : `（${dayText(day, now)}说的）`;
+}
+const saidAs = (e: Entry, now: Date, n = LONG): Said[] => {
   const did = e.tell && (e.undone ? `（做了又被用户撤销：${e.tell}）` : `（已改：${e.tell}）`);
-  return [{ role: "user", text: trim(e.text, n) }, { role: "assistant", text: [e.reply && trim(e.reply, n), did, e.reply && e.cut && "（说到这里断了）"].filter(Boolean).join("\n") || "（没有回答上）" }];
+  return [{ role: "user", text: saidOn(e, now) + trim(e.text, n) }, { role: "assistant", text: [e.reply && trim(e.reply, n), did, e.reply && e.cut && "（说到这里断了）"].filter(Boolean).join("\n") || "（没有回答上）" }];
 };
 
 /** 摘要之后说过的，到 before 为止。改过什么也算说过 */
@@ -125,11 +139,11 @@ function since(wb: Workbench, spaceId: string, before?: string): Entry[] {
 }
 
 /** 跟着这句一起发的对话。一直没压成摘要时，只带最近的，不超过 MOST */
-export function historyOf(wb: Workbench, spaceId: string, before?: string): Said[] {
+export function historyOf(wb: Workbench, spaceId: string, now: Date, before?: string): Said[] {
   const out: Said[][] = [];
   let left = MOST;
   for (const e of since(wb, spaceId, before).reverse()) {
-    const both = saidAs(e, out.length ? LONG : LONGEST);
+    const both = saidAs(e, now, out.length ? LONG : LONGEST);
     left -= sum(both.map((m) => tokens(m.text)));
     if (left < 0) break;
     out.unshift(both);
@@ -139,7 +153,7 @@ export function historyOf(wb: Workbench, spaceId: string, before?: string): Said
 
 /** 现在压缩的话，会压掉哪几句 */
 export const foldable = (wb: Workbench, spaceId: string): Entry[] => since(wb, spaceId).slice(0, -KEEP);
-export const script = (es: Entry[]) => es.flatMap((e) => saidAs(e)).map((m) => `${m.role === "user" ? "用户" : "你"}：${m.text}`).join("\n");
+export const script = (es: Entry[], now: Date) => es.flatMap((e) => saidAs(e, now)).map((m) => `${m.role === "user" ? "用户" : "你"}：${m.text}`).join("\n");
 
 const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 /** 估一段文字多少 token：汉字约 0.7 个，其他约 4 个字符一个。发过一次以后，再按 Google 报的实际数校准 */
@@ -155,7 +169,7 @@ export const weigh = (wb: Workbench, space: Space, about: string | undefined, no
   guide: tokens(ROLE) + TOOLS,
   bench: tokens(benchLines(wb, space, about, now)),
   memory: tokens(memoryLines(wb, space.id)),
-  chat: tokens(digestLines(wb, space.id)) + sum(historyOf(wb, space.id).map((m) => tokens(m.text))),
+  chat: tokens(digestLines(wb, space.id)) + sum(historyOf(wb, space.id, now).map((m) => tokens(m.text))),
 });
 export const total = (l: Load) => l.guide + l.bench + l.memory + l.chat;
 /** 该压了没有。scale 是实际数和估计数的比 */

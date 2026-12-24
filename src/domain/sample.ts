@@ -27,6 +27,6 @@ export function sample(now = new Date()): Workbench {
   const garden = run(45, { do: "project", spaceId: home, name: "阳台种菜", kind: "ongoing", text: "阳台想种点菜", first: { say: "买两袋营养土" } });
   run(10, { do: "pause", id: garden, text: "太冷了，开春再说" });
   run(2, { do: "task", spaceId: home, draft: { say: "给自行车打气" }, text: "自行车没气了" });
-  run(1, { do: "rank", id: app, where: "first" });
+  run(1, { do: "lead", id: app });
   return { ...wb, activeSpaceId: home };
 }

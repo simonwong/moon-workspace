@@ -7,7 +7,7 @@ import { type Op, type Workbench, PRIORITIES, applyFor, isEnded, isLive, memorie
 const DO = [
   "add_task", "edit_task", "finish", "start", "decline", "defer", "drop_task", "wait", "arrived", "assign",
   "add_project", "edit_project", "event", "set_stage", "pause", "resume", "keep", "end", "reopen",
-  "move_space", "rank", "add_area", "note",
+  "move_space", "lead", "add_area", "note",
   "remember", "edit_memory", "forget",
 ] as const;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -16,10 +16,11 @@ export const Change = z.object({
   do: z.enum(DO),
   id: z.string().optional().describe("改哪个项目、任务或记忆：方括号里的编号；同一批里刚新建的，写它的名字"),
   project: z.string().optional().describe("add_task、assign：放进哪个项目。不填就是独立任务"),
-  say: z.string().optional().describe("add_task、edit_task：任务，一件能做完的事，动词开头，不带句号"),
+  say: z.string().optional().describe("add_task、edit_task：任务，一件能做完的事，动词开头，不带句号，也不写“明天”这类日子"),
   done: z.string().optional().describe("add_task、edit_task：完成标准，看得见的结果"),
   later: z.boolean().optional().describe("add_task：true 放进候选；false 马上开始，手上别的照样进行；不填则手上没有在做的、或优先级是 high 才开始"),
-  priority: z.enum(["high", "normal", "low"]).optional().describe("add_task、edit_task：优先级，不填就是 normal。用户说了更要紧或不急才填"),
+  priority: z.enum(["high", "normal", "low"]).optional().describe("add_task、edit_task、lead：优先级，不填就是 normal。用户说了更要紧或不急才填"),
+  urgent: z.boolean().optional().describe("add_task：true 是急事，放下别的先做，比如线上出了故障。马上开始并排到最前"),
   when: z.object({ text: z.string().describe("用户原话里的时间，如 周五前"), from: day, to: day }).optional().describe("add_task、edit_task：用户说了时间才填。text 照抄用户说的，from 和 to 自己算成日期"),
   undated: z.boolean().optional().describe("edit_task：true 去掉原来的日期"),
   name: z.string().optional().describe("add_project、edit_project、add_area：名字"),
@@ -33,14 +34,14 @@ export const Change = z.object({
   on: z.string().optional().describe("wait：在等谁或等什么"),
   days: z.number().int().min(1).max(365).optional().describe("wait：几天后回访，默认 7"),
   space: z.string().optional().describe("move_space：空间的名字"),
-  where: z.enum(["first", "last"]).optional().describe("rank：排到最前还是最后"),
+  from: day.optional().describe("lead：从哪天起先做它，如“明天先做”就填明天的日期；现在就先做，不填"),
   text: z.string().max(200).optional().describe("remember、edit_memory：要记的一句话，单独看也看得懂"),
 });
 export type Change = z.infer<typeof Change>;
 
 export const GUIDE = `add_task 加任务；edit_task 改任务的说法、完成标准、优先级或日期；finish 任务做完了；start 开始做一个候选或提议，可以和别的同时进行；decline 跳过一条提议；defer 把进行中的放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
 add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目；reopen 重新开始；
-move_space 移到别的空间；rank 调先后；add_area 新建领域；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
+move_space 移到别的空间；lead 先做这件：排到所有事前面，做完、放回候选或又说了先做别的为止，id 填任务，或项目（指它的下一步）。用户说“先做 X”“X 优先级最高”“X 最要紧”都用它，说了“最高”再填 priority 为 high；add_area 新建领域；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
 remember 长期记住一句话；edit_memory 改一条记忆；forget 删一条记忆。`;
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, "");
@@ -91,10 +92,10 @@ function read(wb: Workbench, spaceId: string, c: Change): { op: Op; says: string
     case "add_task": {
       const p = c.project ? find.project(c.project) : undefined;
       const say = need(c.say, "say");
-      const later = c.later ?? (!!p && !!nextOf(wb, p.id) && c.priority !== "high");
+      const later = c.urgent ? false : c.later ?? (!!p && !!nextOf(wb, p.id) && c.priority !== "high");
       return {
-        op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when, priority: level(c.priority) }), later },
-        says: `${p ? `${p.name}：` : ""}${later ? "加候选任务" : p ? "开始" : "加独立任务"}「${say}」${c.when ? `，${c.when.text}` : ""}${level(c.priority) ? `，优先级${PRIORITIES[c.priority!]}` : ""}`,
+        op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when, priority: level(c.priority) }), later, urgent: c.urgent },
+        says: `${p ? `${p.name}：` : ""}${later ? "加候选任务" : p ? "开始" : "加独立任务"}「${say}」${c.when ? `，${dayText(c.when.to)}${c.when.from === c.when.to ? "" : "前"}` : ""}${c.urgent ? "，排到最前" : ""}${level(c.priority) ? `，优先级${PRIORITIES[c.priority!]}` : ""}`,
       };
     }
     case "edit_task": {
@@ -164,10 +165,9 @@ function read(wb: Workbench, spaceId: string, c: Change): { op: Op; says: string
       if (!to) throw new Unclear(`没有叫「${c.space}」的空间`);
       return { op: { do: "move-space", id: x.id, spaceId: to.id }, says: `「${"say" in x ? x.say : x.name}」移到${to.name}` };
     }
-    case "rank": {
+    case "lead": {
       const x = find.either(c.id);
-      const where = need(c.where, "where");
-      return { op: { do: "rank", id: x.id, where }, says: `「${"say" in x ? x.say : x.name}」排到最${where === "first" ? "前" : "后"}` };
+      return { op: { do: "lead", id: x.id, from: c.from, high: c.priority === "high" }, says: `先做「${"say" in x ? x.say : x.name}」` };
     }
     case "add_area": { const name = need(c.name, "name"); return { op: { do: "area", spaceId, name }, says: `新建领域「${name}」` }; }
     case "note": { const x = find.either(c.id); return { op: { do: "note", on: x.id, text: "" }, says: `记到「${"say" in x ? x.say : x.name}」` }; }
@@ -195,7 +195,7 @@ export function plan(wb: Workbench, spaceId: string, entryId: string, changes: C
       if (r.refused) return { ok: false, why: `${line}：${r.tell}` };
       ops.push(op);
       const rest = REST.exec(r.tell)?.[1];
-      says.push(op.do === "rank" ? line.replace(/排到最.$/, r.tell.replace(/^已/, "")) : rest ? `${line}，${rest}` : line);
+      says.push(op.do === "lead" ? r.tell : rest ? `${line}，${rest}` : line);
       cur = r.wb;
     }
   } catch (e) {

@@ -2,8 +2,9 @@ import { Archive, ChevronLeft, Ellipsis, Layers, LayoutGrid, Settings } from "lu
 import { isMyGo } from "mygo-runtime";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAssistant } from "./ai/useAssistant";
+import { toDay } from "./domain/dates";
 import { listen } from "./domain/listen";
-import { type Entry, type Op, type Workbench, answer as reply, apply, applyFor, ask, digest, memoriesOf } from "./domain/model";
+import { type Entry, type Op, type Workbench, answer as reply, apply, applyFor, ask, digest, memoriesOf, turnOf } from "./domain/model";
 import { type Bench, type Trouble, isTest } from "./domain/store";
 import { spacesOf, threadOf } from "./domain/view";
 import { Desk, events } from "./mygo";
@@ -200,7 +201,9 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
       if (!spoken) setLast({ tell: r.tell, refused: true });
       return r.tell;
     }
-    setLast({ tell: r.tell, undo: op.do !== "undo", asTask, spoken });
+    const raised = op.do === "edit-task" && op.patch.priority === "high" ? r.wb.tasks[op.id] : undefined;
+    const behind = raised?.state === "open" && turnOf(r.wb, raised.spaceId, toDay(new Date()))[0]?.id !== raised.id;
+    setLast({ tell: r.tell, undo: op.do !== "undo", asTask, lead: behind ? raised.id : undefined, spoken });
     setWb(r.wb);
     // 眼前的任务结束了，回到它的项目
     const here = task && r.wb.tasks[task.id];
@@ -310,7 +313,7 @@ export function App({ bench, trouble, place, reopen }: { bench: Bench; trouble: 
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const answer = { onUndo: undo, onAsTask: (op: Op) => void runOn(apply(wb, { do: "undo" }, new Date().toISOString()).wb, op, { spoken: last?.spoken }) };
+  const answer = { onUndo: undo, onLead: (id: string) => void runOn(wb, { do: "lead", id }, { spoken: last?.spoken }), onAsTask: (op: Op) => void runOn(apply(wb, { do: "undo" }, new Date().toISOString()).wb, op, { spoken: last?.spoken }) };
   const menu: MenuItem[] = [
     { label: "全部项目", icon: LayoutGrid, onSelect: () => go({ page: "all" }) },
     { label: "已结束", icon: Archive, onSelect: () => go({ page: "ended" }) },

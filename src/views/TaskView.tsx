@@ -1,9 +1,9 @@
-import { ArrowDownToLine, ArrowUpToLine, Ban, Ellipsis, FolderInput, FolderMinus, Hourglass } from "lucide-react";
+import { ArrowUpToLine, Ban, Ellipsis, FolderInput, FolderMinus, Hourglass } from "lucide-react";
 import { useState } from "react";
 import { dayText, daysBetween, parseWhen, toDay } from "../domain/dates";
 import { KINDS } from "../domain/lifecycle";
 import { type Priority, type Project, type Task, type Workbench, isEnded, isLive, nextOf } from "../domain/model";
-import { deadline, entriesOf, homeOf, isFolded, quietDays, skipLabel, spacesOf } from "../domain/view";
+import { deadline, entriesOf, homeOf, isFolded, isFront, quietDays, skipLabel, spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
@@ -28,15 +28,10 @@ export function TaskView({ wb, t, now, run, open }: { wb: Workbench; t: Task; no
   const ahead = (v: string) => (!v ? "写一个回访的日子" : readable(v) ?? (parseWhen(v, now)!.when.to > toDay(now) ? undefined : "回访的日子要在今天以后"));
   const wait = (on: string, until: string) => run({ do: "wait", id: t.id, on, days: Math.max(0, daysBetween(toDay(now), until)) });
   const menu: MenuItem[] = [
+    ...(t.state === "open" && !isFront(wb, t, now) ? [{ label: "先做这件", icon: ArrowUpToLine, onSelect: () => run({ do: "lead", id: t.id }) }] : []),
     ...(t.state !== "waiting" ? [{ label: "转为等待，一周后回访", icon: Hourglass, onSelect: () => run({ do: "wait", id: t.id, on: "对方", days: 7 }) }] : []),
     ...homes.map((x) => ({ label: `归入 ${nameOf(x)}`, icon: FolderInput, onSelect: () => run({ do: "assign", id: t.id, projectId: x.id }) })),
     ...(p ? [{ label: "改为独立任务", icon: FolderMinus, onSelect: () => run({ do: "assign", id: t.id }) }] : []),
-    ...(!p
-      ? [
-          { label: "排到最前", icon: ArrowUpToLine, onSelect: () => run({ do: "rank", id: t.id, where: "first" }) },
-          { label: "排到最后", icon: ArrowDownToLine, onSelect: () => run({ do: "rank", id: t.id, where: "last" }) },
-        ]
-      : []),
     ...(!p ? spacesOf(wb).filter((s) => s.id !== t.spaceId).map((s) => ({ label: `移到${s.name}空间`, icon: FolderInput, onSelect: () => run({ do: "move-space", id: t.id, spaceId: s.id }) })) : []),
     { label: "放弃", icon: Ban, risk: true, onSelect: () => run({ do: "drop-task", id: t.id }) },
   ];

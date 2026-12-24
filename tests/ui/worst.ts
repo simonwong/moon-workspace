@@ -67,8 +67,7 @@ async function hard(url: string, ok: Check, size: string, w: number, h: number) 
     await step("项目", async () => { await all(); await ev("document.querySelector('.cell').click()"); }, true);
     ok(`难${size} 隔年的日期写了年份`, await ev("/20\\d\\d 年/.test(document.querySelector('.path').textContent)"));
     await step("项目菜单", async () => { await ev("scrollTo(0, 0)"); await click("更多操作"); });
-    await step("近一年", async () => { await esc(); await click("近一年"); });
-    await step("原话", () => click("看原话"), true);
+    await step("原话", async () => { await esc(); await click("看原话"); }, true);
     await step("任务", () => click("回复 bartholomew"), true);
     await step("任务菜单", () => click("更多操作"));
     await step("已结束", async () => { await open(); await click("更多"); await click("已结束"); }, true);
@@ -93,7 +92,6 @@ async function single(url: string, ok: Check) {
     await step("首页", async () => {});
     await step("全部", async () => { await click("更多"); await click("全部项目"); });
     await step("项目", () => ev("document.querySelector('.cell').click()"));
-    await step("近一年", () => click("近一年"));
     await step("空间", async () => { await click("更多"); await click("管理空间"); });
     await step("搜不到", async () => { await click("搜索"); await page.type("没有的"); });
   } finally {
