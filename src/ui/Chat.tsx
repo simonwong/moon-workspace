@@ -30,6 +30,8 @@ interface Props {
   held?: boolean;
   /** 收起的时候，入口上看得出 AI 在做什么 */
   mood: Exclude<Mood, "open">;
+  /** 旁边正说着一句，见 Notices */
+  telling: boolean;
   /** 没接 AI 时的提示 */
   hint?: ReactNode;
   /** 换掉整个面板的内容：看上下文 */
@@ -90,7 +92,7 @@ function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDeci
  * 右下角常驻的按钮，点开在它上方展开对话。只占内容需要的高度，不挤动页面；
  * 点外面就收起。面板一直在页面里，没发出去的字不会丢。
  */
-export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placeholder, actions, live, busy, held, mood, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
+export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placeholder, actions, live, busy, held, mood, telling, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
   const [text, setText] = useState(draft);
   useEffect(() => onDraft(text), [text]);
   const [refused, setRefused] = useState("");
@@ -225,7 +227,7 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
         aria-controls="chat-panel"
         onClick={() => onOpen(!open)}
       >
-        <Eyes mood={open ? "open" : mood} />
+        <Eyes mood={open ? "open" : mood} telling={telling} />
       </button>
     </div>
   );

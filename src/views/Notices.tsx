@@ -1,4 +1,4 @@
-import { Check, Info, TriangleAlert, Undo2 } from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Op } from "../domain/model";
 import type { Trouble } from "../domain/store";
@@ -10,8 +10,6 @@ export interface Notice {
   /** 没做成的，没有可撤销的 */
   refused?: boolean;
   undo?: boolean;
-  /** 刚撤销的，不打勾，免得看成做完了 */
-  undone?: boolean;
   asTask?: Op;
   /** 标了高，前面还有别的：可以直接说先做它 */
   lead?: string;
@@ -68,8 +66,8 @@ export function Notices({ notice, onDone, children, ...actions }: { notice?: Not
       <div role="status">
         {line && (notice || gone !== n) && (
           <div key={n} className="notice" data-leaving={!notice || undefined} inert={!notice} onAnimationEnd={() => !notice && setGone(n)}>
-            {line.refused ? <Info size={16} /> : line.undone ? <Undo2 size={16} /> : <Check size={16} />}
-            <span className="clamp" title={line.tell}>{line.tell}</span>
+            {line.refused && <Info size={16} />}
+            <span className="clamp" title={line.tell}>{line.tell.split(/(「[^」]*」)/).map((s, i) => (i % 2 ? <b key={i}>{s}</b> : s))}</span>
             <NoticeActions notice={line} {...actions} />
           </div>
         )}
