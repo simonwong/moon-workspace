@@ -15,15 +15,20 @@ export function keptPlans(): Record<string, Plan> {
 }
 /** 手停下这么久，才在眼前换先后，免得正要点的那件忽然挪走 */
 const CALM_MS = 2000;
+/** 等手停下时，多久看一次 */
+const LOOK_MS = 200;
 
-/** 每个空间每天第一次看首页时，让 AI 排一次。排好之前先照本机的规则 */
-export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Workbench>, space: Space, now: Date, home: boolean, show: (wb: Workbench) => void) {
+/** 每个空间每天第一次看首页时，让 AI 排一次，排好自己换上。排好之前先照本机的规则。
+ *  looking 是首页就在眼前，没被别的盖着 */
+export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Workbench>, space: Space, now: Date, { home, looking }: { home: boolean; looking: boolean }, show: (wb: Workbench) => void) {
   const [busy, setBusy] = useState<string | null>(null);
-  /** 排好了，可是人正在用，等点头再换 */
+  /** 排好了，人正在用，等手停下来 */
   const [ready, setReady] = useState<{ spaceId: string; plan: Plan } | null>(null);
+  /** 各空间上一次为什么没排成 */
+  const [failed, setFailed] = useState<Record<string, string>>({});
   const moved = useRef(0);
-  const looking = useRef("");
-  looking.current = home ? space.id : "";
+  const seen = useRef("");
+  seen.current = looking ? space.id : "";
   /** 哪天哪个空间已经试过，没排成的不自己再试 */
   const tried = useRef(new Set<string>());
   useEffect(() => {
@@ -40,23 +45,36 @@ export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Work
     } catch {
       // 记不下，下次打开再排
     }
-    setReady(null);
     show({ ...box.current, plans });
   };
+  const swap = useRef(use);
+  swap.current = use;
+  useEffect(() => {
+    if (!ready) return;
+    const { spaceId, plan } = ready;
+    const look = () => {
+      if (seen.current === spaceId && !document.hidden && Date.now() - moved.current <= CALM_MS) return;
+      setReady(null);
+      // 等到了第二天，或者空间没了，就不要了
+      if (plan.day === toDay(new Date()) && box.current.spaces[spaceId]) swap.current(spaceId, plan);
+    };
+    look();
+    const timer = setInterval(look, LOOK_MS);
+    return () => clearInterval(timer);
+  }, [ready]);
+
   const today = toDay(now);
-  /** asked 是人点的，排好就换 */
-  const arrange = async (asked: boolean): Promise<string | undefined> => {
+  const arrange = async () => {
     const { id } = space;
     tried.current.add(`${id} ${today}`);
     setBusy(id);
     setReady(null);
+    setFailed(({ [id]: _, ...rest }) => rest);
     try {
       const plan = await ai.arrange(id);
-      if (!plan || !box.current.spaces[id]) return;
-      if (asked || looking.current !== id || document.hidden || Date.now() - moved.current > CALM_MS) use(id, plan);
-      else setReady({ spaceId: id, plan });
+      if (plan) setReady({ spaceId: id, plan });
     } catch (e) {
-      return e instanceof Error ? e.message : String(e);
+      setFailed((f) => ({ ...f, [id]: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(null);
     }
@@ -65,15 +83,17 @@ export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Work
   const can = !!ai.connected && actionable(box.current, space, now).length > 1;
   const due = home && can && !busy && !planOf(box.current, space.id, today) && !tried.current.has(`${space.id} ${today}`);
   useEffect(() => {
-    if (due) void arrange(false);
+    if (due) void arrange();
   }, [due, space.id, today]);
 
   return {
     can,
-    busy: busy === space.id,
-    made: !!planOf(box.current, space.id, today),
-    ready: ready?.spaceId === space.id && ready.plan.day === today ? () => use(ready.spaceId, ready.plan) : undefined,
-    again: () => arrange(true),
+    /** 哪个空间都算：一次只排一个 */
+    running: !!busy || !!ready,
+    busy: busy === space.id || ready?.spaceId === space.id,
+    plan: planOf(box.current, space.id, today),
+    failed: failed[space.id],
+    again: () => void arrange(),
   };
 }
 export type Planner = ReturnType<typeof usePlan>;

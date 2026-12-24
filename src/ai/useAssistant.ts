@@ -54,7 +54,10 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
   const [kit, setKit] = useState<Awaited<ReturnType<typeof load>> | null>(null);
   /** 实际的 token 数是估计的几倍 */
   const [scale, setScale] = useState(1);
-  const [squeezing, setSqueezing] = useState(false);
+  /** 正在压哪个空间的对话 */
+  const [squeezing, setSqueezing] = useState<string | null>(null);
+  /** 各空间上一次为什么没压成 */
+  const [stuck, setStuck] = useState<Record<string, string>>({});
   /** 选了哪个型号，空的就用默认的 */
   const [model, setModel] = useState("");
   const using = useRef(model);
@@ -119,16 +122,19 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
   const squeeze = async (spaceId: string): Promise<string | undefined> => {
     if (pressing.current) return;
     pressing.current = true;
-    setSqueezing(true);
+    setSqueezing(spaceId);
+    setStuck(({ [spaceId]: _, ...rest }) => rest);
     const { compress, adapter, plain } = await load();
     try {
       const d = await compress(box.current, spaceId, adapter(using.current || undefined));
       if (d && box.current.spaces[spaceId]) commit(digest(box.current, spaceId, d));
     } catch (e) {
-      return plain(e instanceof Error ? e : new Error(String(e)));
+      const why = plain(e instanceof Error ? e : new Error(String(e)));
+      setStuck((s) => ({ ...s, [spaceId]: why }));
+      return why;
     } finally {
       pressing.current = false;
-      setSqueezing(false);
+      setSqueezing(null);
     }
   };
 
@@ -250,6 +256,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
     arrange,
     squeeze,
     squeezing,
+    stuck,
     meter(wb: Workbench, space: Space, about: string | undefined, now: Date): Meter | null {
       if (!connected || !kit) return null;
       const l = kit.weigh(wb, space, about, now);

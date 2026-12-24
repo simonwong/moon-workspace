@@ -11,7 +11,8 @@ import { Desk, events } from "./mygo";
 import { keptPlans, usePlan } from "./usePlan";
 import { type Place, type Route, isStill, keepPlace } from "./place";
 import { isStuck, useSync } from "./sync";
-import { Chat } from "./ui/Chat";
+import { Background } from "./ui/Background";
+import { type Side, Chat } from "./ui/Chat";
 import { Context, Ring } from "./ui/Context";
 import { Button, IconButton, Menu, type MenuItem } from "./ui/controls";
 import { pulse } from "./ui/DotField";
@@ -68,6 +69,7 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
   /** 顶栏的搜索，null 是收着。写了字，页面就换成结果；清空或收起，回到原来那页 */
   const [query, setQuery] = useState<string | null>(null);
   const [chat, setChat] = useState(!!place.chat);
+  const [side, setSide] = useState<Side>("talk");
   useEffect(() => keepPlace(Object.assign(place, { stack, chat })), [place, stack, chat]);
   /** 要退出，可是还有改动没存上 */
   const [leaving, setLeaving] = useState(false);
@@ -107,9 +109,10 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
   }, [ai.busy]);
   const { waiting } = ai;
   useEffect(() => (isMyGo() ? void Desk.wait(waiting) : undefined), [waiting]);
-  const sync = useSync(bench, reopen, ai.busy || ai.squeezing || waiting);
+  const sync = useSync(bench, reopen, ai.busy || !!ai.squeezing || waiting);
   const openChat = (on: boolean) => {
     setChat(on);
+    setSide("talk");
     if (!on) return setSheet(null);
     // 等着的事在另一个空间，就到那边去
     const from = waiting ? ai.live!.spaceId : news;
@@ -137,7 +140,7 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
   const spaces = spacesOf(wb);
   const space = wb.spaces[project?.spaceId ?? task?.spaceId ?? wb.activeSpaceId] ?? spaces[0]!;
   watching.current = chat ? space.id : null;
-  const planner = usePlan(ai, box, space, now, route.page === "home" && query === null, setWb);
+  const planner = usePlan(ai, box, space, now, { home: route.page === "home" && query === null, looking: route.page === "home" && query === null && !chat }, setWb);
 
   const main = useRef<HTMLElement>(null);
   useSlideIn(main, spaces.indexOf(space));
@@ -348,10 +351,13 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
   /** AI 正忙着另一个空间的事。一次只答一句，在这里先别说，免得把那边的打断 */
   const away = ai.live && ai.live.spaceId !== space.id && (ai.busy || waiting) ? wb.spaces[ai.live.spaceId] : undefined;
   const state = ai.live?.talk.state;
+  /** 没人问，自己在忙：排今天的先后，整理对话 */
+  const dreaming = planner.running || !!ai.squeezing;
   const mood = state === "asking" ? "ask"
     : ai.acting ? "work"
     : state === "running" ? (ai.live!.talk.text ? "write" : "think")
     : news ? (state === "failed" ? "failed" : "news")
+    : dreaming ? "dream"
     : ai.connected === false ? "off"
     : "rest";
   const meter = chat ? ai.meter(wb, space, route.id, now) : null;
@@ -400,14 +406,33 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
           : route.page === "spaces" ? <SpacesView wb={wb} run={run} />
           : route.page === "settings" ? <SettingsView ai={ai} sync={sync} now={now} place={place} />
           : route.page === "ended" ? <ListView key="ended" kind="ended" wb={wb} space={space} now={now} open={open} />
-          : <HomeView space={space} {...shared} name={name} planner={planner} onFail={(tell) => setLast({ tell, refused: true })} onAll={() => go({ page: "all" })} onSay={speak} />}
+          : <HomeView space={space} {...shared} name={name} onAll={() => go({ page: "all" })} onSay={speak} />}
       </main>
 
       <Chat
         open={chat}
         draft={place.draft}
         onDraft={(draft) => keepPlace(Object.assign(place, { draft }))}
-        onOpen={openChat}
+        onOpen={(on) => {
+          openChat(on);
+          // 它闭着眼在忙，点开就看它在忙什么
+          if (on && mood === "dream") setSide("back");
+        }}
+        side={side}
+        onSide={setSide}
+        dreaming={dreaming}
+        background={ai.connected ? (
+          <Background
+            planner={planner}
+            find={(p) => { const t = wb.tasks[p.id]; return t?.at === p.born ? t : undefined; }}
+            now={now}
+            tidying={ai.squeezing === space.id}
+            folded={wb.digests[space.id]?.count ?? 0}
+            stuck={ai.stuck[space.id]}
+            onOpen={(id) => { openChat(false); open("task", id); }}
+            onContext={() => { setLast(null); setSheet("context"); }}
+          />
+        ) : undefined}
         thread={thread}
         now={now}
         placeholder={project ? `说说 ${project.name} 的进展` : task ? "说说这个任务的进展" : ai.connected ? "问先做什么，或者说说进展" : "说说进展，或者刚想到的事"}
@@ -433,7 +458,7 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
               meter={meter}
               memories={memoriesOf(wb, space.id)}
               digest={wb.digests[space.id]}
-              squeezing={ai.squeezing}
+              squeezing={ai.squeezing === space.id}
               undo={last?.spoken && last.undo ? { tell: last.tell, run: undo } : undefined}
               onBack={closeSheet}
               onSqueeze={() => ai.squeeze(space.id)}

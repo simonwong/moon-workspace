@@ -5,7 +5,7 @@ import { isStill, redrawn, spring } from "./motion";
  * 对话入口：一双点阵的眼睛，和 DotField 同一种点（4px 一格、3px 一点）。
  * 平时半睁着不动；指针靠近就睁开看过来；换状态就是眨一次眼。画面不变就不画。
  */
-export type Mood = "rest" | "think" | "write" | "work" | "ask" | "news" | "failed" | "off" | "open";
+export type Mood = "rest" | "think" | "write" | "work" | "ask" | "news" | "failed" | "dream" | "off" | "open";
 /** alert 不是状态，是平时有人靠近 */
 type Pose = Mood | "alert";
 type Point = { x: number; y: number };
@@ -33,10 +33,13 @@ const HOLD = 40;
 const UP = 130;
 /** 平时和靠近之间只抬眼皮，不眨 */
 const LIFT = 200;
-/** 三个忙着的状态，画面多久变一次 */
+/** 忙着的状态，画面多久变一次 */
 const THINK = 640;
 const WRITE = 120;
 const WORK = 110;
+const SORT = 520;
+/** 梦里三行长短不一的，一步步排成最长的在上面，停两拍再来 */
+const SORTS = [[4, 6, 10], [4, 10, 6], [10, 4, 6], [10, 6, 4], [10, 6, 4], [10, 6, 4]] as const;
 /** 正在写的那行字，0 是空格 */
 const LINE = "11110111111011110111011111011110";
 /** 转圈的外圈，从正上方起顺时针 */
@@ -45,6 +48,7 @@ const RING = [[3, 0], [4, 0], [5, 1], [6, 2], [6, 3], [6, 4], [5, 5], [4, 6], [3
 const GLYPHS = {
   news: { top: 5, rows: ["..###..", ".##.##.", "##...##"], tone: "core" },
   failed: { top: 4, rows: ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"], tone: "core" },
+  dream: { top: 8, rows: ["#.....#", ".#####."], tone: "core" },
   off: { top: 7, rows: ["#.....#", ".#####."], tone: "mute" },
   open: { top: 5, rows: ["#.....#", ".#...#.", "..#.#..", "...#..."], tone: "core" },
 } satisfies Record<string, { top: number; rows: string[]; tone: Tone }>;
@@ -128,6 +132,11 @@ function pose(p: Pose, look: Point, t: number, wake = p === "alert" ? 1 : 0): Fr
     default: {
       const { top, rows, tone } = GLYPHS[p];
       for (const left of LEFT) rows.forEach((line, r) => [...line].forEach((c, i) => c === "#" && put(left + (7 - line.length) / 2 + i, top + r, 1, tone)));
+      if (p === "dream") {
+        // 闭着眼，头顶上在排先后
+        SORTS[Math.floor(t / SORT) % SORTS.length]!.forEach((w, r) => { for (let x = 0; x < w; x++) put(3 + x, r * 2, 1, w === 10 ? "core" : "halo"); });
+        next = SORT - (t % SORT);
+      }
       if (p === "news") for (const [x, y] of [[14, 1], [15, 1], [14, 2], [15, 2]] as const) put(x, y, 1, "accent");
     }
   }

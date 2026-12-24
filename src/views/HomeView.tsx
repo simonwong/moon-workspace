@@ -3,7 +3,6 @@ import { Fragment, useLayoutEffect, useState } from "react";
 import type { Project, Space, Task, Workbench } from "../domain/model";
 import { daysBetween, greet, toDay } from "../domain/dates";
 import { type Line, type Mood, deadline, tipOf, todayOf } from "../domain/view";
-import type { Planner } from "../usePlan";
 import { Button } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { type Open, type Run, Answers, Orb } from "./shared";
@@ -11,7 +10,7 @@ import { type Open, type Run, Answers, Orb } from "./shared";
 /** 月亮亮几成：没事是新月，越忙越圆 */
 const PHASE: Record<Mood, number> = { 0: 0, 1: 0.22, 2: 0.5, 3: 0.78, 4: 1 };
 
-export function HomeView({ wb, space, now, name, run, open, planner, onFail, onAll, onSay }: { wb: Workbench; space: Space; now: Date; /** 怎么称呼你，不知道就是空的 */ name: string; run: Run; open: Open; planner: Planner; onFail: (why: string) => void; onAll: () => void; onSay: (projectId?: string) => void }) {
+export function HomeView({ wb, space, now, name, run, open, onAll, onSay }: { wb: Workbench; space: Space; now: Date; /** 怎么称呼你，不知道就是空的 */ name: string; run: Run; open: Open; onAll: () => void; onSay: (projectId?: string) => void }) {
   const { mood, line, ask, first, forced, why, then, pressing, asks, more: left } = todayOf(wb, space, now);
   const [cells, setCells] = useState(Infinity);
   const [spare, setSpare] = useState(true);
@@ -33,10 +32,11 @@ export function HomeView({ wb, space, now, name, run, open, planner, onFail, onA
     <section className="scene" data-layout="home">
       <Fit onFit={(n, on) => { setCells(n); setSpare(on); }} />
       <DotField />
-      <Orb id="today" density={1} phase={PHASE[mood]} current className="sky" />
+      <Orb id="today" density={1} phase={PHASE[mood]} says={line} current className="sky" />
       <div className="words" data-clear="80" data-up>
         <h1>{greet(now)}，{name && `${name}，`}</h1>
-        <p className="mood">{line}</p>
+        {/* 忙不忙由月亮说；一件要做的都没有，才用得着说一句 */}
+        {!mood && <p className="mood">{line}</p>}
         {ask && (
           <p className="advice">先定一件事：<Word className="thing" title={ask.ask!.say} onPick={() => go(ask)}>{clip(ask.ask!.say, LONGEST.why)}</Word></p>
         )}
@@ -79,8 +79,6 @@ export function HomeView({ wb, space, now, name, run, open, planner, onFail, onA
       )}
       <div className="plan-foot" data-clear="80" data-band data-down>
         <Button tone="ghost" onClick={onAll}>{more ? `还有 ${more} 件` : "全部项目"}<ChevronRight size={16} /></Button>
-        {planner.ready ? <Button tone="ghost" onClick={planner.ready}>AI 排好了，换上</Button>
-          : planner.can && <Button tone="ghost" widest="正在排今天的…" disabled={planner.busy} onClick={() => void planner.again().then((no) => no && onFail(no))}>{planner.busy ? "正在排今天的…" : planner.made ? "重新排" : "让 AI 排一下"}</Button>}
       </div>
     </section>
   );

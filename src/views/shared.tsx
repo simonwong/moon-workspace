@@ -23,9 +23,9 @@ export interface Notice {
   spoken?: boolean;
 }
 
-export function Orb({ id, density, phase, current = false, linked = false, className }: { id: string; density: number; /** 像月亮那样亮了几成，不写就是全亮 */ phase?: number; current?: boolean; linked?: boolean; className?: string }) {
+export function Orb({ id, density, phase, says, current = false, linked = false, className }: { id: string; density: number; /** 像月亮那样亮了几成，不写就是全亮 */ phase?: number; /** 它的样子说的是什么：指着看得到，读屏念得出 */ says?: string; current?: boolean; linked?: boolean; className?: string }) {
   return (
-    <span className={`orb ${className ?? ""}`} data-orb={id} data-density={current ? 1 : density} data-phase={phase} data-current={current} data-linked={linked} aria-hidden="true" />
+    <span className={`orb ${className ?? ""}`} data-orb={id} data-density={current ? 1 : density} data-phase={phase} data-current={current} data-linked={linked} {...(says ? { role: "img", "aria-label": says, title: says } : { "aria-hidden": true })} />
   );
 }
 

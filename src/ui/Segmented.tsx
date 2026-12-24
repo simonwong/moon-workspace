@@ -15,7 +15,8 @@ function edges(el: HTMLElement) {
 /** 几选一，立即生效。选中的底块带着弹性滑过去；字重不变，切换时两边不会被挤动 */
 export function Segmented<T extends string>({ label, items, value, onPick, nav = false }: {
   label: string;
-  items: { id: T; name: string }[];
+  /** busy 是那边正忙着，名字右上角有个点 */
+  items: { id: T; name: string; busy?: boolean }[];
   value: T;
   onPick: (id: T) => void;
   /** 换的是页面，不是选项 */
@@ -72,6 +73,7 @@ export function Segmented<T extends string>({ label, items, value, onPick, nav =
             onClick={() => onPick(x.id)}
           >
             {x.name}
+            {x.busy && <i title="正在忙" />}
           </button>
         );
       })}

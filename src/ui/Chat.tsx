@@ -5,8 +5,12 @@ import type { Talk } from "../ai/talk";
 import type { Entry } from "../domain/model";
 import { Button } from "./controls";
 import { Eyes, type Mood } from "./Eyes";
+import { Segmented } from "./Segmented";
 import { composing } from "./keys";
 import { EASE, finish, isInstant } from "./motion";
+
+/** 面板里看哪一样：说过的话，还是 AI 自己在做的事 */
+export type Side = "talk" | "back";
 
 const GAP = 60 * 60_000;
 const GROW_MS = 220;
@@ -17,6 +21,12 @@ interface Props {
   draft?: string;
   onDraft: (text: string) => void;
   onOpen: (open: boolean) => void;
+  side: Side;
+  onSide: (side: Side) => void;
+  /** 后台在做什么，接了 AI 才有，才能切换 */
+  background?: ReactNode;
+  /** 后台正忙着 */
+  dreaming?: boolean;
   thread: Entry[];
   now: Date;
   placeholder: string;
@@ -51,6 +61,7 @@ const SAYS: Record<Exclude<Mood, "open">, string> = {
   ask: "对话，等你确认",
   news: "对话，有新的回答",
   failed: "对话，没有答上",
+  dream: "对话，正在后台整理",
   off: "对话，没接 AI",
 };
 
@@ -90,9 +101,10 @@ function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDeci
  * 右下角常驻的按钮，点开在它上方展开对话。只占内容需要的高度，不挤动页面；
  * 点外面就收起。面板一直在页面里，没发出去的字不会丢。
  */
-export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placeholder, actions, live, busy, held, mood, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
+export function Chat({ open, draft = "", onDraft, onOpen, side: wanted, onSide, background, dreaming, thread, now, placeholder, actions, live, busy, held, mood, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
   const [text, setText] = useState(draft);
   useEffect(() => onDraft(text), [text]);
+  const side = background ? wanted : "talk";
   const [refused, setRefused] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -125,10 +137,10 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
     const [from, to] = [height.current, el.offsetHeight];
     if (!open || !from || from === to || isInstant()) return;
     growing.current = el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: GROW_MS, easing: EASE });
-  }, [thread.length, thread.at(-1)?.undone, !!actions, refused, open, live?.talk.state, !!sheet]);
+  }, [thread.length, thread.at(-1)?.undone, !!actions, refused, open, live?.talk.state, !!sheet, side, dreaming]);
 
   // 从上下文回来，说过的话早就在那儿了，不再弹一遍
-  useLayoutEffect(() => finish(list.current?.getAnimations({ subtree: true }) ?? []), [!!sheet]);
+  useLayoutEffect(() => finish(list.current?.getAnimations({ subtree: true }) ?? []), [!!sheet, side]);
 
   // 回答一段段长出来时跟到最下面；自己往上翻了就不拽回来
   useLayoutEffect(() => {
@@ -148,6 +160,7 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
 
   const send = () => {
     if (!text.trim() || busy || held) return;
+    onSide("talk");
     const why = onSubmit(text);
     setRefused(why ?? "");
     if (why === undefined) setText("");
@@ -157,7 +170,15 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
     <div className="chat" ref={root}>
       <div className="chat-panel" id="chat-panel" ref={panel} role="dialog" aria-label="对话" data-open={open} inert={!open}>
         {sheet || <>
-        {(thread.length > 0 || refused) && (
+        {background && (
+          <Segmented
+            label="看什么"
+            items={[{ id: "talk", name: "对话" }, { id: "back", name: "后台", busy: dreaming }]}
+            value={side}
+            onPick={onSide}
+          />
+        )}
+        {side === "back" ? background : (thread.length > 0 || refused) && (
           <div className="thread" ref={list} role="log">
             {thread.map((e, i) => {
               const before = thread[i - 1];
@@ -174,7 +195,7 @@ export function Chat({ open, draft = "", onDraft, onOpen, thread, now, placehold
             {refused && <small role="alert"><Info size={16} /><span>{refused}</span></small>}
           </div>
         )}
-        {hint}
+        {side === "talk" && hint}
         <form
           className="composer"
           onSubmit={(e) => {
