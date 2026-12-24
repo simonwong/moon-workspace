@@ -1,5 +1,6 @@
 import type { Key, Row } from "../mygo";
 import { type Change, type Workbench, empty } from "./model";
+import { type Bench4, upgrade } from "./upgrade";
 
 /** 工作台和数据库的行互相转换。改动都会换新对象，所以比引用就知道哪几行要写 */
 const TABLES = ["spaces", "areas", "projects", "tasks", "memories"] as const;
@@ -37,7 +38,18 @@ export function diff(from: Workbench | null, to: Workbench): Diff {
   };
 }
 
-/** 行要按写入先后给。内容不完整就报错，不拿残缺的数据继续 */
+/** 打开旧版的数据以后要补写的：哪些行换了样子，哪些没有了。已经是新版的，没有要写的 */
+export function catchUp(rows: Row[], wb: Workbench): Diff {
+  const now = flat(wb);
+  const was = new Map(rows.map((r) => [`${r.table}/${r.id}`, r.body]));
+  return {
+    put: [...now].flatMap(([k, { table, id, value }]) => { const body = JSON.stringify(value); return was.get(k) === body ? [] : [{ table, id, body }]; }),
+    del: rows.filter((r) => !now.has(`${r.table}/${r.id}`)).map(({ table, id }) => ({ table, id })),
+  };
+}
+export const isOld = (rows: Row[]) => rows.some((r) => r.table === "meta" && r.id === "version" && r.body === "4");
+
+/** 行要按写入先后给。第 4 版的顺手换成现在的。内容不完整就报错，不拿残缺的数据继续 */
 export function fromRows(rows: Row[]): Workbench {
   const wb = empty();
   const meta: Record<string, unknown> = {};
@@ -51,8 +63,8 @@ export function fromRows(rows: Row[]): Workbench {
       lastChange = Math.max(lastChange, Number(id.slice(1)));
     } else (wb[table as (typeof TABLES)[number]] as Record<string, unknown>)[id] = value;
   }
-  if (meta.version !== 4) throw new Error(`不认识的数据版本：${meta.version}`);
+  if (meta.version !== 4 && meta.version !== 5) throw new Error(`不认识的数据版本：${meta.version}`);
   Object.assign(wb, meta);
   if (!wb.spaces[wb.activeSpaceId]) throw new Error("数据不完整：找不到当前空间");
-  return wb;
+  return meta.version === 4 ? upgrade(wb as unknown as Bench4) : wb;
 }

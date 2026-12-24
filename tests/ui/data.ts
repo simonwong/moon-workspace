@@ -35,7 +35,7 @@ export function heavy(): Workbench {
     const p = b.run(880 - i * 7, { do: "project", spaceId: space, areaId: areas[i % 8], name: `项目 ${i + 1}`, kind: (["app", "site", "ongoing"] as const)[i % 3]!, text: `想做第 ${i + 1} 个项目`, first: { say: `项目 ${i + 1} 的第一步` } });
     for (let k = 0; k < 12; k++) b.run(Math.max(0, 870 - i * 7 - k), { do: "task", spaceId: space, projectId: p, draft: { say: `候选 ${k + 1}` }, later: true });
     for (let k = 0; k < 15; k++) b.run(Math.max(0, 860 - i * 7 - k * 2), { do: "note", on: p, text: `第 ${k + 1} 次进展：做完了一部分，剩下的明天接着做` });
-    if (i % 4 === 0) b.run(Math.max(0, 800 - i * 6), { do: "end", id: p, how: "completed" });
+    if (i % 4 === 0) b.run(Math.max(0, 800 - i * 6), { do: "set-state", id: p, state: "completed" });
   }
   for (let i = 0; i < 80; i++) b.run(i % 20, { do: "task", spaceId: space, draft: { say: `零碎的事 ${i + 1}` } });
   return { ...b.wb, activeSpaceId: space };
@@ -87,8 +87,8 @@ export function worst(at = new Date()): Workbench {
   b.run(80, { do: "project", spaceId: space, areaId: areas[0], name: "同名项目", kind: "app", first: { say: "重新提交审核" } });
   b.run(1100, { do: "project", spaceId: space, name: "نور الهدى عبد الرحمن (قصص)", kind: "app", first: { say: "把前三章翻译成中文" } });
   const paused = b.run(1000, { do: "project", spaceId: space, name: "停了三年的那个播客，名字也一直没有想好所以先这么叫着", kind: "ongoing", first: { say: "买话筒" } });
-  b.run(990, { do: "pause", id: paused });
-  for (const n of [1000, 700, 380, 200, 9]) b.run(n - 5, { do: "end", id: b.run(n, { do: "project", spaceId: space, name: n === 200 ? "Paramètres de confidentialité et de sécurité — migration vers la nouvelle plateforme" : `已经结束的项目 ${n}`, kind: "other", first: { say: "收尾" } }), how: n % 2 ? "dropped" : "completed" });
+  b.run(990, { do: "set-state", id: paused, state: "paused" });
+  for (const n of [1000, 700, 380, 200, 9]) b.run(n - 5, { do: "set-state", id: b.run(n, { do: "project", spaceId: space, name: n === 200 ? "Paramètres de confidentialité et de sécurité — migration vers la nouvelle plateforme" : `已经结束的项目 ${n}`, kind: "other", first: { say: "收尾" } }), state: n % 2 ? "dropped" : "completed" });
   b.run(3, { do: "task", spaceId: space, draft: { say: "买" } });
   b.run(3, { do: "task", spaceId: space, draft: { say: "把 9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f 这笔订单的退款进度问清楚，顺便确认 $12,345,678.90 有没有写错" } });
   b.run(2, { do: "task", spaceId: space, draft: { say: "想一想要不要继续做播客" }, later: true });
@@ -128,8 +128,7 @@ export function rich(): Workbench {
     const t = b.run(280 - i * 7, { do: "task", spaceId: space, projectId: p, draft: { say: `${["补全观测点", "修正迁徙路线", "压缩地图图片", "回复读者来信"][i % 4]} 第 ${i + 1} 批` }, later: false });
     b.run(279 - i * 7, { do: "finish", id: t });
   }
-  b.run(200, { do: "happen", id: p, on: "launched" });
-  b.run(160, { do: "happen", id: p, on: "found" });
+  b.run(200, { do: "set-state", id: p, state: "iterate" });
   const add = (n: number, draft: Extract<Op, { do: "task" }>["draft"], later = false) => b.run(n, { do: "task", spaceId: space, projectId: p, draft, later });
   add(20, { say: "修好手机上地图拖不动的问题", priority: "high", then: "再压缩一批地图图片" });
   add(15, { say: "给 40 个观测点补照片" });
@@ -166,7 +165,7 @@ export function moods(level: 0 | 1 | 2 | 3 | 4): Workbench {
   const on = (n: number) => { const d = addDays(toDay(new Date()), n); return { text: d, from: d, to: d }; };
   const space = b.run(90, { do: "space", name: "个人" });
   const p = b.run(80, { do: "project", spaceId: space, name: "候鸟地图", kind: "app", ...(level && { first: { say: "修好手机上地图拖不动的问题" } }) });
-  if (!level) b.run(70, { do: "pause", id: p });
+  if (!level) b.run(70, { do: "set-state", id: p, state: "paused" });
   const add = (say: string, more: object = {}, projectId?: string) => b.run(2, { do: "task", spaceId: space, projectId, draft: { say, ...more }, later: false });
   if (level) for (const say of ["给自行车打气", "把旧照片导进相册"]) add(say);
   if (level > 1) add("回复审稿的邮件", { when: on(0) });

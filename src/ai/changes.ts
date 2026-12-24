@@ -1,35 +1,36 @@
 import { z } from "zod";
 import { dayText, toDay } from "../domain/dates";
-import { KINDS, LIFECYCLES, stageOf } from "../domain/lifecycle";
+import { type Kind, KINDS, STATES, type StateInfo, isEnd } from "../domain/lifecycle";
 import { linkName, webUrl } from "../domain/memo";
 import { type Op, type Priority, type Project, type Space, type Workbench, PRIORITIES, apply, applyFor, goesLater, isEnded, isLive, memoriesOf, orderedIn, planOf, tasksOf, tellOn, turnOf, weight } from "../domain/model";
 
 /** AI 能改什么：你在界面上能改的，它都能改。每一种都落到 model.ts 的一个操作上，规则由那边把关 */
 const DO = [
   "add_task", "edit_task", "finish", "start", "decline", "defer", "drop_task", "wait", "arrived", "assign",
-  "add_project", "edit_project", "add_link", "drop_link", "add_memo", "event", "set_stage", "pause", "resume", "keep", "end", "reopen",
+  "add_project", "edit_project", "add_link", "drop_link", "add_memo", "set_state", "keep", "reopen",
   "move_space", "lead", "add_area", "rename_area", "drop_area", "note",
   "remember", "edit_memory", "forget",
-  "set_background", "note_stage", "add_space", "rename_space", "space_up", "merge_space", "remove_space",
+  "set_background", "note_state", "add_space", "rename_space", "space_up", "merge_space", "remove_space",
   "rearrange", "undo",
 ] as const;
 /** 每个操作由哪一种来做。model.ts 加了操作，这里不补就编译不过：不许有人能改、AI 改不了的 */
 export const COVERS = {
   task: "add_task", "edit-task": "edit_task", finish: "finish", accept: "start", decline: "decline", defer: "defer", "drop-task": "drop_task", wait: "wait", arrived: "arrived", assign: "assign",
-  project: "add_project", "edit-project": "edit_project", happen: "event", "set-stage": "set_stage", pause: "pause", resume: "resume", keep: "keep", end: "end", reopen: "reopen",
+  project: "add_project", "edit-project": "edit_project", "set-state": "set_state", keep: "keep", reopen: "reopen",
   "move-space": "move_space", lead: "lead", area: "add_area", "rename-area": "rename_area", "drop-area": "drop_area", note: "note",
   remember: "remember", "edit-memory": "edit_memory", forget: "forget",
-  "set-background": "set_background", "note-stage": "note_stage", space: "add_space", "rename-space": "rename_space", "space-up": "space_up", "merge-space": "merge_space", "remove-space": "remove_space",
+  "set-background": "set_background", "note-state": "note_state", space: "add_space", "rename-space": "rename_space", "space-up": "space_up", "merge-space": "merge_space", "remove-space": "remove_space",
   undo: "undo",
 } satisfies Record<Op["do"], (typeof DO)[number]>;
 /** 一下子动整个空间的，和结束项目时会连带放弃任务的，只有一处也先给你看 */
 export function isBig(wb: Workbench, spaceId: string, c: Change): boolean {
   if (c.do === "merge_space" || c.do === "remove_space") return true;
-  if (c.do !== "end" || !wb.spaces[spaceId]) return false;
+  if (c.do !== "set_state" || !wb.spaces[spaceId]) return false;
   try {
-    return tasksOf(wb, finder(wb, spaceId).project(c.id).id).some(isLive);
+    const p = finder(wb, spaceId).project(c.id);
+    return isEnd(whichState(p.kind, c.state).id) && tasksOf(wb, p.id).some(isLive);
   } catch (e) {
-    // 没找到是哪个项目，照着做的时候会说
+    // 没找到是哪个项目、哪个状态，照着做的时候会说
     if (e instanceof Unclear) return false;
     throw e;
   }
@@ -82,7 +83,7 @@ export const Change = z.object({
   owner: z.enum(["me", "ai"]).optional().describe("add_task、edit_task：执行者。用户说了交给 AI 做才填 ai，只是记一笔"),
   undated: z.boolean().optional().describe("edit_task：true 去掉原来的日期"),
   name: z.string().optional().describe("add_project、edit_project、add_area、add_space：名字；rename_area、rename_space：新名字；add_link：链接显示的名字，可以不填"),
-  kind: z.enum(["app", "site", "tool", "ongoing", "other"]).optional().describe("add_project、edit_project、note_stage：项目的类型。APP、网站、自用工具、一直做下去没有终点的（ongoing）；都不是就用 other"),
+  kind: z.enum(["app", "site", "tool", "ongoing", "other"]).optional().describe("add_project、edit_project、note_state：项目的类型。APP、网站、自用工具、一直做下去没有终点的（ongoing）；都不是就用 other"),
   area: z.string().optional().describe("add_project、edit_project：领域的名字，要已经有"),
   goal: z.string().optional().describe("edit_project：目标"),
   stop: z.string().optional().describe("edit_project：出现什么情况就停"),
@@ -90,22 +91,20 @@ export const Change = z.object({
   url: z.string().optional().describe("add_link、drop_link：网址，一次一个"),
   background: z.string().optional().describe("set_background：空间的背景，整段换掉，要把该留的原样写进来。最多 1000 字"),
   clear: z.array(z.enum(["goal", "stop", "area", "memo", "done", "then", "background"])).optional().describe("edit_project、edit_task、set_background：用户要去掉、清空哪几栏"),
-  event: z.string().optional().describe("event：只能用这个项目当前列出的事件代号"),
-  stage: z.string().optional().describe("set_stage、note_stage：阶段的名字。set_stage 只用来更正记错的阶段"),
-  how: z.enum(["completed", "dropped"]).optional().describe("end：完结还是终止"),
-  on: z.string().optional().describe("wait：在等谁或等什么"),
-  days: z.number().int().min(1).max(365).optional().describe("wait：几天后回访，默认 7"),
+  state: z.enum(["build", "iterate", "care", "paused", "completed", "dropped"]).optional().describe("set_state、note_state、add_project：项目的状态。build 开发，第一版还没出来；iterate 迭代，已经在用，还在加东西；care 维护，差不多了，没什么新功能；paused 暂停；completed 完结；dropped 终止。add_project 不填就从头开始"),
+  on: z.string().optional().describe("wait：在等谁或等什么。add_task 也能填：这件已经做了，只等结果"),
+  days: z.number().int().min(1).max(365).optional().describe("wait、add_task 填了 on 时：几天后回访，默认 7"),
   space: z.string().optional().describe("move_space：移到哪个空间；merge_space：并进哪个空间。写名字"),
   from: day.optional().describe("lead：从哪天起先做它，如“明天先做”就填明天的日期；现在就先做，不填"),
-  text: z.string().max(200).optional().describe("remember、edit_memory：要记的一句话，单独看也看得懂；note_stage：这个阶段是什么样子，不填就换回原来的"),
+  text: z.string().max(200).optional().describe("remember、edit_memory：要记的一句话，单独看也看得懂；note_state：这个状态是什么样子，不填就换回原来的"),
 });
 export type Change = z.infer<typeof Change>;
 
 export const GUIDE = `add_task 加任务；edit_task 改任务的说法、完成标准、优先级、日期、执行者，或做完以后接着做什么；finish 任务做完了；start 开始做一个候选或提议，可以和别的同时进行；decline 跳过一条提议；defer 把进行中的放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
-add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件、优先级、说明；add_link 给项目加一个链接（网站、仓库），网址已经有了就换它的名字；drop_link 删一个链接；add_memo 在说明后面加一段；event 项目发生了一个阶段事件（如已提交审核），阶段会跟着走；set_stage 更正记错的阶段；pause 暂停；resume 恢复；keep 确认还在推进；end 结束项目，没做完的任务会一起放弃，有这样的任务时只有一处也要放进 change_many，先给用户看；reopen 重新开始；
+add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件、优先级、说明；add_link 给项目加一个链接（网站、仓库），网址已经有了就换它的名字；drop_link 删一个链接；add_memo 在说明后面加一段；set_state 换项目的状态，哪个都能直接换到哪个：暂停、恢复、结束、重新开始都是它。用户只说恢复，没说到哪个，就看情况选，看不出才问；写的和现在一样，就是照旧，过一阵再问。结束时没做完的任务会一起放弃，有这样的任务时只有一处也要放进 change_many，先给用户看；keep 过了日子的任务还在做；reopen 恢复一个已经结束的任务；
 move_space 移到别的空间；lead 先做这件：排到所有事前面，做完、放回候选或又说了先做别的为止，id 填任务，或项目（指它的下一步）。用户说“先做 X”“X 优先级最高”“X 最要紧”都用它，说了“最高”再填 priority 为 high；add_area 新建领域；rename_area 给领域改名；drop_area 解散领域，项目还在；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
 remember 长期记住一句话；edit_memory 改一条记忆；forget 删一条记忆；
-set_background 改空间的背景；note_stage 改写某种类型的某个阶段是什么样子；add_space 新建空间；rename_space 给空间改名；space_up 空间往前移一位；merge_space 把一个空间并进另一个；remove_space 删掉空间和里面的全部内容。最后两个只有一处也要放进 change_many，先给用户看；
+set_background 改空间的背景；note_state 改写某种类型的某个状态是什么样子；add_space 新建空间；rename_space 给空间改名；space_up 空间往前移一位；merge_space 把一个空间并进另一个；remove_space 删掉空间和里面的全部内容。最后两个只有一处也要放进 change_many，先给用户看；
 rearrange 重新排今天的先后；undo 撤销上一步改动，只能单独用。`;
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, "");
@@ -117,7 +116,7 @@ const need = <T>(x: T | undefined, what: string): T => {
 /** 空的当没写。不然一个空名字会把原来的名字清掉 */
 const tidy = (c: Change): Change => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === "string" ? v.trim() || undefined : v])) as Change;
 /** 做成了，但和想的不完全一样：前面还有更急的、项目还停着。照实带上 */
-const REST = /，((?:项目还暂停着|还没开始|项目已恢复|排在「|完成它不再带着).*)$/;
+const REST = /，((?:项目还暂停着|还没开始|项目已恢复|排在「|完成它不再|接下来等|[^，。]* 进入「).*)$/;
 
 /** 只认这个空间里的东西，别的空间的编号给了也不认 */
 function finder(wb: Workbench, spaceId: string) {
@@ -158,6 +157,13 @@ const named = (name: string | undefined) => {
   if (need(name, "name").length > MAX_NAME) throw new Unclear(`名字最多 ${MAX_NAME} 个字`);
   return name!;
 };
+/** 写代号写名字都认；写错了，说清有哪些 */
+const whichState = (kind: Kind, ref: string | undefined): StateInfo => {
+  const all = STATES[kind];
+  const s = all.find((x) => x.id === ref || x.name === ref);
+  if (!s) throw new Unclear(`没有「${need(ref, "state")}」这个状态，有的是：${all.map((x) => `${x.id}=${x.name}`).join("、")}`);
+  return s;
+};
 /** 分行写的一段话，在清单里只占一行，太长只露开头 */
 const flat = (s: string) => { const one = s.trim().replace(/\s*\n\s*/g, " "); return one.length > 120 ? `${one.slice(0, 120)}…（共 ${s.length} 个字）` : one; };
 const WHO = { me: "我", ai: "AI" };
@@ -173,6 +179,10 @@ function read(wb: Workbench, spaceId: string, c: Change, seen: Seen, today: stri
       const say = need(c.say, "say");
       const priority = level(c.priority);
       const later = c.later ?? goesLater(wb, p?.id, { priority, when: c.when }, today);
+      if (c.on) {
+        const wait = { on: c.on, days: c.days ?? 7 };
+        return { op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when, priority, then: c.then, owner: c.owner }), wait }, says: `${p ? `${p.name}：` : ""}记下「${say}」` };
+      }
       return {
         op: { do: "task", spaceId, projectId: p?.id, draft: cut({ say, done: c.done, when: c.when, priority, then: c.then, owner: c.owner }), later },
         says: `${p ? `${p.name}：` : ""}${later ? "加候选任务" : p ? "开始" : "加独立任务"}「${say}」${c.when ? `，${dayText(c.when.to)}${c.when.from === c.when.to ? "" : "前"}` : ""}${priority ? `，优先级${PRIORITIES[priority]}` : ""}${c.then ? `，做完接着「${c.then}」` : ""}${c.owner === "ai" ? "，执行者是 AI" : ""}`,
@@ -207,7 +217,8 @@ function read(wb: Workbench, spaceId: string, c: Change, seen: Seen, today: stri
     case "add_project": {
       const name = need(c.name, "name");
       const kind = need(c.kind, "kind");
-      return { op: { do: "project", spaceId, name, kind, areaId: c.area ? find.area(c.area).id : undefined }, says: `新建项目「${name}」，类型「${KINDS[kind]}」` };
+      const state = c.state && whichState(kind, c.state);
+      return { op: { do: "project", spaceId, name, kind, areaId: c.area ? find.area(c.area).id : undefined, state: state?.id }, says: `新建项目「${name}」，类型「${KINDS[kind]}」${state ? `，状态「${state.name}」` : ""}` };
     }
     case "edit_project": {
       const p = find.project(c.id);
@@ -243,29 +254,14 @@ function read(wb: Workbench, spaceId: string, c: Change, seen: Seen, today: stri
       const memo = need(c.memo ?? c.text, "memo");
       return { op: { do: "edit-project", id: p.id, patch: { memo: [p.memo, memo].filter(Boolean).join("\n") } }, says: `${p.name}：说明加上「${flat(memo)}」` };
     }
-    case "event": {
+    case "set_state": {
       const p = find.project(c.id);
-      const m = stageOf(p.kind, p.stage).moves.find((x) => x.on === c.event);
-      if (!m) throw new Unclear(`「${p.name}」现在没有「${c.event}」这个事件，能用的是：${stageOf(p.kind, p.stage).moves.map((x) => x.on).join("、") || "无"}`);
-      const to = stageOf(p.kind, m.to).name;
-      return { op: { do: "happen", id: p.id, on: m.on }, says: `${p.name}：${m.label}，${stageOf(p.kind, m.to).end ? `项目${to}` : `进入「${to}」`}` };
+      const { id: state, name } = whichState(p.kind, c.state);
+      const left = isEnd(state) ? tasksOf(wb, p.id).filter(isLive).length : 0;
+      return { op: { do: "set-state", id: p.id, state }, says: state === p.state ? `${p.name}：照旧「${name}」` : isEnd(state) || state === "paused" ? `${name} ${p.name}${left ? `，放弃剩下的 ${left} 个任务` : ""}` : `${p.name}：状态改为「${name}」` };
     }
-    case "set_stage": {
-      const p = find.project(c.id);
-      const s = LIFECYCLES[p.kind].find((x) => x.id === c.stage || x.name === c.stage);
-      if (!s) throw new Unclear(`没有「${c.stage}」这个阶段`);
-      return { op: { do: "set-stage", id: p.id, stage: s.id }, says: `${p.name}：阶段更正为「${s.name}」` };
-    }
-    case "pause": { const p = find.project(c.id); return { op: { do: "pause", id: p.id }, says: `暂停 ${p.name}` }; }
-    case "resume": { const p = find.project(c.id); return { op: { do: "resume", id: p.id }, says: `恢复 ${p.name}` }; }
-    case "keep": { const x = find.either(c.id); return { op: { do: "keep", id: x.id }, says: `确认「${"say" in x ? x.say : x.name}」还在推进` }; }
-    case "end": {
-      const p = find.project(c.id);
-      const how = need(c.how, "how");
-      const left = tasksOf(wb, p.id).filter(isLive).length;
-      return { op: { do: "end", id: p.id, how }, says: `${how === "completed" ? "完结" : "终止"} ${p.name}${left ? `，放弃剩下的 ${left} 个任务` : ""}` };
-    }
-    case "reopen": { const x = find.either(c.id); return { op: { do: "reopen", id: x.id, ...("say" in x && c.later !== undefined && { to: c.later ? "candidate" as const : "open" as const }) }, says: "say" in x && c.later ? `「${x.say}」恢复到候选` : `重新开始「${"say" in x ? x.say : x.name}」` }; }
+    case "keep": { const t = find.task(c.id); return { op: { do: "keep", id: t.id }, says: `「${t.say}」还在做` }; }
+    case "reopen": { const t = find.task(c.id); return { op: { do: "reopen", id: t.id, ...(c.later !== undefined && { to: c.later ? "candidate" as const : "open" as const }) }, says: c.later ? `「${t.say}」恢复到候选` : `重新开始「${t.say}」` }; }
     case "move_space": {
       const x = find.either(c.id);
       const to = find.space(need(c.space, "space"));
@@ -284,12 +280,10 @@ function read(wb: Workbench, spaceId: string, c: Change, seen: Seen, today: stri
       if (background && s.background && seen.background !== s.background) throw new Unclear(`「${s.name}」的背景刚被改过，整段换掉会丢内容。请再说一遍`);
       return { op: { do: "set-background", id: s.id, background }, says: background ? `「${s.name}」的背景改为「${flat(background)}」` : `清空「${s.name}」的背景` };
     }
-    case "note_stage": {
+    case "note_state": {
       const kind = need(c.kind, "kind");
-      need(c.stage, "stage");
-      const s = LIFECYCLES[kind].find((x) => x.id === c.stage || x.name === c.stage);
-      if (!s) throw new Unclear(`「${KINDS[kind]}」没有「${c.stage}」这个阶段，有的是：${LIFECYCLES[kind].map((x) => x.name).join("、")}`);
-      return { op: { do: "note-stage", kind, stage: s.id, text: c.text ?? "" }, says: c.text ? `${KINDS[kind]}的「${s.name}」改写为「${c.text}」` : `${KINDS[kind]}的「${s.name}」换回原来的说明` };
+      const { id: state, name } = whichState(kind, c.state);
+      return { op: { do: "note-state", kind, state, text: c.text ?? "" }, says: c.text ? `${KINDS[kind]}的「${name}」改写为「${c.text}」` : `${KINDS[kind]}的「${name}」换回原来的说明` };
     }
     case "add_space": { const name = named(c.name); return { op: { do: "space", name }, says: `新建空间「${name}」` }; }
     case "rename_space": { const s = find.space(c.id ?? c.space ?? spaceId); const name = named(c.name); return { op: { do: "rename-space", id: s.id, name }, says: `空间「${s.name}」改名为「${name}」` }; }
@@ -362,7 +356,7 @@ const whole = (c: Change): Change[] => {
   const { goal, stop, priority, memo, url } = c;
   if (c.do !== "add_project" || !(goal || stop || priority || memo || url)) return [c];
   return [
-    { do: "add_project", name: c.name, kind: c.kind, area: c.area },
+    { do: "add_project", name: c.name, kind: c.kind, area: c.area, state: c.state },
     ...(goal || stop || priority || memo ? [{ do: "edit_project" as const, id: c.name, goal, stop, priority, memo }] : []),
     ...(url ? [{ do: "add_link" as const, id: c.name, url }] : []),
   ];

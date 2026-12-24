@@ -35,7 +35,8 @@ interface Kept {
 const FRESH_MS = 30 * 60_000;
 /** 边说边存，隔多久存一次 */
 const KEEP_MS = 2000;
-const BY = dependencies["@tanstack/ai-client"];
+/** 后面的数字：AI 改东西的写法变了就加一，旧写法的清单接不上 */
+const BY = `${dependencies["@tanstack/ai-client"]} 2`;
 const GO_ON = "（刚才断了。上面说「已改」的都已经生效，不要再做一遍。把没说完的说完；没有要说的就回一个句号。）";
 
 const NONE = "没有改动。";

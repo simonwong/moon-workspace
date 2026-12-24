@@ -1,9 +1,9 @@
-import { ArrowUpToLine, BookOpen, ChevronRight, CircleDot, CircleStop, Ellipsis, FolderInput, Plus } from "lucide-react";
+import { ArrowUpToLine, BookOpen, CircleStop, Ellipsis, FolderInput, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { dayText, toDay } from "../domain/dates";
-import { type Kind, KINDS, stageOf } from "../domain/lifecycle";
+import { type Kind, KINDS, STATES, type State, stateOf } from "../domain/lifecycle";
 import { type Op, type Priority, type Project, type Task, type Workbench, activityOf, isEnded, tasksOf, underwayOf } from "../domain/model";
-import { ACTIVITY, type Answer, areasOf, candidatesOf, deadline, entriesOf, isFront, lineOf, meansOf, pathOf, reasonOf, reasons, reviewDay, spacesOf } from "../domain/view";
+import { areasOf, backAnswers, candidatesOf, deadline, entriesOf, isFront, lineOf, reasonOf, reasons, reviewDay, sinceOf, spacesOf, waitAsk } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
 import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
@@ -14,17 +14,16 @@ import { MAX_MEMO } from "../domain/memo";
 import { Memo } from "../ui/Memo";
 import { type Open, type Run, Answers, Entries, LEVELS, Level, Orb } from "./shared";
 
-type Turn = "now" | "resume" | "pause" | "completed" | "dropped" | "reopen";
-const MARK = { doing: STATE_MARKS.open, waiting: STATE_MARKS.waiting, deciding: STATE_MARKS.candidate, paused: STATE_MARKS.candidate, ended: STATE_MARKS.done };
+const MARK: Record<State, (typeof STATE_MARKS)["open"]> = { build: STATE_MARKS.open, iterate: STATE_MARKS.open, care: STATE_MARKS.waiting, paused: STATE_MARKS.candidate, completed: STATE_MARKS.done, dropped: STATE_MARKS.dropped };
 
 export function ProjectView({ wb, p, now, run, open, onSay, onMindset }: { wb: Workbench; p: Project; now: Date; run: Run; open: Open; onSay: () => void; onMindset: () => void }) {
   const [said, setSaid] = useState(false);
   const [stopping, setStopping] = useState(false);
   const today = toDay(now);
-  const stage = stageOf(p.kind, p.stage);
+  const state = stateOf(p.kind, p.state);
   const activity = activityOf(wb, p);
   const ended = isEnded(p);
-  /** 暂停时下一步也停着：先问要不要恢复，它列在下面 */
+  /** 暂停时下一步也停着：先问恢复到哪个，它列在下面 */
   const held = activity === "paused";
   const underway = underwayOf(wb, p.id, today);
   const next = held ? undefined : underway[0];
@@ -32,36 +31,21 @@ export function ProjectView({ wb, p, now, run, open, onSay, onMindset }: { wb: W
   const waiting = tasksOf(wb, p.id).filter((t) => t.state === "waiting").sort((a, b) => a.wait!.until.localeCompare(b.wait!.until));
   const candidates = candidatesOf(wb, p.id);
   const done = tasksOf(wb, p.id).filter((t) => t.state === "done").sort((a, b) => b.closedAt!.localeCompare(a.closedAt!));
-  const review = reviewDay(p);
   const areas = areasOf(wb, p.spaceId);
   const edit = (patch: Extract<Op, { do: "edit-project" }>["patch"]) => run({ do: "edit-project", id: p.id, patch });
 
   const title = ask ? ask.say
     : next ? `先${next.say.replace(/^先/, "")}。`
     : held ? "已暂停。"
-    : ended ? `项目已${stage.name}。`
-    : stage.id === "care" ? `维护中，${dayText(review!, now)}回访。`
-    : `等待${stage.waits ? stage.waits.on : waiting[0]!.wait!.on}，${dayText(stage.waits ? review! : waiting[0]!.wait!.until, now)}回访。`;
+    : ended ? `项目已${state.name}。`
+    : waiting[0] ? `等待${waiting[0].wait!.on}，${dayText(waiting[0].wait!.until, now)}回访。`
+    : `维护中，${dayText(reviewDay(p)!, now)}回访。`;
   // 手上不止一件时，说清这件凭什么在前
-  const note = ask ? ask.note : next && reasons(reasonOf(wb, next, underway, today), next, now);
-  const events: Answer[] = stage.moves.map((m) => ({ label: m.label, op: { do: "happen", id: p.id, on: m.on } }));
-  /** 只是在等，那些结果直接做成按钮 */
-  const eventful = !ask && !next && !held && !ended && !!stage.waits;
+  const note = ask ? ask.note : held || ended ? "接着做的话，换到哪个？" : next && reasons(reasonOf(wb, next, underway, today), next, now);
   /** 上面已经写着的那件不再列一遍 */
   const also = ask || held ? underway : underway.slice(1);
 
-  const states: [Turn, string, (typeof MARK)["doing"]][] = [
-    ["now", ended ? `已${stage.name}` : ACTIVITY[activity], ended && p.stage === "dropped" ? STATE_MARKS.dropped : MARK[activity]],
-    ...(ended ? [["reopen", "重新开始", MARK.doing] as [Turn, string, (typeof MARK)["doing"]]] : [
-      [held ? "resume" : "pause", held ? "恢复" : "暂停", held ? MARK.doing : MARK.paused],
-      ["completed", "完结", STATE_MARKS.done], ["dropped", "终止", STATE_MARKS.dropped],
-    ] as [Turn, string, (typeof MARK)["doing"]][]),
-  ];
-  const turn = (to: Turn) => run(to === "completed" || to === "dropped" ? { do: "end", id: p.id, how: to } : { do: to as "pause" | "resume" | "reopen", id: p.id });
-
   const menu: MenuItem[] = ended ? [] : [
-    // 已经是按钮的不再列一遍
-    ...(ask?.answers.some((a) => a.op?.do === "happen") || eventful ? [] : stage.moves.filter((m) => m.on !== "drop").map((m) => ({ label: m.label, icon: CircleDot, onSelect: () => run({ do: "happen", id: p.id, on: m.on }) }))),
     ...(next && !ask && !isFront(wb, next, now) ? [{ label: "先做这件", icon: ArrowUpToLine, onSelect: () => run({ do: "lead", id: next.id }) }] : []),
     ...spacesOf(wb).filter((s) => s.id !== p.spaceId).map((s) => ({ label: `移到${s.name}空间`, icon: FolderInput, onSelect: () => run({ do: "move-space", id: p.id, spaceId: s.id }) })),
     ...(p.stop ? [] : [{ label: "设定停止条件", icon: CircleStop, onSelect: () => setStopping(true) }]),
@@ -81,9 +65,8 @@ export function ProjectView({ wb, p, now, run, open, onSay, onMindset }: { wb: W
                 <Button digit={2} onClick={() => run({ do: "defer", id: next.id })}>放回候选</Button>
               </>
             )
-            : held ? <Button tone="primary" digit={1} onClick={() => run({ do: "resume", id: p.id })}>恢复</Button>
-            : ended ? <Button digit={1} onClick={() => run({ do: "reopen", id: p.id })}>重新开始</Button>
-            : eventful && <Answers answers={events} run={run} digits />}
+            : held || ended ? <Answers answers={backAnswers(p)} run={run} digits />
+            : waiting[0] && <Answers answers={waitAsk(waiting[0]).answers} run={run} digits />}
         </div>
         {also.length > 0 && <div className="also"><h2>{ask || held ? "手上的" : "同时在做"}</h2><Tasks tasks={also} most={3} now={now} open={open} /></div>}
       </>
@@ -97,44 +80,28 @@ export function ProjectView({ wb, p, now, run, open, onSay, onMindset }: { wb: W
     )],
   ];
 
-  const path = pathOf(p);
-  const here = path.find((m) => m.state === "now")!;
   return (
     <section className="scene" data-layout="project">
       <DotField />
-      <div className="project-top">
-        <div className="project-head" data-clear="40" data-band data-up>
-          <div className="project-name">
-            <h1><Editable label="项目名称" value={p.name} hint="写个名字" max={24} onSave={(name) => name && edit({ name })} /></h1>
-            {menu.length > 0 && (
-              <Menu items={menu}>
-                {(toggle, on) => <IconButton label="更多操作" icon={Ellipsis} aria-haspopup="menu" aria-expanded={on} onClick={toggle} />}
-              </Menu>
-            )}
-          </div>
-          <Editable label="目标" value={p.goal} hint="写一句目标" onSave={(goal) => edit({ goal: goal || undefined })} />
-          <div className="chips">
-            <Select label="状态" hot="s" digits={0} value="now" items={states} onPick={turn} />
-            <Select label="优先级" hot="p" digits={0} value={p.priority ?? "none"} shown={p.priority ? undefined : "优先级"} items={LEVELS} onPick={(v: Priority | "none") => edit({ priority: v === "none" ? undefined : v })} />
-            {areas.length > 0 && <Select label="领域" value={p.areaId ?? ""} shown={p.areaId ? undefined : "领域"} items={[["", "无"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={(id) => edit({ areaId: id || undefined })} />}
-            <Select label="类型" value={p.kind} items={Object.entries(KINDS) as [Kind, string][]} onPick={(kind) => edit({ kind })} />
-          </div>
-          <Links links={p.links ?? []} onSave={(links) => edit({ links })} />
+      <div className="project-head" data-clear="40" data-band data-up>
+        <div className="project-name">
+          <h1><Editable label="项目名称" value={p.name} hint="写个名字" max={24} onSave={(name) => name && edit({ name })} /></h1>
+          {menu.length > 0 && (
+            <Menu items={menu}>
+              {(toggle, on) => <IconButton label="更多操作" icon={Ellipsis} aria-haspopup="menu" aria-expanded={on} onClick={toggle} />}
+            </Menu>
+          )}
         </div>
-        <div className="project-path" data-clear="20">
-          <ol className="path" aria-label="生命周期">
-            {path.map((m, i) => (
-              <li key={m.stage.id} data-state={m.state} aria-current={m.state === "now" ? "step" : undefined}>
-                {i > 0 && <ChevronRight size={12} />}
-                {m.state === "now" || m.stage.end || ended
-                  ? <span title={meansOf(wb, p.kind, m.stage)}>{m.stage.name}</span>
-                  : <button type="button" className="pick" title={`更正为这个阶段。${meansOf(wb, p.kind, m.stage)}`} onClick={() => run({ do: "set-stage", id: p.id, stage: m.stage.id })}>{m.stage.name}</button>}
-              </li>
-            ))}
-            <li><IconButton label="Mindset：各阶段是什么样子" icon={BookOpen} onClick={onMindset} /></li>
-          </ol>
-          {here.note && <small>{here.note}</small>}
+        <Editable label="目标" value={p.goal} hint="写一句目标" onSave={(goal) => edit({ goal: goal || undefined })} />
+        <div className="chips">
+          <Select label="状态" hot="s" digits={1} value={p.state} items={STATES[p.kind].map((s) => [s.id, s.name, MARK[s.id]] as const)} onPick={(to: State) => run({ do: "set-state", id: p.id, state: to })} />
+          <Select label="优先级" hot="p" digits={0} value={p.priority ?? "none"} shown={p.priority ? undefined : "优先级"} items={LEVELS} onPick={(v: Priority | "none") => edit({ priority: v === "none" ? undefined : v })} />
+          {areas.length > 0 && <Select label="领域" value={p.areaId ?? ""} shown={p.areaId ? undefined : "领域"} items={[["", "无"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={(id) => edit({ areaId: id || undefined })} />}
+          <Select label="类型" value={p.kind} items={Object.entries(KINDS) as [Kind, string][]} onPick={(kind) => edit({ kind })} />
+          <small className="since">{sinceOf(p, now)}</small>
+          <IconButton label="Mindset：各状态是什么样子" icon={BookOpen} onClick={onMindset} />
         </div>
+        <Links links={p.links ?? []} onSave={(links) => edit({ links })} />
       </div>
 
       <div className="cols">

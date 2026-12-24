@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type When, dateLine, daysBetween, dayText, stamp, toDay } from "../domain/dates";
-import { KINDS, LIFECYCLES, stageOf } from "../domain/lifecycle";
-import { type Entry, type Project, type Space, type Task, type Workbench, PRIORITIES, activityOf, byAge, isLive, memoriesOf, orderedIn, planOf, tasksOf, underwayOf, unseenOf } from "../domain/model";
+import { AWAITS, KINDS, STATES, stateOf } from "../domain/lifecycle";
+import { type Entry, type Project, type Space, type Task, type Workbench, PRIORITIES, activityOf, byAge, isLive, isPaused, memoriesOf, orderedIn, planOf, tasksOf, underwayOf, unseenOf } from "../domain/model";
 import { ACTIVITY, actionable, areasOf, endedIn, entriesOf, heroLine, homeOf, isFolded, isStale, meansOf, quietDays, reviewDay, saidIn, todayOf } from "../domain/view";
 import { linkName } from "../domain/memo";
 import { Change, GUIDE, memosSeen } from "./changes";
@@ -28,10 +28,10 @@ const ROLE = `你在用户的个人工作台里，帮用户决定先做什么，
 怎么改
 - 用户在界面上能改的，你都能用工具改。只有设置里的（密钥、模型、同步、恢复备份）要用户自己去“设置”改。说改不了之前，先对一遍下面 change 能做的事。
 - 东西记到它该在的地方：项目的网址用 add_link 加到那个项目，不要记成记忆；项目的背景、约定写进项目的说明；整个空间的前提写进空间的背景。
-- 背景、说明、阶段是什么样子，这些是用户自己写的话：用户说要写、要改才动；改写时没让你改的原样留着。
+- 背景、说明、状态是什么样子，这些是用户自己写的话：用户说要写、要改才动；改写时没让你改的原样留着。
 - 用户说到进展、决定或新的事，就用工具改；只是在问，就不改。
 - 只改一处用 change。要改两处以上，一次放进 change_many，用户会先看到清单再决定；不要拆开多次调用。
-- 工具会按项目的生命周期处理后面的事：说已提交审核，用 event，阶段会自己走，也会提议下一步，不要再手动补任务。
+- 项目只有一个状态，用 set_state 改。提交审核、等收录、看效果不是状态，是任务：做了就 finish，应用会让它接着等结果，写明等什么；结果好了再 finish 一次，被拒、没效果就用 arrived，接着改。用户说已经交出去了而工作台里没有这件，用 add_task 并填 on。第一版审核通过、上线或发布以后，应用会自己把开发换成迭代，也会提议下一步，不要再手动补任务。
 - 一个项目可以有好几件同时进行，排在最前的叫下一步。先后逐项比：用户说过先做的、优先级（紧急、高、中、低，没定的和中一样）、今天到期的、早先排过的、前后三天内到日子的、开始得早的。用户说先做哪件、哪件最高或最要紧，用 lead；只说比较要紧或不急，用 edit_task 改优先级。
 - 项目也可以有优先级，名下没定的任务跟着它。用户说做完这件接着做哪件，用 edit_task 的 then，不要另加任务。
 - 手上有在做的，新想到的先放候选；用户说现在就做或很急，才马上开始，急事的优先级填 urgent。结束的项目不能再加任务。
@@ -69,32 +69,31 @@ function taskLine(t: Task, today: string): string {
     t.then && `做完以后接着「${clip(t.then)}」`,
     t.owner === "ai" && "执行者 AI",
     t.wait && `在等「${t.wait.on}」，${t.wait.until} 回访`,
+    t.awaits && !t.wait && `做完以后要等${AWAITS[t.awaits].on}`,
   ].filter(Boolean).join("，");
 }
 
 const said = (es: Entry[], n: number) => es.slice(-n).map((e) => `${toDay(new Date(e.at))}「${clip(e.text)}」`).join(" ");
 
 function projectLines(wb: Workbench, p: Project, now: Date): string {
-  const stage = stageOf(p.kind, p.stage);
   const today = toDay(now);
   const live = tasksOf(wb, p.id).filter(isLive).sort(byAge);
   const by = (label: string, state: Task["state"]) => live.filter((t) => t.state === state).map((t) => `  ${label} ${taskLine(t, today)}`);
   const review = reviewDay(p);
   const words = entriesOf(wb, p.id);
   return [
-    `- [${p.id}]「${p.name}」${KINDS[p.kind]}${p.priority ? `，优先级${PRIORITIES[p.priority]}` : ""}，阶段「${stage.name}」，${ACTIVITY[activityOf(wb, p)]}，${quietDays(wb, p, now)} 天没有进展${p.areaId ? `，领域「${wb.areas[p.areaId]!.name}」` : ""}${review ? `，${review} 回访` : ""}`,
+    `- [${p.id}]「${p.name}」${KINDS[p.kind]}${p.priority ? `，优先级${PRIORITIES[p.priority]}` : ""}，状态「${stateOf(p.kind, p.state).name}」${isPaused(p) ? "" : `，${ACTIVITY[activityOf(wb, p)]}`}，${quietDays(wb, p, now)} 天没有进展${p.areaId ? `，领域「${wb.areas[p.areaId]!.name}」` : ""}${review ? `，${review} 回访` : ""}`,
     p.goal && `  目标「${clip(p.goal)}」`,
     p.stop && `  停止条件「${clip(p.stop)}」`,
-    stage.moves.length > 0 && `  可用的事件 ${stage.moves.map((m) => `${m.on}=${m.label}`).join("，")}`,
     ...underwayOf(wb, p.id, today).map((t, i) => `  ${i ? "进行中" : "下一步"} ${taskLine(t, today)}`), ...by("提议中", "proposed"), ...by("在等", "waiting"), ...by("候选", "candidate"),
     words.length > 0 && `  最近的原话 ${said(words, 4)}`,
   ].filter(Boolean).join("\n");
 }
 
-/** 各类型的阶段是什么样子，和用户在 Mindset 里看到的是同一份。只带这个空间用到的类型 */
-const stageLines = (wb: Workbench, projects: Project[]) => {
+/** 各类型的状态是什么样子，和用户在 Mindset 里看到的是同一份。只带这个空间用到的类型 */
+const stateLines = (wb: Workbench, projects: Project[]) => {
   const kinds = [...new Set(projects.map((p) => p.kind))];
-  return kinds.length ? `各阶段是什么样子\n${kinds.map((k) => `- ${KINDS[k]}\n${LIFECYCLES[k].map((s) => `  「${s.name}」${meansOf(wb, k, s)}`).join("\n")}`).join("\n")}` : "";
+  return kinds.length ? `各状态是什么样子\n${kinds.map((k) => `- ${KINDS[k]}\n${STATES[k].map((s) => `  「${s.name}」${meansOf(wb, k, s)}`).join("\n")}`).join("\n")}` : "";
 };
 
 /** 工作台现在的样子 */
@@ -113,7 +112,7 @@ export function benchLines(wb: Workbench, space: Space, about: string | undefine
     hero && `首页最前面现在是「${heroLine(hero, now)}」${hero.project ? `（${hero.project.name}）` : ""}${why ? `，因为${why}` : ""}。`,
     `项目\n${projects.map((p) => projectLines(wb, p, now)).join("\n") || "（没有）"}`,
     `独立任务\n${loose.map((t) => `- ${taskLine(t, toDay(now))}${isStale(wb, t, now) ? `，${quietDays(wb, t, now)} 天没动静${isFolded(wb, t, now) ? "，已收起" : ""}` : t.state === "candidate" ? "，候选" : ""}`).join("\n") || "（没有）"}`,
-    stageLines(wb, projects),
+    stateLines(wb, projects),
     areas.length > 0 && `领域 ${areas.map((a) => `「${a.name}」`).join("")}`,
     ended.length > 0 && `最近结束的\n${ended.map((x) => `- [${x.id}]「${clip(x.name)}」${x.note}，${toDay(new Date(x.at))}`).join("\n")}`,
   ].filter(Boolean).join("\n\n");

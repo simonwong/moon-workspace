@@ -1,9 +1,19 @@
-/** 每种类型的生命周期：阶段、事件、转移。表就是数据，docs/two-layer.md 里的表由 scripts/print-lifecycle.ts 生成 */
+/** 项目的状态和各类型提议什么。表就是数据，docs/two-layer.md 里的表由 scripts/print-lifecycle.ts 生成 */
 export type Kind = "app" | "site" | "tool" | "ongoing" | "other";
 export type Owner = "me" | "ai";
+/** 哪种类型都是这六个，哪个都能直接换到哪个 */
+export type State = "build" | "iterate" | "care" | "paused" | "completed" | "dropped";
 
-/** 项目的类型，只决定走哪套生命周期 */
+/** 项目的类型，只决定提议什么 */
 export const KINDS: Record<Kind, string> = { app: "APP", site: "站点", tool: "工具", ongoing: "长期", other: "其他" };
+
+/** 做完以后还得等结果的几件事：等什么、几天后来问、结果怎么说。yes 是这件完了，no 是得接着做 */
+export const AWAITS = {
+  review: { on: "商店审核", days: 2, yes: "通过了", no: "被拒，接着改" },
+  index: { on: "搜索引擎收录", days: 28, yes: "收录了", no: "没收录，接着查" },
+  effect: { on: "搜索表现", days: 28, yes: "有效果", no: "没效果，接着改" },
+} as const;
+export type Awaits = keyof typeof AWAITS;
 
 export interface Draft {
   say: string;
@@ -11,171 +21,77 @@ export interface Draft {
   done?: string;
   owner?: Owner;
   why?: string;
-  /** 做完它，项目就发生了哪个阶段事件 */
-  fires?: string;
+  /** 做完它还要等什么结果 */
+  awaits?: Awaits;
+  /** 做成了，第一版就出来了：开发进到迭代 */
+  ships?: true;
 }
-export interface Move {
-  on: string;
-  label: string;
-  to: string;
-  /** 话里出现这些词，就是在说这件事 */
-  said?: string[];
-  /** 换掉目标阶段默认的提议 */
-  propose?: Draft;
-}
-export interface Stage {
-  id: string;
+export interface StateInfo {
+  id: State;
   name: string;
-  /** 走到这里是什么样子，做什么，到什么程度算过去了。给你看，也给 AI 看；你可以在 Mindset 里改写 */
+  /** 这时候是什么样子，该做什么。给你看，也给 AI 看；你可以在 Mindset 里改写 */
   means: string;
-  /** 项目页上，还没走到时写的那行 */
-  hint?: string;
-  /** 在等谁，几天后回访 */
-  waits?: { on: string; days: number; ask: string; /** 不提项目名，光说这个词也知道是它 */ about?: string; /** 等的时候不提议任务，只等回访 */ hold?: true };
-  /** 下一步空出来时提议什么。{name} 会换成项目名 */
-  propose?: Draft;
-  /** 几天没有进展就问一句；没有就不问 */
-  quiet?: number;
-  end?: "completed" | "dropped";
-  moves: Move[];
+  /** 手上空出来时提议什么，轮着来。{name} 会换成项目名 */
+  propose: Draft[];
 }
 
-/** 没发布的项目，回放 12 个仓库的提交，30 天误判最少；已发布的不拿没动静当停 */
-const QUIET = 30;
-const BROKEN = ["闪退", "崩溃", "打不开", "用不了", "挂了", "报错"];
+/** 开发中的，回放 12 个仓库的提交，30 天没动静问一句，误判最少；已经在用的不拿没动静当停 */
+export const QUIET_DAYS = 30;
+/** 维护中的，多久问一次 */
+export const CARE_DAYS = 30;
 
 const scope: Draft = { say: "确定 {name} 下一版的范围", done: "写下要改的一两处，其余明确不做" };
-const repairApp: Draft = { say: "修复 {name} 的问题并重新提交", done: "新版已提交审核", fires: "submitted" };
 const begin: Draft = { say: "确定 {name} 接下来要做的一件事", done: "写成一件能做完的任务" };
-const completed: Stage = { id: "completed", name: "完结", means: "目标达到了，不再投入。需要时可以重新开始。", end: "completed", moves: [] };
-const dropped: Stage = { id: "dropped", name: "终止", means: "没做成，或者不值得再做，到此为止。", end: "dropped", moves: [] };
-const drop: Move = { on: "drop", label: "终止", to: "dropped" };
-/** 稳定以后每月回访一次，只问要不要迭代 */
-const care = (moves: Move[]): Stage => ({
-  id: "care", name: "维护", means: "已经稳定，不主动改。每月看一眼，出了问题或有了新想法再动。", hint: "每月回访一次",
-  waits: { on: "下次回访", days: 30, ask: "需要再迭代一轮吗？", hold: true },
-  moves: [{ on: "keep", label: "保持现状", to: "care" }, ...moves],
-});
+const submit: Draft = { say: "提交 {name} 到商店审核", done: "后台显示等待审核", awaits: "review", ships: true };
+const release: Draft = { say: "发布 {name} 的一个可用版本", done: "换一个空目录，按 README 能跑通", ships: true };
+const index: Draft = { say: "提交 {name} 给搜索引擎收录", done: "站点地图已提交", awaits: "index" };
+const improve: Draft = { say: "挑出 {name} 最该改进的一页并更新", done: "改动已上线，更新日期同步修改", awaits: "effect" };
+const outreach: Draft = { say: "给 {name} 发一批外链", done: "记下发在哪几个地方" };
 
-export const LIFECYCLES: Record<Kind, Stage[]> = {
-  app: [
-    {
-      id: "build", name: "开发", means: "把这一版做出来。只做定好的范围，能提交审核就算过去。", quiet: QUIET,
-      propose: { say: "提交 {name} 到商店审核", done: "后台显示等待审核", fires: "submitted" },
-      moves: [
-        { on: "submitted", label: "已提交审核", to: "review", said: ["提交了", "提审了", "送审了", "提交上架", "提交审核"] },
-        { on: "released", label: "已上架", to: "live", said: ["上架了", "过审了"] },
-        drop,
-      ],
-    },
-    {
-      id: "review", name: "等审核", means: "已经交给商店，结果不由你定。这几天不用催自己，等通过或被拒。", hint: "提交后 2 天回访",
-      waits: { on: "商店审核", days: 2, ask: "审核有结果了吗？", about: "审核", hold: true },
-      moves: [
-        { on: "approved", label: "已通过", to: "live", said: ["过了", "通过", "上架了"] },
-        {
-          on: "rejected", label: "被拒", to: "build", said: ["被拒", "拒了", "打回", "没过", "没通过", "没有通过", "不通过", "不予通过", "未通过", "驳回", "rejected"],
-          propose: { say: "按审核意见修改 {name} 并重新提交", done: "后台重新显示等待审核", fires: "submitted" },
-        },
-        { on: "still", label: "仍在等", to: "review", said: ["还在等", "仍在等"] },
-        { on: "withdrawn", label: "已撤回", to: "build", said: ["撤回"], propose: scope },
-      ],
-    },
-    {
-      id: "live", name: "收集反馈", means: "用户能下载了。先不急着加功能，看用的人怎么说，再决定是修、是迭代还是放着。", hint: "上架后 14 天回访",
-      waits: { on: "用户反馈", days: 14, ask: "上架后反馈怎么样？" },
-      moves: [
-        { on: "steady", label: "转入维护", to: "care", said: ["转维护", "先维护", "转入维护"] },
-        { on: "iterate", label: "迭代一版", to: "build", said: ["迭代", "下一版"], propose: scope },
-        { on: "broken", label: "先修问题", to: "build", said: BROKEN, propose: repairApp },
-        { on: "retire", label: "已下架", to: "completed", said: ["下架"] },
-      ],
-    },
-    care([
-      { on: "iterate", label: "迭代一版", to: "build", said: ["迭代", "下一版"], propose: scope },
-      { on: "broken", label: "先修问题", to: "build", said: BROKEN, propose: repairApp },
-      { on: "retire", label: "已下架", to: "completed", said: ["下架"] },
-    ]),
-    completed, dropped,
-  ],
-  site: [
-    {
-      id: "build", name: "搭建", means: "把网站做到能上线。内容够看就行，正式域名能打开就算过去。", quiet: QUIET,
-      propose: { say: "把 {name} 部署上线", done: "正式域名可以访问", fires: "launched" },
-      moves: [{ on: "launched", label: "已上线", to: "index", said: ["上线了"] }, drop],
-    },
-    {
-      id: "index", name: "等收录", means: "网站上线了，等搜索引擎发现它。通常要几周，这段时间可以补内容，不用天天查。", hint: "上线 4 周后回访",
-      waits: { on: "搜索引擎收录", days: 28, ask: "被搜索引擎收录了吗？" },
-      moves: [
-        { on: "found", label: "已收录", to: "grow", said: ["收录了", "能搜到"] },
-        { on: "nothing", label: "未收录", to: "grow", said: ["没收录", "搜不到"], propose: { say: "查明 {name} 未被收录的原因", done: "写下原因和要改的一处" } },
-        { on: "still", label: "再等 4 周", to: "index" },
-      ],
-    },
-    {
-      id: "grow", name: "改进", means: "一次只挑一批页面改，改完上线。不要边改边换方向，不然看不出是哪处起了作用。", hint: "收录后持续改进",
-      propose: { say: "挑出 {name} 最该改进的一页并更新", done: "改动已上线，更新日期同步修改", fires: "shipped" },
-      moves: [
-        { on: "shipped", label: "已上线一批", to: "watch", said: ["上线了", "发布了", "推上去了"] },
-        { on: "steady", label: "转入维护", to: "care", said: ["转维护", "先维护", "转入维护"] },
-      ],
-    },
-    {
-      id: "watch", name: "看效果", means: "改动上线了，等搜索表现出来再判断。这几周先不动同一批页面。", hint: "上线 4 周后回访",
-      waits: { on: "搜索表现", days: 28, ask: "这批改动有效果吗？" },
-      moves: [
-        { on: "up", label: "有效，继续改进", to: "grow", said: ["有效果", "涨了"] },
-        { on: "still", label: "再等 4 周", to: "watch" },
-        { on: "other", label: "无效，换个方向", to: "grow", said: ["没效果", "没用"], propose: { say: "重新确定 {name} 的改进方向", done: "写下下一批只改哪一类页面" } },
-        { on: "steady", label: "转入维护", to: "care", said: ["转维护", "先维护", "转入维护"] },
-      ],
-    },
-    care([
-      { on: "resume", label: "继续改进", to: "grow", said: ["继续改"] },
-      { on: "broken", label: "先修问题", to: "grow", said: BROKEN, propose: { say: "修复 {name} 的线上问题", done: "线上恢复正常", fires: "shipped" } },
-      { on: "retire", label: "已关站", to: "completed", said: ["关站", "关掉"] },
-    ]),
-    completed, dropped,
-  ],
-  tool: [
-    {
-      id: "build", name: "开发", means: "做到自己能用。换一个空目录按 README 能跑通，就算过去。", quiet: QUIET,
-      propose: { say: "发布 {name} 的一个可用版本", done: "换一个空目录，按 README 能跑通", fires: "released" },
-      moves: [{ on: "released", label: "已可用", to: "trial", said: ["能用了", "发布了"] }, drop],
-    },
-    {
-      id: "trial", name: "试用", means: "在真实的事情上用两周，记下不顺手的地方。用不上也是结论。", hint: "可用后 14 天回访",
-      waits: { on: "实际使用", days: 14, ask: "试用下来稳定吗？" },
-      moves: [
-        { on: "steady", label: "稳定，转入维护", to: "care", said: ["稳定", "够用"] },
-        { on: "iterate", label: "迭代一版", to: "build", said: ["迭代", "改一版", "不稳定"], propose: scope },
-        { on: "unused", label: "没在用，终止", to: "dropped", said: ["没在用"] },
-      ],
-    },
-    care([
-      { on: "iterate", label: "迭代一版", to: "build", said: ["迭代", "改一版"], propose: scope },
-      { on: "broken", label: "先修问题", to: "build", said: BROKEN, propose: { say: "修复 {name} 的问题并发布", done: "问题不再出现，新版已发布", fires: "released" } },
-      { on: "retire", label: "不再需要", to: "completed" },
-    ]),
-    completed, dropped,
-  ],
-  // 没有终点，只能由你结束；没有进展也不催
-  ongoing: [
-    { id: "active", name: "进行", means: "一直做下去，没有终点。每次只定一件能做完的事。", propose: begin, moves: [{ on: "steady", label: "转入维护", to: "care" }] },
-    care([{ on: "resume", label: "继续推进", to: "active", said: ["继续"] }]),
-    completed, dropped,
-  ],
+const states = (build: [means: string, propose: Draft[], name?: string], iterate: [means: string, propose: Draft[]]): StateInfo[] => [
+  { id: "build", name: build[2] ?? "开发", means: build[0], propose: build[1] },
+  { id: "iterate", name: "迭代", means: iterate[0], propose: iterate[1] },
+  { id: "care", name: "维护", means: "差不多了，没什么新功能。每月看一眼，出了问题或有了新想法再动。", propose: [] },
+  { id: "paused", name: "暂停", means: "先放着。不提议，也不来问。", propose: [] },
+  { id: "completed", name: "完结", means: "目标达到了，不再投入。需要时可以重新开始。", propose: [] },
+  { id: "dropped", name: "终止", means: "没做成，或者不值得再做，到此为止。", propose: [] },
+];
+
+export const STATES: Record<Kind, StateInfo[]> = {
+  app: states(
+    ["把第一版做出来。只做定好的范围，审核通过、别人能下载了，就进到迭代。", [submit]],
+    ["已经上架，还在加东西。看用的人怎么说，一次只定一版的范围。", [scope, submit]],
+  ),
+  site: states(
+    ["把网站做到能上线。内容够看就行，正式域名能打开，就进到迭代。", [{ say: "把 {name} 部署上线", done: "正式域名可以访问", ships: true }]],
+    ["已经上线，还在长。一次只挑一批页面改，改完等几周看效果；隔一阵发一批外链。", [improve, outreach, index]],
+  ),
+  tool: states(
+    ["做到自己能用。换一个空目录按 README 能跑通，就进到迭代。", [release]],
+    ["已经在用，还在改。记下不顺手的地方，攒够了改一版。", [scope, release]],
+  ),
+  // 没有终点，只能由你结束
+  ongoing: states(["刚起步，先定一件能做完的事。", [begin]], ["一直做下去，没有终点。每次只定一件能做完的事。", [begin]]),
   // 哪种都不像，但做得完
-  other: [
-    { id: "active", name: "进行", means: "说不清属于哪种，但做得完。做完就完结。", quiet: QUIET, propose: begin, moves: [{ on: "finished", label: "已完成", to: "completed" }, drop] },
-    completed, dropped,
-  ],
+  other: states(["说不清属于哪种，但做得完。做完就完结。", [begin], "进行"], ["做成过一次了，还在往下加。", [begin]]),
 };
+/** 第一版刚出来，先提议这件 */
+export const SHIPPED: Partial<Record<Kind, Draft>> = { site: index };
+/** 你说了出问题，马上开始的那件 */
+export const REPAIR: Partial<Record<Kind, Draft>> = {
+  app: { say: "修复 {name} 的问题并重新提交", done: "新版已提交审核", awaits: "review" },
+  site: { say: "修复 {name} 的线上问题", done: "线上恢复正常" },
+  tool: { say: "修复 {name} 的问题并发布", done: "问题不再出现，新版已发布" },
+};
+/** 说到“提交了”“上线了一批”，手上却没有这件时，照它补记一件 */
+export const SENT: Partial<Record<Kind, Draft & { awaits: Awaits }>> = { app: { ...submit, awaits: "review" }, site: { ...improve, awaits: "effect" } };
 
-export const stageOf = (kind: Kind, id: string): Stage => {
-  const s = LIFECYCLES[kind].find((x) => x.id === id);
-  if (!s) throw new Error(`${kind} 没有「${id}」这个阶段`);
+export const stateOf = (kind: Kind, id: State): StateInfo => {
+  const s = STATES[kind].find((x) => x.id === id);
+  if (!s) throw new Error(`没有「${id}」这个状态`);
   return s;
 };
-export const firstStage = (kind: Kind) => LIFECYCLES[kind][0]!.id;
+export const firstState = (kind: Kind): State => (kind === "ongoing" ? "iterate" : "build");
+/** 还在动的三个。暂停和结束以后，恢复到其中一个 */
+export const WORKING: readonly State[] = ["build", "iterate", "care"];
+export const isEnd = (s: State): s is "completed" | "dropped" => s === "completed" || s === "dropped";

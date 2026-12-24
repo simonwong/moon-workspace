@@ -1,6 +1,6 @@
 import { parseWhen, toDay } from "./dates";
-import { type Kind, type Move, stageOf } from "./lifecycle";
-import { type Op, type Priority, type Project, type Task, type Workbench, isEnded, isLive, underwayOf } from "./model";
+import { AWAITS, type Awaits, type Kind, REPAIR, SENT, type State } from "./lifecycle";
+import { type Op, type Priority, type Project, type Task, type Workbench, backTo, isAwaiting, isEnded, isLive, isPaused, tasksOf, underwayOf } from "./model";
 
 /** 听懂一句话，变成一个操作。只认几种固定说法，听不懂就原样记下来 */
 export interface Heard {
@@ -17,8 +17,8 @@ export function listen(wb: Workbench, raw: string, now: Date, about?: string): H
     const name = SPACE.exec(text)?.[1];
     if (name) return { op: { do: "space", name, text } };
   }
-  // 点了名又说到阶段变化的项目。说了两个就分不清先改哪个；只有一个，话里再提到别的也是说它
-  const moved = Object.values(wb.projects).filter((x) => !isEnded(x) && squash(x.name).length > 1 && mentions(text, [x.name, ...(x.aliases ?? [])]) && heardMove(x, text, []));
+  // 点了名又说到进展的项目。说了两个就分不清先改哪个；只有一个，话里再提到别的也是说它
+  const moved = Object.values(wb.projects).filter((x) => !isEnded(x) && squash(x.name).length > 1 && mentions(text, [x.name, ...(x.aliases ?? [])]) && heardNews(wb, x, text, []));
   if (moved.length > 1) return { op: note(about ?? moved[0]!.id, text, "一句里说了两个项目，分开说才会照着改") };
   if (moved[0] && moved[0].id !== about) return onProject(wb, moved[0], "", text, now, false);
   const hit = about ? { id: about, word: "" } : findMention(wb, text);
@@ -65,8 +65,8 @@ export function findMention(wb: Workbench, text: string, least = 1): { id: strin
   };
   for (const p of Object.values(wb.projects)) {
     if (isEnded(p)) continue;
-    // 光说“审核”也知道是它，但得是这句话开头说的
-    const topic = stageOf(p.kind, p.stage).waits?.about;
+    // 在等审核的，光说“审核”也知道是它，但得是这句话开头说的
+    const topic = resultsOf(wb, p).some((t) => t.awaits === "review") ? "审核" : undefined;
     const lead = squash(text).replace(/^(?:商店|苹果|谷歌|app)+/, "");
     offer(p.id, p.spaceId, [p.name, ...(p.aliases ?? []), topic && lead.startsWith(topic) ? topic : undefined]);
   }
@@ -109,27 +109,76 @@ const FILLER = new RegExp(`^(?:已经?|都|终于|又|再次?|也|还是?|就|�
 const TAIL = /(?:了|啦|咯|掉|回来|来|严重|频繁|好几次|一版|一轮|一下|的|[「」“”"])$/;
 const strip = (s: string, by: RegExp) => { for (let was = ""; was !== s; ) { was = s; s = s.replace(by, ""); } return s; };
 
-/** 说到了哪个阶段事件。得是一小句里除了名字和虚词只剩那个词，“提交了截图”“竞品上架了”都不算 */
-function heardMove(p: Project, text: string, names: (string | undefined)[]): Move | undefined {
+const BROKEN = ["闪退", "崩溃", "打不开", "用不了", "挂了", "报错"];
+const CARE = ["转维护", "先维护", "转入维护"];
+/** 各类型怎么说这几件事。out 是第一版出来了，sent 是又发了一次、要等结果 */
+const SAID: Record<Kind, { out?: string[]; sent?: string[]; iterate?: string[]; care?: string[]; completed?: string[]; dropped?: string[] }> = {
+  app: { out: ["上架了", "过审了"], sent: ["提交了", "提审了", "送审了", "提交上架", "提交审核"], iterate: ["迭代", "下一版"], care: CARE, completed: ["下架"] },
+  site: { out: ["上线了"], sent: ["上线了", "发布了", "推上去了"], iterate: ["迭代", "继续改"], care: CARE, completed: ["关站", "关掉"] },
+  tool: { out: ["能用了", "发布了"], iterate: ["迭代", "改一版", "不稳定"], care: [...CARE, "稳定", "够用"], dropped: ["没在用"] },
+  ongoing: { iterate: ["继续"], care: CARE },
+  other: { care: CARE },
+};
+/** 等的结果怎么说 */
+const RESULT: Record<Awaits, { yes: string[]; no: string[]; still?: string[]; back?: string[] }> = {
+  review: { yes: ["过了", "通过", "上架了", "过审了"], no: ["被拒", "拒了", "打回", "没过", "没通过", "没有通过", "不通过", "不予通过", "未通过", "驳回", "rejected"], still: ["还在等", "仍在等"], back: ["撤回"] },
+  index: { yes: ["收录了", "能搜到"], no: ["没收录", "搜不到"] },
+  effect: { yes: ["有效果", "涨了"], no: ["没效果", "没用"] },
+};
+/** 已经交出去、在等结果的 */
+const resultsOf = (wb: Workbench, p: Project) => tasksOf(wb, p.id).filter(isAwaiting);
+
+/** 这个项目眼下听得懂的进展：说到哪几个词，就做什么 */
+function newsOf(wb: Workbench, p: Project): { words: string[]; op: Op; /** 由你决定的 */ chosen?: true }[] {
+  const said = SAID[p.kind];
+  const set = (state: State): Op => ({ do: "set-state", id: p.id, state });
+  const waiting = resultsOf(wb, p);
+  const send = SENT[p.kind];
+  const sent = (): Op[] => {
+    if (!send || p.state === "paused" || waiting.some((t) => t.awaits === send.awaits)) return [];
+    const { on, days } = AWAITS[send.awaits];
+    const t = tasksOf(wb, p.id).find((x) => isLive(x) && x.awaits === send.awaits);
+    return [t ? { do: "finish", id: t.id } : { do: "task", spaceId: p.spaceId, projectId: p.id, draft: send, wait: { on, days } }];
+  };
+  const [building, using] = [p.state === "build", p.state === "iterate" || p.state === "care"];
+  return [
+    ...waiting.flatMap((t) => {
+      const r = RESULT[t.awaits!];
+      return [
+        { words: r.yes, op: { do: "finish", id: t.id } as Op }, { words: r.no, op: { do: "arrived", id: t.id } as Op },
+        { words: r.still ?? [], op: { do: "wait", id: t.id, on: t.wait!.on, days: AWAITS[t.awaits!].days } as Op }, { words: r.back ?? [], op: { do: "defer", id: t.id } as Op },
+      ];
+    }),
+    ...(building ? [{ words: said.out ?? [], op: set("iterate") }] : []),
+    // 站点第一次上线不算“又上线了一批”
+    ...(using || (building && p.kind === "app") ? sent().map((op) => ({ words: said.sent ?? [], op })) : []),
+    ...(using && REPAIR[p.kind] ? [{ words: BROKEN, op: { do: "task", spaceId: p.spaceId, projectId: p.id, draft: { ...REPAIR[p.kind]!, priority: "urgent" }, later: false } as Op }] : []),
+    ...(p.state !== "iterate" ? [{ words: said.iterate ?? [], op: set("iterate"), chosen: true as const }] : []),
+    ...(p.state !== "care" ? [{ words: said.care ?? [], op: set("care"), chosen: true as const }] : []),
+    ...(using ? [{ words: said.completed ?? [], op: set("completed") }, { words: said.dropped ?? [], op: set("dropped") }] : []),
+  ];
+}
+
+/** 说到了哪样进展。得是一小句里除了名字和虚词只剩那个词，“提交了截图”“竞品上架了”都不算 */
+function heardNews(wb: Workbench, p: Project, text: string, names: (string | undefined)[]): Op | undefined {
   if (/其实/.test(text) || ASKING.test(flat(text).replace(/没有通过$/, ""))) return undefined;
-  const stage = stageOf(p.kind, p.stage);
-  const known = [p.name, ...(p.aliases ?? []), ...names, stage.waits?.about].flatMap((n) => (n ? [squash(n)] : [])).sort((a, b) => b.length - a.length);
-  let best: { m: Move; n: number } | undefined;
+  const known = [p.name, ...(p.aliases ?? []), ...names, ...(resultsOf(wb, p).some((t) => t.awaits === "review") ? ["审核"] : [])].flatMap((n) => (n ? [squash(n)] : [])).sort((a, b) => b.length - a.length);
+  const news = newsOf(wb, p);
+  let best: { op: Op; n: number } | undefined;
   for (const part of squash(text).split(/[，,。！!；;、~]|但是|不过/)) {
     let left = part;
     for (const n of known) left = left.replace(n, "");
-    for (const m of stage.moves) {
-      // 由你决定的事，说“先维护着吧”也算；已经发生的事说“吧”是在猜
-      const chosen = ["steady", "iterate", "resume"].includes(m.on);
-      for (const w of m.said ?? []) {
+    for (const m of news) {
+      for (const w of m.words) {
         const at = left.lastIndexOf(w);
         if (at < 0 || (best && best.n >= w.length)) continue;
-        const after = chosen ? left.slice(at + w.length).replace(/着?吧$/, "") : left.slice(at + w.length);
-        if (!strip(after, TAIL) && !strip(left.slice(0, at), FILLER)) best = { m, n: w.length };
+        // 由你决定的事，说“先维护着吧”也算；已经发生的事说“吧”是在猜
+        const after = m.chosen ? left.slice(at + w.length).replace(/着?吧$/, "") : left.slice(at + w.length);
+        if (!strip(after, TAIL) && !strip(left.slice(0, at), FILLER)) best = { op: m.op, n: w.length };
       }
     }
   }
-  return best?.m;
+  return best && ({ ...best.op, text } as Op);
 }
 
 const HELLO = /^(?:你好|您好|hi|hello|嗨|在吗|谢谢.{0,2}|多谢|感谢|哈+|嗯+|哦+|好的?|好吧|行|可以|知道了|收到|早|早上好|晚上好|晚安|再见|辛苦了?|test|测试|\d+|[^\p{L}\p{N}]+)$/iu;
@@ -148,10 +197,10 @@ function onProject(wb: Workbench, p: Project, word: string, text: string, now: D
   if (isEnded(p)) return { op: note(p.id, text) };
   const underway = underwayOf(wb, p.id, toDay(now));
   const left = core(text, [word, p.name]);
-  if (p.paused && /^(?:重新|继续)?(?:恢复|开始|继续|捡起来)(?:做|了)*$/.test(left)) return { op: { do: "resume", id: p.id, text } };
+  if (isPaused(p) && /^(?:重新|继续)?(?:恢复|开始|继续|捡起来)(?:做|了)*$/.test(left)) return { op: { do: "set-state", id: p.id, state: backTo(p), text } };
   const task = (say: string, later?: boolean): Op => ({ do: "task", spaceId: p.spaceId, projectId: p.id, draft: timed(say, now), text, later });
-  const m = heardMove(p, text, [word]);
-  if (m) return { op: { do: "happen", id: p.id, on: m.on, text } };
+  const news = heardNews(wb, p, text, [word]);
+  if (news) return { op: news };
   // 手上不止一件时，只说“做完了”分不清是哪件，就只记录
   const done = DONE.test(left) ? (underway.length === 1 ? underway[0]!.id : undefined) : finished(wb, text, underway, [word, p.name]);
   if (done) return { op: { do: "finish", id: done, text } };
@@ -159,8 +208,8 @@ function onProject(wb: Workbench, p: Project, word: string, text: string, now: D
   // 说的是项目，指它手上最前面那件
   const lead = underway.length > 0 && heardLead(p.id, left, text, now);
   if (lead) return { op: lead };
-  if (STOP.test(left)) return { op: { do: "pause", id: p.id, text } };
-  if (END.test(left)) return { op: { do: "end", id: p.id, how: "dropped", text } };
+  if (STOP.test(left)) return { op: { do: "set-state", id: p.id, state: "paused", text } };
+  if (END.test(left)) return { op: { do: "set-state", id: p.id, state: "dropped", text } };
 
   const [, before = "", into] = /^(.*?)(?:移到|放到|归到|归入|挪到)\s*[「“]?(.+?)[」”]?(?:空间|领域)?(?:里|去)?[。！]?$/.exec(text) ?? [];
   // “雨声的广告放到工作里”挪的是广告，不是项目
@@ -176,7 +225,7 @@ function onProject(wb: Workbench, p: Project, word: string, text: string, now: D
   const why = idle(text);
   if (why !== null) return { op: note(p.id, text, why) };
   // 正问着下一步，直接说的就是下一步
-  if (direct && !underway.length && !p.paused && !stageOf(p.kind, p.stage).waits) return { op: task(text) };
+  if (direct && !underway.length && (p.state === "build" || p.state === "iterate") && !resultsOf(wb, p).length) return { op: task(text) };
   return { op: note(p.id, text), asTask: task(text) };
 }
 
@@ -200,8 +249,8 @@ function onTask(wb: Workbench, t: Task, word: string, text: string, now: Date): 
   const p = t.projectId ? wb.projects[t.projectId] : undefined;
   if (!isLive(t)) return { op: note(t.id, text) };
   const left = core(text, [word, t.say, p?.name, ...(t.aliases ?? [])]);
-  const m = p && !isEnded(p) && heardMove(p, text, [word, t.say]);
-  if (m) return { op: { do: "happen", id: p.id, on: m.on, text } };
+  const news = p && !isEnded(p) && heardNews(wb, p, text, [word, t.say]);
+  if (news) return { op: news };
   const off = /^(?:不用|不|别)(.{0,2}?)了?$/.exec(left)?.[1];
   if (DONE.test(left)) return { op: { do: "finish", id: t.id, text } };
   if (END.test(left) || (off !== undefined && (!off ? /了$/.test(left) : off !== "急" && t.say.includes(off)))) return { op: { do: "drop-task", id: t.id, text } };

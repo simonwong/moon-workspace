@@ -1,9 +1,9 @@
 import { test as run, expect } from "bun:test";
 import * as fc from "fast-check";
 import { addDays, toDay } from "../src/domain/dates";
-import { type Draft, type Kind, LIFECYCLES, stageOf } from "../src/domain/lifecycle";
+import { type Draft, type Kind, AWAITS, KINDS, STATES, type State, isEnd } from "../src/domain/lifecycle";
 import { listen } from "../src/domain/listen";
-import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, memoriesOf, inTurn, isOverdue, nextOf, tasksOf, turnOf, underwayOf, heft } from "../src/domain/model";
+import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, isPaused, memoriesOf, inTurn, isOverdue, nextOf, tasksOf, turnOf, underwayOf, heft } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
 import { seed } from "../src/domain/seed";
 import { homeOf, isFolded, reviewOf, todayOf } from "../src/domain/view";
@@ -13,21 +13,21 @@ const RUNS = Number(process.env.RUNS ?? 500);
 const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number) as [number, number];
 let nth = 0;
 const test = (name: string, fn: () => void, ms?: number) => { if (nth++ % parts === part - 1) run(name, fn, ms); };
-const kinds = Object.keys(LIFECYCLES) as Kind[];
-const events = [...new Set(Object.values(LIFECYCLES).flat().flatMap((s) => s.moves.map((m) => m.on)))];
+const kinds = Object.keys(KINDS) as Kind[];
+const all = STATES.app.map((s) => s.id);
 const text = fc.string({ minLength: 1, maxLength: 12 });
 const n = fc.nat(40);
-const draft: fc.Arbitrary<Draft> = fc.record({ say: text, done: text, fires: fc.option(fc.constantFrom(...events), { nil: undefined }) });
+const draft: fc.Arbitrary<Draft> = fc.record({ say: text, done: text, awaits: fc.option(fc.constantFrom(...(Object.keys(AWAITS) as (keyof typeof AWAITS)[])), { nil: undefined }), ships: fc.option(fc.constant(true as const), { nil: undefined }) });
 const phrases = ["做完了", "先停一停", "不做了", "等小王回复", "提交了", "被拒了", "上线了", "恢复", "接下来做首页", "审核过了", "加一个学习空间", "归到自媒体", "买机票", "想学画画", "做一个记账 APP", "持续练字", "闪退了"];
 
 /** 随机操作只带序号，执行时才落到当时存在的对象上，这样大多数操作真的会生效 */
-type Raw = { k: string; a: number; b: number; t: string; d: Draft; on: string; kind: Kind };
+type Raw = { k: string; a: number; b: number; t: string; d: Draft; to: State; kind: Kind };
 const KS = [
-  "space", "rename-space", "set-background", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-links", "set-kind", "rank-project", "note-stage", "then", "then",
-  "task", "task", "loose", "later", "force", "edit-task", "assign", "note", "accept", "accept", "decline", "defer", "drop-task", "arrived", "finish", "finish", "finish",
-  "wait", "happen", "happen", "happen", "set-stage", "pause", "resume", "keep", "reopen", "end", "move-space", "lead", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
+  "space", "rename-space", "set-background", "space-up", "merge-space", "remove-space", "area", "rename-area", "drop-area", "project", "project", "edit-project", "set-links", "set-kind", "rank-project", "note-state", "then", "then",
+  "task", "task", "sent", "loose", "later", "force", "edit-task", "assign", "note", "accept", "accept", "decline", "defer", "drop-task", "arrived", "finish", "finish", "finish",
+  "wait", "set-state", "set-state", "set-state", "pause", "keep", "reopen", "move-space", "lead", "remember", "remember", "edit-memory", "forget", "speak", "speak", "undo", "undo",
 ];
-const raw: fc.Arbitrary<Raw> = fc.record({ k: fc.constantFrom(...KS), a: n, b: n, t: text, d: draft, on: fc.constantFrom(...events), kind: fc.constantFrom(...kinds) });
+const raw: fc.Arbitrary<Raw> = fc.record({ k: fc.constantFrom(...KS), a: n, b: n, t: text, d: draft, to: fc.constantFrom(...all), kind: fc.constantFrom(...kinds) });
 const level = (i: number) => ([undefined, "high", "low", "urgent", "medium"] as const)[i % 5];
 const pick = <T extends { id: string }>(rows: T[], i: number) => rows[i % Math.max(rows.length, 1)]?.id ?? "none";
 
@@ -50,26 +50,26 @@ function toOp(wb: Workbench, r: Raw, now: string): Op {
     case "area": return { do: "area", spaceId, name: r.t, projectId: p };
     case "rename-area": return { do: "rename-area", id: pick(Object.values(wb.areas), r.a), name: r.t };
     case "drop-area": return { do: "drop-area", id: pick(Object.values(wb.areas), r.a) };
-    case "project": return { do: "project", spaceId, name: r.t, kind: r.kind, stage: LIFECYCLES[r.kind][r.b % LIFECYCLES[r.kind].length]!.id, text: r.t, first: r.b % 2 ? r.d : undefined, areaId: r.b % 3 ? undefined : Object.values(wb.areas).find((x) => x.spaceId === spaceId)?.id };
+    case "project": return { do: "project", spaceId, name: r.t, kind: r.kind, state: all[r.b % all.length], text: r.t, first: r.b % 2 ? r.d : undefined, areaId: r.b % 3 ? undefined : Object.values(wb.areas).find((x) => x.spaceId === spaceId)?.id };
     case "edit-project": return { do: "edit-project", id: p, patch: { goal: r.t, stop: r.t } };
     case "set-links": return { do: "edit-project", id: p, patch: { links: [{ url: `example.com/${encodeURIComponent(r.t)}` }], memo: `- **${r.t}**` } };
     case "set-kind": return { do: "edit-project", id: p, patch: { kind: r.kind } };
     case "rank-project": return { do: "edit-project", id: p, patch: { priority: level(r.b) } };
-    case "note-stage": { const s = pick(LIFECYCLES[r.kind], r.a); return { do: "note-stage", kind: r.kind, stage: s, text: r.b % 4 ? r.t : "" }; }
+    case "note-state": return { do: "note-state", kind: r.kind, state: r.to, text: r.b % 4 ? r.t : "" };
     case "then": return { do: "edit-task", id: t, patch: { then: r.t } };
     case "loose": return { do: "task", spaceId, draft: { ...r.d, when: due(r.b, now) }, text: r.t };
     case "task": case "later": case "force": return { do: "task", spaceId: q?.spaceId ?? spaceId, projectId: p, draft: { ...r.d, priority: level(r.b), when: due(r.a + r.b, now) }, text: r.t, later: r.k === "task" ? undefined : r.k === "later" };
+    case "sent": return { do: "task", spaceId: q?.spaceId ?? spaceId, projectId: p, draft: r.d, text: r.t, wait: { on: r.d.awaits ? AWAITS[r.d.awaits].on : r.t, days: r.b } };
     case "edit-task": return { do: "edit-task", id: t, patch: r.a % 5 === 4 ? { when: due(r.b, now) } : r.a % 2 ? { priority: level(r.a) } : { done: r.t, owner: "ai" } };
     case "assign": return { do: "assign", id: t, projectId: r.b % 4 ? p : undefined };
     case "note": return { do: "note", on: r.b % 2 ? p : t, text: r.t };
     case "accept": case "decline": case "arrived": return { do: r.k, id: t };
     case "defer": case "drop-task": case "finish": return { do: r.k, id: t, text: r.t };
     case "wait": return { do: "wait", id: t, on: r.t, days: r.b, text: r.t };
-    case "happen": { const moves = q ? LIFECYCLES[q.kind].find((s) => s.id === q.stage)!.moves : []; return { do: "happen", id: p, on: r.b % 5 && moves.length ? moves[r.b % moves.length]!.on : r.on, text: r.t }; }
-    case "set-stage": return { do: "set-stage", id: p, stage: q ? LIFECYCLES[q.kind][r.b % LIFECYCLES[q.kind].length]!.id : "none" };
-    case "pause": case "resume": case "keep": return { do: r.k, id: p, text: r.k === "keep" ? undefined : r.t };
-    case "reopen": return { do: "reopen", id: r.b % 2 ? p : pick(Object.values(wb.tasks).filter((x) => !isLive(x)), r.a), to: ([undefined, "candidate", "open"] as const)[r.a % 3] };
-    case "end": return { do: "end", id: p, how: r.b % 2 ? "completed" : "dropped", text: r.t };
+    case "set-state": return { do: "set-state", id: p, state: r.to, text: r.t };
+    case "pause": return { do: "set-state", id: p, state: "paused", text: r.t };
+    case "keep": return { do: "keep", id: t };
+    case "reopen": return { do: "reopen", id: pick(Object.values(wb.tasks).filter((x) => !isLive(x)), r.a), to: ([undefined, "candidate", "open"] as const)[r.a % 3] };
     case "move-space": return { do: "move-space", id: r.b % 2 ? p : t, spaceId };
     case "lead": return { do: "lead", id: r.b % 2 ? p : t, from: r.a % 3 ? undefined : addDays(toDay(new Date(now)), r.a % 5), high: r.a % 2 > 0 };
     case "remember": return { do: "remember", spaceId, text: r.t };
@@ -98,7 +98,7 @@ function walk(raws: Raw[], check: (prev: Workbench, next: Workbench, op: Op, now
     const op = toOp(wb, r, now);
     const { wb: next, refused } = apply(wb, op, now);
     if (!refused) count(`做成 ${op.do === "edit-project" && op.patch.kind && op.patch.kind !== wb.projects[op.id]!.kind ? "set-kind" : op.do === "edit-project" && op.patch.links ? "set-links" : op.do === "edit-project" && "priority" in op.patch ? "rank-project" : op.do === "edit-task" && op.patch.then ? "then" : op.do}`);
-    for (const p of Object.values(next.projects)) if (next.projects[p.id] !== wb.projects[p.id]) count(`走到 ${p.kind}/${p.stage}`);
+    for (const p of Object.values(next.projects)) if (next.projects[p.id] !== wb.projects[p.id]) count(`走到 ${p.kind}/${p.state}`);
     check(wb, next, op, now, refused);
     wb = next;
   });
@@ -110,7 +110,7 @@ const LONG = 300_000;
 test("原话不丢：说过的每一句都在，内容和时间不变", () =>
   prop((prev, next, op, now, refused) => {
     for (const [i, e] of prev.entries.entries()) expect(next.entries[i]).toMatchObject({ id: e.id, at: e.at, text: e.text });
-    const spoken = "text" in op && op.do !== "remember" && op.do !== "edit-memory" && op.do !== "note-stage" && op.text;
+    const spoken = "text" in op && op.do !== "remember" && op.do !== "edit-memory" && op.do !== "note-state" && op.text;
     if (!refused && spoken) expect(next.entries.at(-1)).toMatchObject({ text: spoken, at: now });
   }), LONG);
 
@@ -143,10 +143,10 @@ test("手上的事只会因为你动了它才离开：开始别的、别的有�
     if (op.do === "undo") return;
     const gone = Object.values(prev.tasks).filter((t) => t.state === "open" && next.tasks[t.id] && next.tasks[t.id]!.state !== "open");
     if (!gone.length) return;
-    // 换阶段、结束项目会一起收走；别的操作只动它自己
-    if (["happen", "end", "finish"].includes(op.do)) return;
+    // 结束项目、第一版出来，会一起收走；别的操作只动它自己
+    if (["set-state", "finish"].includes(op.do)) return;
     // 归入暂停着的项目，就跟着停下
-    if (op.do === "assign") expect(next.projects[op.projectId!]!.paused).toBe(true);
+    if (op.do === "assign") expect(isPaused(next.projects[op.projectId!])).toBe(true);
     else expect(["defer", "drop-task", "wait"]).toContain(op.do);
     expect(gone.map((t) => t.id)).toEqual(["id" in op ? op.id : ""]);
   }), LONG);
@@ -201,24 +201,34 @@ test("结束的项目不再生成任务，也没有任务挂着", () =>
     }
   }), LONG);
 
-test("等审核和维护时，不凭空冒出提议", () =>
+test("维护和暂停时，不凭空冒出提议", () =>
   prop((prev, next, op) => {
     if (op.do === "undo") return;
     for (const p of Object.values(next.projects)) {
-      if (!stageOf(p.kind, p.stage).waits?.hold) continue;
+      if (p.state !== "care" && p.state !== "paused") continue;
       const fresh = tasksOf(next, p.id).filter((t) => t.state === "proposed" && prev.tasks[t.id]?.state !== "proposed");
       expect(fresh).toEqual([]);
     }
   }), LONG);
 
-test("换了阶段，上一阶段的提议就作废", () =>
+test("换了状态，原来的提议就作废", () =>
   prop((prev, next, op) => {
     if (op.do === "undo") return;
     for (const p of Object.values(next.projects)) {
       const was = prev.projects[p.id];
-      if (!was || was.stage === p.stage) continue;
+      if (!was || was.state === p.state) continue;
       for (const t of tasksOf(prev, p.id)) if (t.state === "proposed" && !t.pooled) expect(next.tasks[t.id]?.state).not.toBe("proposed");
     }
+  }), LONG);
+
+test("结束时一起放弃的，重新开始就回到候选；换来换去不多不少", () =>
+  prop((prev, next, op) => {
+    if (op.do !== "set-state") return;
+    const [was, p] = [prev.projects[op.id], next.projects[op.id]];
+    if (!was || !p || isEnd(p.state) || !isEnded(was)) return;
+    const lost = tasksOf(prev, p.id).filter((t) => t.state === "dropped" && t.closedAt === was.since);
+    // 第一条可能马上又被提议
+    for (const t of lost) expect(["candidate", "proposed"]).toContain(next.tasks[t.id]!.state);
   }), LONG);
 
 test("提议要你点头：下一步只来自你的操作，不会自己冒出来", () =>
@@ -226,7 +236,7 @@ test("提议要你点头：下一步只来自你的操作，不会自己冒出�
     if (op.do === "undo") return;
     const fresh = Object.values(next.tasks).filter((t) => t.state === "open" && prev.tasks[t.id]?.state !== "open");
     if (!fresh.length) return;
-    const byYou = ["accept", "task", "project", "arrived", "reopen", "assign", "lead"].includes(op.do) || (op.do === "happen" && op.on === "broken") || fresh.every((t) => prev.tasks[t.from ?? ""]?.then === t.say);
+    const byYou = ["accept", "task", "project", "arrived", "reopen", "assign", "lead"].includes(op.do) || fresh.every((t) => prev.tasks[t.from ?? ""]?.then === t.say);
     expect(byYou).toBe(true);
     expect(fresh.length).toBe(1);
   }), LONG);
@@ -255,7 +265,7 @@ test("每次改动都能撤销，一路撤回最开始", () =>
 /** 项目停着，或者正到了回访、等人的日子，先不问任务 */
 const asksNow = (wb: Workbench, t: Workbench["tasks"][string], now: string) => {
   const p = wb.projects[t.projectId ?? ""];
-  return p ? !p.paused && !reviewOf(p, new Date(now)) && !tasksOf(wb, p.id).some((x) => x.state === "waiting" && x.wait!.until <= toDay(new Date(now))) : !isFolded(wb, t, new Date(now));
+  return p ? !isPaused(p) && !reviewOf(p, new Date(now)) && !tasksOf(wb, p.id).some((x) => x.state === "waiting" && x.wait!.until <= toDay(new Date(now))) : !isFolded(wb, t, new Date(now));
 };
 test("首页每个项目最多一格（有事要问你时，手上要紧的那件可以另占一格），最前面那件之外最多三格", () =>
   prop((_p, wb, _op, now) => {
@@ -299,7 +309,7 @@ test("首页的话一件不漏、不说两遍：每一格要么说到了，要�
       expect(t.mood === 0).toBe(!h.hero);
       expect(!!t.ask || t.first.length > 0).toBe(!!h.hero);
       // 今天到期、又能动手的，要么说到，要么已经说满了
-      const due = Object.values(wb.tasks).filter((x) => x.spaceId === s.id && x.state === "open" && x.when?.to === toDay(at) && !wb.projects[x.projectId ?? ""]?.paused && !lines.some((l) => l.ask && l.task === x));
+      const due = Object.values(wb.tasks).filter((x) => x.spaceId === s.id && x.state === "open" && x.when?.to === toDay(at) && !isPaused(wb.projects[x.projectId ?? ""]) && !lines.some((l) => l.ask && l.task === x));
       if (due.length) expect(said.some((x) => due.includes(x)) || said.filter((x) => heft(wb, x) > 1).length > 0).toBe(true);
     }
   }), LONG);
@@ -342,9 +352,9 @@ test("只写变化的行，读回来和写之前一样，撤销以后也一样",
   }), { numRuns: Math.ceil(RUNS / 10) }), LONG);
 
 // 每一份都查：这一份自己有没有走遍
-run("随机操作走到了每个阶段、每种操作，不是空转", () => {
+run("随机操作走到了每个状态、每种操作，不是空转", () => {
   if (process.env.SHOW) console.log(Object.entries(stats).sort().map(([k, v]) => `${k} ${v}`).join("\n"));
-  for (const kind of kinds) for (const s of LIFECYCLES[kind]) expect(stats[`走到 ${kind}/${s.id}`] ?? 0).toBeGreaterThan(20);
-  const ops = KS.map((k) => (["loose", "later", "force"].includes(k) ? "task" : k)).filter((k) => k !== "speak");
+  for (const kind of kinds) for (const s of all) expect(stats[`走到 ${kind}/${s}`] ?? 0).toBeGreaterThan(20);
+  const ops = KS.map((k) => (["loose", "later", "force", "sent"].includes(k) ? "task" : k === "pause" ? "set-state" : k)).filter((k) => k !== "speak");
   for (const k of ops) expect([k, (stats[`做成 ${k}`] ?? 0) > 10]).toEqual([k, true]);
 });

@@ -69,7 +69,7 @@ describe("照 AI 说的改", () => {
     expect(nextOf(r.wb, b.app)?.say).toBe("修闪退");
   });
   test("有一处做不成就都不做，并说明原因", () => {
-    expect(go({ do: "finish", id: b.hair }, { do: "event", id: b.app, event: "found" })).toEqual({ ok: false, why: "「甲应用」现在没有「found」这个事件，能用的是：submitted、released、drop" });
+    expect(go({ do: "finish", id: b.hair }, { do: "set_state", id: b.app, state: "submitted" as never })).toEqual({ ok: false, why: "没有「submitted」这个状态，有的是：build=开发、iterate=迭代、care=维护、paused=暂停、completed=完结、dropped=终止" });
     expect(go({ do: "add_task" })).toEqual({ ok: false, why: "缺少 say" });
   });
   test("别的空间的东西碰不到", () => {
@@ -102,7 +102,7 @@ test("做成了但和想的不完全一样，照实说", () => {
   expect(says(q.wb, { do: "lead", id: b.hair })).toBe("接下来先做「剪头发」");
   expect(says(q.wb, { do: "lead", id: b.app, from: "2026-12-23" })).toBe("12 月 23 日起先做「补上邮箱」");
   expect(says(q.wb, { do: "edit_task", id: b.hair, priority: "high" })).toBe("任务「剪头发」：优先级改为高，排在「补上邮箱」后面");
-  expect(says(run(q.wb, { do: "pause", id: b.app }), { do: "add_task", project: "甲应用", say: "截图", later: true })).toBe("甲应用：加候选任务「截图」，项目还暂停着");
+  expect(says(run(q.wb, { do: "set-state", id: b.app, state: "paused" }), { do: "add_task", project: "甲应用", say: "截图", later: true })).toBe("甲应用：加候选任务「截图」，项目还暂停着");
   expect(says(q.wb, { do: "add_task", project: "甲应用", say: "截图", later: false })).toBe("甲应用：开始「截图」，排在「补上邮箱」后面");
 });
 
@@ -149,20 +149,20 @@ describe("你能改的，AI 都能改", () => {
       ["三天内到日子", b.wb, { when: when("2026-12-23") }, "open"],
       ["还早", b.wb, { when: when("2027-01-20") }, "candidate"],
       ["要紧", b.wb, { priority: "high" }, "open"],
-      ["暂停着", run(idle, { do: "pause", id: b.app }), {}, "candidate"],
-      ["暂停着又要紧", run(idle, { do: "pause", id: b.app }), { priority: "urgent" }, "candidate"],
+      ["暂停着", run(idle, { do: "set-state", id: b.app, state: "paused" }), {}, "candidate"],
+      ["暂停着又要紧", run(idle, { do: "set-state", id: b.app, state: "paused" }), { priority: "urgent" }, "candidate"],
     ];
     for (const [name, wb, more, state] of cases) {
       const r = did(wb, { do: "add_task", project: "甲应用", say: "截图", ...more });
       const mine = run(wb, { do: "task", spaceId: b.mine, projectId: b.app, draft: { say: "截图", when: more.when, priority: more.priority as never } });
       for (const x of [r.wb, mine]) {
         expect([name, Object.values(x.tasks).find((t) => t.say === "截图")!.state]).toEqual([name, state]);
-        expect([name, !!x.projects[b.app]!.paused]).toEqual([name, name.startsWith("暂停")]);
+        expect([name, x.projects[b.app]!.state === "paused"]).toEqual([name, name.startsWith("暂停")]);
       }
       expect(r.says[0]).toContain(state === "open" ? "开始「截图」" : "加候选任务「截图」");
     }
     // 说了现在就做，才恢复
-    expect(did(cases[5]![1], { do: "add_task", project: "甲应用", say: "截图", later: false }).wb.projects[b.app]!.paused).toBeUndefined();
+    expect(did(cases[5]![1], { do: "add_task", project: "甲应用", say: "截图", later: false }).wb.projects[b.app]!.state).toBe("build");
   });
   test("AI 答到一半，你改了说明或背景，它的旧稿盖不掉", () => {
     const wb = run(b.wb, { do: "edit-project", id: b.app, patch: { memo: "旧的" } }, { do: "set-background", id: b.mine, background: "旧背景" });
@@ -235,11 +235,11 @@ describe("你能改的，AI 都能改", () => {
     expect(no).toContain("不能整段换掉");
     expect(no).not.toContain("白鲸");
   });
-  test("阶段的说明能改写，也能换回原来的；按名字指", () => {
-    const r = did(b.wb, { do: "note_stage", kind: "app", stage: "开发", text: "写到能给朋友装上" });
+  test("状态的说明能改写，也能换回原来的；按名字指", () => {
+    const r = did(b.wb, { do: "note_state", kind: "app", state: "开发" as never, text: "写到能给朋友装上" });
     expect(Object.values(r.wb.notes ?? {})).toEqual(["写到能给朋友装上"]);
-    expect(Object.values(did(r.wb, { do: "note_stage", kind: "app", stage: "开发" }).wb.notes ?? {})).toEqual([]);
-    expect(why(b.wb, { do: "note_stage", kind: "app", stage: "没有的" })).toContain("有的是");
+    expect(Object.values(did(r.wb, { do: "note_state", kind: "app", state: "开发" as never }).wb.notes ?? {})).toEqual([]);
+    expect(why(b.wb, { do: "note_state", kind: "app", state: "没有的" as never })).toContain("有的是");
   });
   test("空间：新建、改名、前移，人还留在说话的地方", () => {
     const r = did(b.wb, { do: "add_space", name: "副业" }, { do: "rename_space", name: "生活" }, { do: "space_up" });
@@ -300,7 +300,7 @@ describe("发给模型的内容", () => {
   test("只有当前空间的", () => {
     const text = brief(b.wb, b.wb.spaces[b.mine]!, b.app, now);
     expect(text).toContain("甲应用");
-    expect(text).toContain("submitted=已提交审核");
+    expect(text).toContain("状态「开发」");
     expect(text).toContain("补上邮箱");
     expect(text).not.toContain("机密");
     expect(text).not.toContain("「工作」");
@@ -455,10 +455,16 @@ function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean | ((wb
   return { end, conv, seen, counts, wb: () => wb, id: q.id };
 }
 
+test("状态写成中文名，结束也照样先列清单", () => {
+  const b = bench();
+  for (const state of ["dropped", "终止", "completed", "完结"]) expect([state, isBig(b.wb, b.mine, { do: "set_state", id: b.app, state: state as never })]).toEqual([state, true]);
+  for (const state of ["paused", "维护", "没有的"]) expect([state, isBig(b.wb, b.mine, { do: "set_state", id: b.app, state: state as never })]).toEqual([state, false]);
+});
+
 describe("和 Gemini 说话", () => {
   test("结束项目会连带放弃任务的，先列清单；没有剩下任务的直接结束", async () => {
     const b = bench();
-    const end = { do: "end", id: b.app, how: "dropped" };
+    const end = { do: "set_state", id: b.app, state: "dropped" };
     turns = [[call("change", end)], [call("change_many", { changes: [end] })], [{ text: "。" }]];
     const t = talk(b, "甲应用不做了", true);
     await t.end;
@@ -627,11 +633,11 @@ describe("和 Gemini 说话", () => {
   });
   test("拆开多次改也绕不过清单", async () => {
     const b = bench();
-    turns = [[call("change", { do: "finish", id: b.hair }), call("change", { do: "pause", id: b.app })], [{ text: "先这样。" }]];
+    turns = [[call("change", { do: "finish", id: b.hair }), call("change", { do: "set_state", id: b.app, state: "paused" })], [{ text: "先这样。" }]];
     const t = talk(b, "都弄了");
     await t.end;
     expect(t.wb().tasks[b.hair]!.state).toBe("done");
-    expect(t.wb().projects[b.app]!.paused).toBeUndefined();
+    expect(t.wb().projects[b.app]!.state).toBe("build");
   });
   test("采纳的清单已经过时：没有照做，也说清没有改动和为什么", async () => {
     const b = bench();

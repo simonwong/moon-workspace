@@ -1,7 +1,7 @@
 import { Ellipsis, FolderMinus, Pencil, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toDay } from "../domain/dates";
-import { type Kind, KINDS, stageOf } from "../domain/lifecycle";
+import { type Kind, KINDS, stateOf } from "../domain/lifecycle";
 import { type Space, type Task, type Workbench, activityOf, underwayOf } from "../domain/model";
 import { ACTIVITY, DENSITY, allOf, areasOf, lineOf } from "../domain/view";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
@@ -51,7 +51,7 @@ export function AllView({ wb, space, now, run, open }: { wb: Workbench; space: S
                     <Orb id={p.id} density={DENSITY[state]} />
                     <span data-clear="16" data-band>
                       <strong>{p.name}<Level task={p} /></strong>
-                      <small>{[stageOf(p.kind, p.stage).name, state !== "doing" && ACTIVITY[state], underway.length > 1 && `${underway.length} 件进行中`].filter(Boolean).join(" · ")}</small>
+                      <small>{[stateOf(p.kind, p.state).name, state !== "doing" && !(state === "waiting" && p.state === "care") && ACTIVITY[state], underway.length > 1 && `${underway.length} 件进行中`].filter(Boolean).join(" · ")}</small>
                       {now_ && <span>{now_}{underway[0] && <Level task={underway[0]} />}</span>}
                     </span>
                   </button>

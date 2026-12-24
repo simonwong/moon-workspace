@@ -6,10 +6,10 @@ import { inWindow } from "./window";
 
 /** 出了事也不能是一片白 */
 export async function trouble(url: string, ok: Check) {
-  // 数据里有页面看不懂的东西：阶段对不上
+  // 数据里有页面看不懂的东西：在等的任务没写等到哪天
   const data = sample();
-  const id = Object.keys(data.projects)[0]!;
-  const odd = { ...data, activeSpaceId: data.projects[id]!.spaceId, projects: { ...data.projects, [id]: { ...data.projects[id]!, stage: "没有这个阶段" } } };
+  const id = Object.keys(data.tasks).find((t) => data.tasks[t]!.projectId)!;
+  const odd = { ...data, activeSpaceId: data.tasks[id]!.spaceId, tasks: { ...data.tasks, [id]: { ...data.tasks[id]!, state: "waiting", wait: undefined } } };
   const broken = await browser(url, { data: odd });
   try {
     ok("页面出错时有说明", await broken.until("document.querySelector('.failed h1')?.textContent === '页面出错了'"));

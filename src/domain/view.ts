@@ -1,9 +1,9 @@
 import { addDays, daysBetween, dayText, mondayOf, toDay } from "./dates";
-import { type Kind, type Stage, LIFECYCLES, stageOf } from "./lifecycle";
+import { type Kind, type StateInfo, AWAITS, CARE_DAYS, QUIET_DAYS, WORKING, stateOf } from "./lifecycle";
 import {
   type Activity, type Entry, type Op, type Project, type Space, type Task, type Workbench,
   type Reason, type Turn,
-  activityOf, byAge, byPlan, heft, inTurn, isEnded, isLive, isOverdue, orderedIn, pickedAt, planOf, soon, spaceOf, tasksOf, turnOf, underwayOf, weight,
+  activityOf, byAge, byPlan, heft, inTurn, isAwaiting, isEnded, isLive, isOverdue, isPaused, orderedIn, pickedAt, planOf, soon, spaceOf, tasksOf, turnOf, underwayOf, weight,
 } from "./model";
 
 /** 只读：从存下来的数据算出界面要显示的东西，不改任何东西 */
@@ -52,10 +52,9 @@ const FEW = 4;
 /** 首页最多同时问几件，再多就成了一排问题 */
 const ASKS = 3;
 
-export const reviewDay = (p: Project): string | null => {
-  const w = stageOf(p.kind, p.stage).waits;
-  return w && !p.paused ? addDays(dayOf(p.since), w.days) : null;
-};
+/** 维护中的，哪天来问。说过“照旧”的，从那天重新算 */
+export const reviewDay = (p: Project): string | null =>
+  p.state === "care" ? addDays(dayOf(p.seen && p.seen > p.since ? p.seen : p.since), CARE_DAYS) : null;
 
 /** choices 是点开再选的，自己没有 op */
 export type Answer = { label: string; quiet?: boolean } & ({ op: Op; choices?: undefined } | { op?: undefined; choices: { label: string; op: Op }[] });
@@ -63,27 +62,39 @@ export interface Ask { say: string; note?: string; answers: Answer[] }
 /** 首页的一格：一个项目或一个独立任务。ask 是要你定的，task 是要你做的 */
 export interface Line { id: string; project?: Project; task?: Task; ask?: Ask; urgent?: boolean; /** 这个项目还有几件在进行，没露在这一格里 */ others?: number }
 
-const moveAnswers = (p: Project): Answer[] =>
-  stageOf(p.kind, p.stage).moves.map((m) => ({ label: m.label, op: { do: "happen", id: p.id, on: m.on } }));
+/** 暂停和结束以后，恢复到哪个 */
+export const backAnswers = (p: Project): Answer[] =>
+  WORKING.map((state) => ({ label: stateOf(p.kind, state).name, op: { do: "set-state", id: p.id, state } }));
 
 /** 到了回访的日子才返回 */
 export function reviewOf(p: Project, now: Date): Ask | null {
   const day = reviewDay(p);
   if (!day || toDay(now) < day) return null;
-  return { say: stageOf(p.kind, p.stage).waits!.ask, answers: moveAnswers(p) };
+  return {
+    say: "需要再迭代一轮吗？",
+    answers: [
+      { label: "保持现状", op: { do: "set-state", id: p.id, state: "care" } },
+      { label: "迭代", op: { do: "set-state", id: p.id, state: "iterate" } },
+      { label: "完结", op: { do: "set-state", id: p.id, state: "completed" }, quiet: true },
+    ],
+  };
 }
 
 export const candidatesOf = (wb: Workbench, projectId: string, now = new Date()) =>
   tasksOf(wb, projectId).filter((t) => t.state === "candidate").sort(byPlan(toDay(now)));
 
-function waitAsk(t: Task): Ask {
+/** 在等的那件，结果怎么样。没到日子也能先说 */
+export function waitAsk(t: Task): Ask {
   const { on } = t.wait!;
+  const known = isAwaiting(t) ? AWAITS[t.awaits!] : undefined;
+  const days = known?.days ?? 7;
   return {
     say: `${t.say}：${on}${/[\x21-\x7e]$/.test(on) ? " " : ""}有结果了吗？`,
     answers: [
-      { label: "有结果，继续", op: { do: "arrived", id: t.id } },
-      { label: "已完成", op: { do: "finish", id: t.id } },
-      { label: "再等一周", op: { do: "wait", id: t.id, on, days: 7 }, quiet: true },
+      ...(known
+        ? [{ label: known.yes, op: { do: "finish" as const, id: t.id } }, { label: known.no, op: { do: "arrived" as const, id: t.id } }]
+        : [{ label: "有结果，继续", op: { do: "arrived" as const, id: t.id } }, { label: "已完成", op: { do: "finish" as const, id: t.id } }]),
+      { label: days === 7 ? "再等一周" : days % 7 ? `再等 ${days} 天` : `再等 ${days / 7} 周`, op: { do: "wait", id: t.id, on, days }, quiet: true },
     ],
   };
 }
@@ -152,10 +163,10 @@ export const tipOf = (wb: Workbench, t: Task, today: string): string =>
 
 /** 项目里等人、等回访等到日子的那一问。过了日子的任务排在它后面问 */
 function arrivedOf(wb: Workbench, p: Project, now: Date): { task?: Task; ask: Ask } | null {
-  const review = reviewOf(p, now);
-  if (review) return { ask: review };
   const due = tasksOf(wb, p.id).filter((t) => t.state === "waiting" && t.wait!.until <= toDay(now)).sort(byPlan(toDay(now)))[0];
-  return due ? { task: due, ask: waitAsk(due) } : null;
+  if (due) return { task: due, ask: waitAsk(due) };
+  const review = reviewOf(p, now);
+  return review && { ask: review };
 }
 
 /** 一个项目此刻最该让你看到的一样东西。只是在等、已暂停、已结束的，没有。
@@ -171,17 +182,16 @@ export function lineOf(wb: Workbench, p: Project, now: Date, over: Task | null |
 
   if (over) return { ...base, task: over, ask: overdueAsk(over, now), urgent: true };
 
-  const pause: Answer = { label: "暂停项目", op: { do: "pause", id: p.id }, quiet: true };
+  const pause: Answer = { label: "暂停项目", op: { do: "set-state", id: p.id, state: "paused" }, quiet: true };
   const [next] = underway;
   const dated = mine.find((t) => dueSoon(t, now));
   if (dated && heft(wb, dated) >= heft(wb, next)) return { ...base, task: dated, ask: dueAsk(dated, now), urgent: true };
   if (next) {
     base.others--;
-    const { quiet } = stageOf(p.kind, p.stage);
     const days = quietDays(wb, p, now);
     // 标了高、日子就在眼前的，就是要做，不再问还做不做
-    if (quiet && days >= quiet && heft(wb, next) < 1 && !(next.when && daysBetween(next.when.to, toDay(now)) < quiet))
-      return { ...base, task: next, ask: { say: `${days} 天没有进展，还继续吗？`, answers: [{ label: "继续", op: { do: "keep", id: p.id } }, pause] } };
+    if (p.state === "build" && days >= QUIET_DAYS && heft(wb, next) < 1 && !(next.when && daysBetween(next.when.to, toDay(now)) < QUIET_DAYS))
+      return { ...base, task: next, ask: { say: `${days} 天没有进展，还继续吗？`, answers: [{ label: "继续", op: { do: "set-state", id: p.id, state: p.state } }, pause] } };
     return { ...base, task: next };
   }
   const proposed = mine.find((t) => t.state === "proposed");
@@ -221,7 +231,7 @@ export function homeOf(wb: Workbench, space: Space, now: Date, most = ASKS): Hom
   // 过了日子的，一次只问一件，不让首页变成一排问题
   const overdue = overdueIn(wb, Object.values(wb.tasks).filter((t) => {
     const p = wb.projects[t.projectId ?? ""];
-    return t.spaceId === space.id && !p?.paused && !(p && arrivedOf(wb, p, now)) && !isFolded(wb, t, now);
+    return t.spaceId === space.id && !isPaused(p) && !(p && arrivedOf(wb, p, now)) && !isFolded(wb, t, now);
   }), today);
   const over = overdue[0];
   const askOver = over && overdueAsk(over, now, overdue.length - 1);
@@ -246,7 +256,7 @@ export function homeOf(wb: Workbench, space: Space, now: Date, most = ASKS): Hom
     if (t.state === "waiting") return t.wait!.until <= today ? [{ id, task: t, ask: waitAsk(t), urgent: true }] : [];
     return t.state === "open" && !isFolded(wb, t, now) ? [{ id, task: t }] : [];
   });
-  // 没有任务的那格是在问项目的事，从它进入这个阶段排起
+  // 没有任务的那格是在问项目的事，从它换到这个状态排起
   const at = (l: Line): Turn => l.task ?? { id: l.id, projectId: l.id, at: l.project!.since };
   const compare = (a: Line, b: Line) => turn.compare(at(a), at(b));
   const due = (l: Line) => soon(l.task, today) > 1;
@@ -357,7 +367,7 @@ function moodOf(wb: Workbench, space: Space, now: Date, none: boolean): { mood: 
   }
   const back = orderedIn(wb, space.id).filter((id) => {
     const p = wb.projects[id];
-    return p ? !p.paused && !!arrivedOf(wb, p, now) : wb.tasks[id]!.state === "waiting" && wb.tasks[id]!.wait!.until <= today;
+    return p ? !isPaused(p) && !!arrivedOf(wb, p, now) : wb.tasks[id]!.state === "waiting" && wb.tasks[id]!.wait!.until <= today;
   }).length;
   const done = Object.values(wb.tasks).filter((t) => t.spaceId === space.id && t.state === "done" && t.closedAt && dayOf(t.closedAt) === today).length;
   const load = n.due + n.past + n.urgent + (n.next + back) / 2;
@@ -385,7 +395,7 @@ export function allOf(wb: Workbench, space: Space, now: Date): AllView {
   const ids = orderedIn(wb, space.id);
   const projects = ids.flatMap((id) => wb.projects[id] ?? []);
   const loose = ids.flatMap((id) => wb.tasks[id] ?? []).sort((a, b) => weight(b) - weight(a));
-  const going = projects.filter((p) => !p.paused);
+  const going = projects.filter((p) => !isPaused(p));
   const areas = areasOf(wb, space.id);
   return {
     groups: [
@@ -395,7 +405,7 @@ export function allOf(wb: Workbench, space: Space, now: Date): AllView {
     tasks: loose.filter((t) => t.state !== "candidate" && !isFolded(wb, t, now)),
     candidates: loose.filter((t) => t.state === "candidate"),
     folded: loose.filter((t) => isFolded(wb, t, now)),
-    paused: projects.filter((p) => p.paused),
+    paused: projects.filter(isPaused),
   };
 }
 export const areasOf = (wb: Workbench, spaceId: string) => Object.values(wb.areas).filter((a) => a.spaceId === spaceId).sort(byAge);
@@ -408,34 +418,26 @@ const unasked = (wb: Workbench, t: Task) => t.state === "declined" ||
 /** 已经结束的项目，和完成、放弃的任务，最近的在前。随项目一起结束的不单列 */
 export function endedIn(wb: Workbench, spaceId: string): { id: string; name: string; note: string; at: string }[] {
   return [
-    ...Object.values(wb.projects).filter((p) => p.spaceId === spaceId && isEnded(p)).map((p) => ({ id: p.id, name: p.name, note: `项目${stageOf(p.kind, p.stage).name}`, at: p.since })),
+    ...Object.values(wb.projects).filter((p) => p.spaceId === spaceId && isEnded(p)).map((p) => ({ id: p.id, name: p.name, note: `项目${stateOf(p.kind, p.state).name}`, at: p.since })),
     ...Object.values(wb.tasks)
       .filter((t) => t.spaceId === spaceId && (t.state === "done" || (t.state === "dropped" && !unasked(wb, t) && wb.projects[t.projectId ?? ""]?.since !== t.closedAt)))
       .map((t) => ({ id: t.id, name: t.say, note: `${(t.projectId && wb.projects[t.projectId]?.name) || "独立任务"}${t.state === "dropped" ? "，已放弃" : ""}`, at: t.closedAt! })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** 一个阶段的说明：你改写过就用你的 */
-export const meansOf = (wb: Workbench, kind: Kind, s: Stage) => wb.notes[`${kind}.${s.id}`] ?? s.means;
+/** 一个状态的说明：你改写过就用你的 */
+export const meansOf = (wb: Workbench, kind: Kind, s: StateInfo) => wb.notes[`${kind}.${s.id}`] ?? s.means;
 
-export interface StageMark { stage: Stage; state: "past" | "now" | "ahead"; note: string }
-/** 生命周期上的每一站。已经结束的只列走过的，没走到的不算完成 */
-export function pathOf(p: Project): StageMark[] {
-  const stages = LIFECYCLES[p.kind].filter((s) => s.id === p.stage || (isEnded(p) ? p.visits.some((v) => v.stage === s.id) : !s.end));
-  const at = stages.findIndex((s) => s.id === p.stage);
-  return stages.map((stage, i) => {
-    const visit = p.visits.filter((v) => v.stage === stage.id).at(-1);
-    // 走回前面的阶段时，后面的重新算作还没到
-    const state = i === at ? "now" : i < at ? "past" : "ahead";
-    const review = state === "now" ? reviewDay(p) : null;
-    const note = review ? `${dayText(review)}回访` : state === "ahead" ? (stage.hint ?? "") : visit ? (visit.note ?? `${dayText(dayOf(visit.at))}起`) : "";
-    return { stage, state, note };
-  });
+/** 现在这个状态是从哪天起的；维护中的说哪天来问 */
+export function sinceOf(p: Project, now: Date): string {
+  const review = reviewDay(p);
+  return review ? `${dayText(review, now)}回访` : p.visits.at(-1)?.note ?? `${dayText(dayOf(p.since), now)}起`;
 }
 
 /** 圆点的疏密：越密，越有动静 */
 export const DENSITY: Record<Activity, number> = { doing: 1, deciding: 0.5, waiting: 0.3, paused: 0.06, ended: 0.06 };
 
+/** 状态之外，手上眼下有没有在动 */
 export const ACTIVITY: Record<Activity, string> = { doing: "推进中", waiting: "等待中", deciding: "待决定", paused: "已暂停", ended: "已结束" };
 
 export function deadline(t: Task, now: Date): string {

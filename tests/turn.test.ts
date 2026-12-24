@@ -125,10 +125,10 @@ describe("先做这件", () => {
     expect(top(back, 3)[0]).toBe("甲");
   });
   test("急事是“紧急”：说闪退了、AI 记的急事都直接开始，排在高前面；都紧急，先来的在前", () => {
-    let wb = act(start(), { do: "project", spaceId: start().activeSpaceId, name: "雨声", kind: "app", stage: "review" });
+    let wb = act(start(), { do: "project", spaceId: start().activeSpaceId, name: "雨声", kind: "app", state: "iterate" });
     const p = Object.values(wb.projects)[0]!.id;
     wb = level(add(wb, "甲"), "甲", "high");
-    wb = act(act(wb, { do: "happen", id: p, on: "approved" }, 1), { do: "happen", id: p, on: "broken" }, 2);
+    wb = act(wb, listen(wb, "雨声闪退了", day(2)).op, 2);
     expect(home(wb, 2).hero!.project?.name).toBe("雨声");
     const q = ask(wb, wb.activeSpaceId, "服务器挂了", day(3).toISOString());
     const r = plan(q.wb, wb.activeSpaceId, q.id, [{ do: "add_task", say: "把服务器救回来", priority: "urgent" }] as Change[], day(3).toISOString());
@@ -226,7 +226,7 @@ describe("过了日子", () => {
     const line = lineOf(wb, wb.projects[p]!, day(7))!;
     expect([line.ask!.say, line.ask!.answers.map((a) => a.label)]).toEqual(["续域名：还做吗？", ["开始", "改日子", "不做了", "做完了"]]);
     expect(home(wb, 7).hero!.task!.say).toBe("网站第一件");
-    expect(home(act(wb, { do: "pause", id: p }, 7), 7).hero).toBeNull();
+    expect(home(act(wb, { do: "set-state", id: p, state: "paused" }, 7), 7).hero).toBeNull();
   });
   test("标高的占满了，要问的和今天到期的也各有一格", () => {
     let wb = late();

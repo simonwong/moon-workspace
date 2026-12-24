@@ -3,12 +3,12 @@ import { readPlan } from "../src/ai/arrange";
 import { type Change, plan } from "../src/ai/changes";
 import { benchLines, brief, homeLines } from "../src/ai/context";
 import { toDay } from "../src/domain/dates";
-import { LIFECYCLES } from "../src/domain/lifecycle";
+import { STATES } from "../src/domain/lifecycle";
 import { type Op, type Plan, type Workbench, MAX_BACKGROUND, MAX_NOTE, apply, ask, empty, tasksOf, turnOf, underwayOf, unseenOf } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
 import { homeOf, isFolded, meansOf, todayOf } from "../src/domain/view";
 
-/** 项目的优先级、做完以后、阶段的说明、AI 排的今天。时间都是给定的，从 2026-12-24 上午起 */
+/** 项目的优先级、做完以后、状态的说明、AI 排的今天。时间都是给定的，从 2026-12-24 上午起 */
 const day = (n: number) => new Date(new Date(2026, 11, 24, 10).getTime() + n * 86_400_000);
 const act = (wb: Workbench, op: Op, n = 0) => { const r = apply(wb, op, day(n).toISOString()); if (r.refused) throw new Error(r.tell); return r.wb; };
 const tell = (wb: Workbench, op: Op, n = 0) => apply(wb, op, day(n).toISOString()).tell;
@@ -91,7 +91,7 @@ describe("做完以后", () => {
     const wb = add(start(), "买木板", 0, { then: "钉架子" });
     expect(task(act(wb, { do: "drop-task", id: task(wb, "买木板").id }), "钉架子")).toBeUndefined();
     const p = project(start(), "甲");
-    expect(task(act(then(p.wb, "甲第一件", "接着的"), { do: "end", id: p.id, how: "completed" }, 1), "接着的")).toBeUndefined();
+    expect(task(act(then(p.wb, "甲第一件", "接着的"), { do: "set-state", id: p.id, state: "completed" }, 1), "接着的")).toBeUndefined();
   });
   test("点错了完成又恢复：没动过的那件一起收回，动过的留着，再做完也不会多出一件", () => {
     const wb = finish(add(start(), "买木板", 0, { then: "钉架子" }), "买木板");
@@ -109,11 +109,11 @@ describe("做完以后", () => {
   });
 });
 
-describe("阶段的说明", () => {
-  const care = LIFECYCLES.site.find((s) => s.id === "care")!;
-  const note = (text: string): Op => ({ do: "note-stage", kind: "site", stage: "care", text });
-  test("每个阶段都写着说明，也都放得下", () => {
-    for (const s of Object.values(LIFECYCLES).flat()) { expect(s.means).toBeTruthy(); expect(s.means.length).toBeLessThanOrEqual(MAX_NOTE); }
+describe("状态的说明", () => {
+  const care = STATES.site.find((s) => s.id === "care")!;
+  const note = (text: string): Op => ({ do: "note-state", kind: "site", state: "care", text });
+  test("每个状态都写着说明，也都放得下", () => {
+    for (const s of Object.values(STATES).flat()) { expect(s.means).toBeTruthy(); expect(s.means.length).toBeLessThanOrEqual(MAX_NOTE); }
   });
   test("改写以后存得下来，AI 看到的是改写的；清空或写回一样的，就用原来的", () => {
     const base = act(start(), { do: "project", spaceId: Object.keys(start().spaces)[0]!, name: "小站", kind: "site" });
@@ -126,9 +126,9 @@ describe("阶段的说明", () => {
     for (const text of ["  ", care.means]) expect(act(mine, note(text)).notes).toEqual({});
     expect(meansOf(act(mine, { do: "undo" }), "site", care)).toBe(care.means);
   });
-  test("太长的、没有的阶段不收", () => {
+  test("太长的、没有的状态不收", () => {
     expect(apply(start(), note("长".repeat(MAX_NOTE + 1)), day(0).toISOString()).refused).toBe(true);
-    expect(apply(start(), { do: "note-stage", kind: "site", stage: "没有", text: "x" }, day(0).toISOString()).refused).toBe(true);
+    expect(apply(start(), { do: "note-state", kind: "site", state: "没有" as never, text: "x" }, day(0).toISOString()).refused).toBe(true);
   });
   test("旧的数据里没有说明，照常打开", () => {
     const rows = diff(null, start()).put.filter((r) => r.id !== "notes");

@@ -26,7 +26,7 @@ export function sample(now = new Date()): Workbench {
   const blog = run(40, { do: "project", spaceId: home, areaId: solo, name: "读书笔记站", kind: "site", text: "把读书笔记放到网上", first: { say: "整理前十篇笔记" } });
   run(6, { do: "wait", id: nextOf(wb, blog)!.id, on: "朋友帮忙校对", days: 5, text: "前十篇发给朋友校对了" });
   const garden = run(45, { do: "project", spaceId: home, name: "阳台种菜", kind: "ongoing", text: "阳台想种点菜", first: { say: "买两袋营养土" } });
-  run(10, { do: "pause", id: garden, text: "太冷了，开春再说" });
+  run(10, { do: "set-state", id: garden, state: "paused", text: "太冷了，开春再说" });
   run(2, { do: "task", spaceId: home, draft: { say: "给自行车打气" }, text: "自行车没气了" });
   run(1, { do: "lead", id: app });
   return { ...wb, activeSpaceId: home };

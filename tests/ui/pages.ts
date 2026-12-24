@@ -66,7 +66,7 @@ async function create(page: Page, ok: Check) {
   await page.click("装书架");
   await page.until("document.querySelector('.chips')");
   await pick("类型", "站点");
-  ok("项目页能改类型，阶段跟着换", await page.until("document.querySelector('.path')?.textContent.includes('等收录')"));
+  ok("项目页能改类型，状态的叫法跟着换", await page.until("document.querySelector('[aria-label^=状态]')?.textContent === '开发'"));
   await pick("领域", "无");
   ok("项目页能移出领域", await page.until("document.querySelector('[aria-label^=领域]')?.textContent === '领域'"));
   await page.shot("示例-改类型");

@@ -925,12 +925,6 @@ time {
   line-height: 28px;
 }
 
-.project-top {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-10);
-}
-
 .project-name {
   display: flex;
   align-items: baseline;
@@ -966,6 +960,13 @@ time {
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-4);
+}
+
+.chips .since {
+  align-self: center;
+  margin-left: var(--space-1);
+  color: var(--fg-secondary);
+  font-size: var(--text-sm);
 }
 
 .chips .menu-anchor {
@@ -1033,51 +1034,6 @@ a.link:hover > span {
 
 .links .why {
   flex: 1 1 100%;
-}
-
-.project-path {
-  padding-top: var(--space-2);
-  text-align: right;
-}
-
-.path {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  color: var(--fg-tertiary);
-  line-height: 28px;
-  list-style: none;
-}
-
-.path li {
-  display: inline-flex;
-  align-items: center;
-}
-
-.path li > .pick {
-  margin: 0;
-}
-
-.path li > :is(span, .pick) {
-  padding: 0 var(--space-1);
-}
-
-.path [aria-current] {
-  color: var(--fg-primary);
-  font-weight: 600;
-}
-
-.path li > svg {
-  flex: none;
-  color: var(--fg-tertiary);
-}
-
-.project-path small {
-  display: block;
-  padding-right: calc(var(--control) + var(--space-1));
-  color: var(--fg-secondary);
-  font-size: var(--text-sm);
 }
 
 .cols {
@@ -1256,29 +1212,6 @@ input.add-task {
     padding-top: 80px;
   }
 
-  .project-top {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-
-  .project-path {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    order: -1;
-    padding: 0;
-    text-align: left;
-  }
-
-  .path {
-    justify-content: flex-start;
-    margin-left: calc(var(--space-1) * -1);
-  }
-
-  .project-path small {
-    padding: 0 0 0 var(--space-1);
-  }
-
   .cols {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-5) var(--space-6);
@@ -1389,12 +1322,6 @@ input.add-task {
 
 .nodes dd > span {
   display: block;
-}
-
-.nodes i {
-  margin: 0 var(--space-2);
-  color: var(--fg-tertiary);
-  font-style: normal;
 }
 
 @media (max-width: 960px) {

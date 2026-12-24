@@ -1,9 +1,10 @@
 import { type Saved, Service, type Snapshot } from "../mygo";
 import { type OldBench, migrate } from "./legacy";
 import { type Workbench, empty } from "./model";
-import { type Diff, diff, fromRows } from "./rows";
+import { type Diff, catchUp, diff, fromRows, isOld } from "./rows";
 import { sample } from "./sample";
 import { seed } from "./seed";
+import { type Bench4, upgrade } from "./upgrade";
 
 /** 存取只经过这里。窗口里存进本机的 SQLite；浏览器里预览时没有 Go，存在 localStorage */
 export interface Bench {
@@ -42,8 +43,16 @@ export function open(report: (t: Trouble | null) => void, anyway = false): Promi
 export async function openWith(db: Backend, first: { old: () => Workbench | null; fresh: () => Workbench }, report: (t: Trouble | null) => void, anyway = false): Promise<Bench> {
   let { rev, rows, waiting } = await db.load();
   let initial: Workbench;
-  if (rev > 0) initial = fromRows(rows);
-  else {
+  if (rev > 0) {
+    initial = fromRows(rows);
+    if (isOld(rows)) {
+      // 换过写法的马上存回去。整个库在换之前由 Go 另存了一份，见 store.go 的 keepOld
+      const d = catchUp(rows, initial);
+      const r = await db.save(rev, d.put, d.del);
+      if (r.conflict) return openWith(db, first, report, anyway);
+      rev = r.rev;
+    }
+  } else {
     if (waiting && !anyway) throw new Waiting(waiting);
     const old = first.old();
     initial = old ?? first.fresh();
@@ -119,9 +128,9 @@ const OLD_KEY = "workbench.v1";
 
 /** 用 SQLite 以前的数据。读走以后不删，留作底稿 */
 function local(): Workbench | null {
-  const now = read<Workbench>(KEY, (x) => x.version === 4 && Object.keys(x.spaces).length > 0);
+  const now = read<Workbench | Bench4>(KEY, (x) => (x.version === 4 || x.version === 5) && Object.keys(x.spaces).length > 0);
   // 记忆是后来加的，早先存的没有
-  if (now) return { ...empty(), ...now };
+  if (now) return now.version === 4 ? upgrade({ ...(empty() as unknown as Bench4), ...now }) : { ...empty(), ...now };
   const old = read<OldBench>(OLD_KEY, (x) => [1, 2, 3].includes(x.version) && x.spaces.length > 0);
   return old && migrate(old);
 }

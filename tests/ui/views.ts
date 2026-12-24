@@ -256,8 +256,8 @@ export async function views(url: string, ok: Check) {
       await click("完结");
       ok("状态里能完结", await until("document.querySelector('.cols h3').textContent === '项目已完结。'"));
       await cmd("z");
-      await click("Mindset");
-      ok("点生命周期旁边的图标，就到这个类型", await until(`${H1} === 'Mindset' && document.querySelector('.segmented [aria-pressed=true]').textContent === '站点'`));
+      await click("Mindset：");
+      ok("点状态旁边的图标，就到这个类型", await until(`${H1} === 'Mindset' && document.querySelector('.segmented [aria-pressed=true]').textContent === '站点'`));
     }),
     on(url, ok, "Mindset", null, async (page) => {
       const { ev, until, click, cmd } = page;
@@ -265,22 +265,22 @@ export async function views(url: string, ok: Check) {
       await click("Mindset");
       await until(`${H1} === 'Mindset'`);
       const node = (name: string) => `[...document.querySelectorAll('.nodes li')].find((l) => l.querySelector('h2').textContent === '${name}')`;
-      for (const [kind, first] of [["APP", "开发"], ["工具", "开发"], ["长期", "进行"], ["站点", "搭建"]] as const) {
+      for (const [kind, first] of [["APP", "开发"], ["工具", "开发"], ["长期", "开发"], ["站点", "开发"]] as const) {
         await click(kind);
-        ok(`${kind}从${first}开始，每一步都有说明`, (await until(`document.querySelector('.nodes h2').textContent === '${first}'`)) && (await ev("[...document.querySelectorAll('.nodes li')].every((l) => l.querySelector('.editable').textContent.length > 4)")));
+        ok(`${kind}从${first}开始，每个状态都有说明`, (await until(`document.querySelector('.nodes h2').textContent === '${first}'`)) && (await ev("[...document.querySelectorAll('.nodes li')].every((l) => l.querySelector('.editable').textContent.length > 4)")));
       }
-      ok("写着现在有哪些项目在这一步", await ev(`${node("改进")}.textContent.includes('候鸟地图')`));
-      const was = await ev<string>(`${node("改进")}.querySelector('.editable').textContent`);
-      await click("改进的说明");
+      ok("写着现在有哪些项目在这个状态", await ev(`${node("迭代")}.textContent.includes('候鸟地图')`));
+      const was = await ev<string>(`${node("迭代")}.querySelector('.editable').textContent`);
+      await click("迭代的说明");
       await ev("document.activeElement.select()");
       await page.type("一次只改一页，改完就停");
       await page.enter();
-      ok("说明能改写", await until(`${node("改进")}.querySelector('.editable').textContent === '一次只改一页，改完就停'`));
+      ok("说明能改写", await until(`${node("迭代")}.querySelector('.editable').textContent === '一次只改一页，改完就停'`));
       await page.shot("视图-Mindset");
       await click("换回原来的");
-      ok("换得回来", await until(`${node("改进")}.querySelector('.editable').textContent === ${JSON.stringify(was)}`));
+      ok("换得回来", await until(`${node("迭代")}.querySelector('.editable').textContent === ${JSON.stringify(was)}`));
       await cmd("z");
-      ok("也能撤销", await until(`${node("改进")}.querySelector('.editable').textContent === '一次只改一页，改完就停'`));
+      ok("也能撤销", await until(`${node("迭代")}.querySelector('.editable').textContent === '一次只改一页，改完就停'`));
       await page.open();
       ok("重开还在这一页，改的也在", (await until(`${H1} === 'Mindset'`)) && (await ev<string>("document.querySelector('.nodes').textContent")).includes("一次只改一页"));
     }),

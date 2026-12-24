@@ -14,7 +14,8 @@ function days(): Workbench {
   b.run(80, { do: "area", spaceId: home, name: "写作" });
   b.run(20, { do: "project", spaceId: home, name: "记账", kind: "tool", areaId: solo, first: { say: "定好分类" } });
   b.run(20, { do: "project", spaceId: home, name: "记账", kind: "site", first: { say: "写介绍" } });
-  b.run(5, { do: "project", spaceId: home, name: "相册", kind: "app", stage: "review" });
+  const album = b.run(5, { do: "project", spaceId: home, name: "相册", kind: "app" });
+  b.run(5, { do: "task", spaceId: home, projectId: album, draft: { say: "提交相册到商店审核", awaits: "review", ships: true }, wait: { on: "商店审核", days: 2 } });
   b.run(70, { do: "task", spaceId: home, draft: { say: "修台灯" } });
   b.run(2, { do: "task", spaceId: home, draft: { say: "买牛奶" } });
   b.run(1, { do: "task", spaceId: home, draft: { say: "寄快递" } });
@@ -207,7 +208,7 @@ export async function daily(url: string, ok: Check) {
       await click("相册");
       await click("更多操作");
       const items = await ev<string>("[...document.querySelectorAll('.menu [role^=menuitem]')].map((b) => b.textContent).join()");
-      ok(`已经是按钮的，菜单里不再列：${items}`, !items.includes("已通过") && items.includes("设定停止条件") && !items.includes("暂停"));
+      ok(`换状态不在菜单里，在“状态”那一栏：${items}`, !items.includes("维护") && items.includes("设定停止条件") && !items.includes("暂停"));
       await page.esc();
       await click("项目名称：");
       await ev("document.activeElement.select()");

@@ -47,7 +47,7 @@ describe("今天有多满", () => {
   test("暂停的项目里到期的不算", () => {
     let wb = act(start(), { do: "project", spaceId: "x1", name: "项目", kind: "other", first: { say: "甲", ...on(0) } }, -1);
     expect(now(wb).mood).toBe(2);
-    wb = act(wb, { do: "pause", id: Object.keys(wb.projects)[0]! });
+    wb = act(wb, { do: "set-state", id: Object.keys(wb.projects)[0]!, state: "paused" });
     expect(now(wb).mood).toBe(0);
   });
 });

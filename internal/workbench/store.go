@@ -17,8 +17,9 @@ import (
 // n 是写入的先后，原话和改动记录靠它排序。
 var tables = []string{"meta", "spaces", "areas", "projects", "tasks", "memories", "entries", "changes"}
 
-// schemaVersion 只在表本身变化时加一：2 加了 memories，3 加了 local。
-const schemaVersion = 3
+// schemaVersion 在表变了，或者行里的写法变了、旧程序会看错时加一：2 加了 memories，3 加了 local，
+// 4 的项目只剩一栏 state（行由前端换写，见 upgrade.ts；这里负责换以前整个另存一份，和让旧程序不打开）。
+const schemaVersion = 4
 
 // Row 是一行。Body 是 JSON。
 type Row struct {
