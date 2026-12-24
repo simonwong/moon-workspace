@@ -775,7 +775,8 @@ time {
   overflow-wrap: anywhere;
 }
 
-.advice[data-out] {
+.advice[data-out],
+.advice [data-out] {
   display: none;
 }
 

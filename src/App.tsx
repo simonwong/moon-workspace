@@ -6,7 +6,7 @@ import { toDay } from "./domain/dates";
 import { listen } from "./domain/listen";
 import { type Entry, type Op, type Workbench, answer as reply, apply, applyFor, ask, digest, memoriesOf, turnOf } from "./domain/model";
 import { type Bench, type Trouble, isTest } from "./domain/store";
-import { spacesOf, threadOf } from "./domain/view";
+import { isFolded, spacesOf, threadOf } from "./domain/view";
 import { Desk, events } from "./mygo";
 import { keptPlans, usePlan } from "./usePlan";
 import { type Place, type Route, isStill, keepPlace } from "./place";
@@ -425,6 +425,7 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
           <Background
             planner={planner}
             find={(p) => { const t = wb.tasks[p.id]; return t?.at === p.born ? t : undefined; }}
+            isTucked={(t) => isFolded(wb, t, now)}
             now={now}
             tidying={ai.squeezing === space.id}
             folded={wb.digests[space.id]?.count ?? 0}

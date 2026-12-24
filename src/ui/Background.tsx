@@ -1,6 +1,6 @@
 import { Check, Info } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Plan, Task } from "../domain/model";
+import type { Task } from "../domain/model";
 import { stamp } from "../domain/dates";
 import type { Planner } from "../usePlan";
 import { Button } from "./controls";
@@ -8,7 +8,9 @@ import { Button } from "./controls";
 interface Props {
   planner: Planner;
   /** 安排里的那一件，没了就是空的 */
-  find: (pick: Plan["picks"][number]) => Task | undefined;
+  find: (it: { id: string; born: string }) => Task | undefined;
+  /** 还收着没有，再提到就不算了 */
+  isTucked: (t: Task) => boolean;
   now: Date;
   /** 正在整理这个空间的对话 */
   tidying: boolean;
@@ -37,10 +39,14 @@ function Job({ name, running, why, state, action, children }: { name: string; ru
   );
 }
 
-/** 没人问的时候 AI 自己在做什么：排今天的先后，整理太长的对话 */
-export function Background({ planner, find, now, tidying, folded, stuck, onOpen, onContext }: Props) {
+/** 没人问的时候 AI 自己在做什么：排今天的先后，收起旧任务，整理太长的对话 */
+export function Background({ planner, find, isTucked, now, tidying, folded, stuck, onOpen, onContext }: Props) {
   const { plan, busy, can, failed } = planner;
-  const picks = plan?.picks.flatMap((p) => { const t = find(p); return t ? [{ ...p, t }] : []; }) ?? [];
+  const all = [...(plan?.picks ?? []), ...(plan?.folded ?? []).map((x) => ({ ...x, why: "" }))];
+  const rows = all.flatMap(({ id, born, why }) => {
+    const t = find({ id, born });
+    return t && (why || isTucked(t)) ? [{ id, why: why || "很久没动静，收起了", t }] : [];
+  });
   return (
     <div className="background" role="group" aria-label="后台">
       <Job
@@ -50,9 +56,9 @@ export function Background({ planner, find, now, tidying, folded, stuck, onOpen,
         state={busy ? "正在排，排好自己换上" : plan ? `${stamp(plan.at, now)} 排好的` : can ? "今天还没排" : "能做的不到两件，不用排"}
         action={can && <Button tone="ghost" disabled={busy} onClick={planner.again}>{plan || failed ? "重新排" : "现在排"}</Button>}
       >
-        {picks.length > 0 && (
+        {rows.length > 0 && (
           <ol data-old={busy || undefined}>
-            {picks.map(({ id, why, t }) => {
+            {rows.map(({ id, why, t }) => {
               const over = t.state === "done" || t.state === "dropped";
               return (
                 <li key={id} data-over={over || undefined}>

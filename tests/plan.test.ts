@@ -6,13 +6,13 @@ import { toDay } from "../src/domain/dates";
 import { LIFECYCLES } from "../src/domain/lifecycle";
 import { type Op, type Plan, type Workbench, MAX_NOTE, apply, ask, empty, tasksOf, turnOf, underwayOf } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
-import { homeOf, meansOf } from "../src/domain/view";
+import { homeOf, isFolded, meansOf } from "../src/domain/view";
 
 /** 项目的优先级、做完以后、阶段的说明、AI 排的今天。时间都是给定的，从 2026-12-24 上午起 */
 const day = (n: number) => new Date(new Date(2026, 11, 24, 10).getTime() + n * 86_400_000);
 const act = (wb: Workbench, op: Op, n = 0) => { const r = apply(wb, op, day(n).toISOString()); if (r.refused) throw new Error(r.tell); return r.wb; };
 const tell = (wb: Workbench, op: Op, n = 0) => apply(wb, op, day(n).toISOString()).tell;
-const start = () => act(empty(), { do: "space", name: "个人", max: 3, foldAfterDays: null }, -30);
+const start = () => act(empty(), { do: "space", name: "个人" }, -30);
 const task = (wb: Workbench, say: string) => Object.values(wb.tasks).find((t) => t.say === say)!;
 const add = (wb: Workbench, say: string, n = 0, more: Partial<Extract<Op, { do: "task" }>["draft"]> = {}, projectId?: string, later = false) =>
   act(wb, { do: "task", spaceId: wb.activeSpaceId, projectId, draft: { say, ...more }, later }, n);
@@ -173,7 +173,7 @@ describe("AI 排的今天", () => {
     const picks = ["甲", "乙", "丙"].map((s, i) => ({ id: task(wb, s).id, why: s, with: i < 2 ? true : "乱写" }));
     expect(readPlan(JSON.stringify({ picks }), wb, wb.spaces[wb.activeSpaceId]!, day(0)).picks.map((p) => p.with)).toEqual([undefined, true, undefined]);
   });
-  test("读它的回答：多写的字、方括号都认；编号不对的、别的空间的、重复的、没写理由的不要；最多比名额多一件", () => {
+  test("读它的回答：多写的字、方括号都认；编号不对的、别的空间的、重复的、没写理由的不要", () => {
     let wb = four();
     const mine = wb.activeSpaceId;
     wb = act(wb, { do: "space", name: "工作" });
@@ -181,10 +181,61 @@ describe("AI 排的今天", () => {
     const id = (say: string) => task(wb, say).id;
     const read = (picks: object[], around = "") => readPlan(`${around}${JSON.stringify({ picks })}${around}`, wb, wb.spaces[mine]!, day(0)).picks.map((p) => [wb.tasks[p.id]!.say, p.why]);
     expect(read([{ id: `[${id("乙")}]`, why: "**先送审**。" }, { id: "x999", why: "没有" }, { id: id("公司的事"), why: "别处的" }, { id: id("乙"), why: "又一次" }, { id: id("甲"), why: " " }, { id: id("丙"), why: `挡着 [${id("甲")}]` }], "\n```\n")).toEqual([["乙", "先送审"], ["丙", "挡着"]]);
-    const small = { ...wb.spaces[mine]!, max: 1 };
-    expect(readPlan(JSON.stringify({ picks: ["甲", "乙", "丙", "丁"].map((s) => ({ id: id(s), why: s })) }), wb, small, day(0)).picks.length).toBe(2);
     expect(read([{ id: id("甲"), why: "长".repeat(200) }])[0]![1]!.length).toBeLessThanOrEqual(61);
     for (const bad of ["排不出来", "{\"picks\":[]}", "{\"picks\":[{\"id\":\"x999\",\"why\":\"猜的\"}]}", "{\"a\":1}"]) expect(() => readPlan(bad, wb, wb.spaces[mine]!, day(0))).toThrow();
+  });
+});
+
+describe("AI 定几件、收哪件", () => {
+  const read = (wb: Workbench, say: object) => readPlan(JSON.stringify(say), wb, wb.spaces[wb.activeSpaceId]!, day(0));
+  const picks = (wb: Workbench, ...says: string[]) => says.map((s) => ({ id: task(wb, s).id, why: s }));
+  const shut = (wb: Workbench, say: string, n = 0) => isFolded(wb, task(wb, say), day(n));
+  /** 旧的两件 25 天没动静，新的一件刚加 */
+  const old = () => add(add(add(start(), "修台灯", -25), "学吉他", -25), "买牛奶", -1);
+  const told = (wb: Workbench, plan: Plan): Workbench => ({ ...wb, plans: { [wb.activeSpaceId]: plan } });
+
+  test("最多十件，少挑就照少的", () => {
+    const names = Array.from({ length: 12 }, (_, i) => `事 ${i + 1}`);
+    const wb = names.reduce((w, s) => add(w, s, -1), start());
+    expect(read(wb, { picks: picks(wb, ...names) }).picks.length).toBe(10);
+    expect(read(wb, { picks: picks(wb, "事 5", "事 2") }).picks.length).toBe(2);
+  });
+  test("没有 AI 的安排，满 20 天就收；它看过以后，照它的，没看过的先不收", () => {
+    const wb = old();
+    expect(["修台灯", "学吉他", "买牛奶"].map((s) => shut(wb, s))).toEqual([true, true, false]);
+    const seen = told(wb, read(wb, { picks: picks(wb, "买牛奶"), fold: [`[${task(wb, "修台灯").id}]`] }));
+    expect(["修台灯", "学吉他"].map((s) => shut(seen, s))).toEqual([true, false]);
+    expect(order(seen).length).toBe(3);
+    // 第二天还没排时照旧，后来才满 20 天的等它看过再说
+    expect(["修台灯", "学吉他"].map((s) => shut(seen, s, 1))).toEqual([true, false]);
+    expect(shut(seen, "买牛奶", 40)).toBe(false);
+  });
+  test("收着的再提到就回来", () => {
+    const wb = old();
+    const seen = told(wb, read(wb, { picks: picks(wb, "买牛奶"), fold: [task(wb, "修台灯").id] }));
+    expect(shut(act(seen, { do: "note", on: task(wb, "修台灯").id, text: "灯泡买到了" }), "修台灯")).toBe(false);
+  });
+  test("不到天数的、标了高的、项目里的、今天挑中的，它说收也不收；写乱了就当没说", () => {
+    let wb = act(old(), { do: "edit-task", id: task(old(), "学吉他").id, patch: { priority: "high" } }, -24);
+    wb = project(wb, "甲", -25).wb;
+    const all = Object.values(wb.tasks).map((t) => t.id);
+    expect(read(wb, { picks: picks(wb, "买牛奶"), fold: all }).folded).toEqual([{ id: task(wb, "修台灯").id, born: task(wb, "修台灯").at }]);
+    expect(read(wb, { picks: picks(wb, "修台灯"), fold: all }).folded).toEqual([]);
+    expect(read(wb, { picks: picks(wb, "买牛奶"), fold: "乱写" }).folded).toEqual([]);
+  });
+  test("只剩旧的，全收了也算排成；还有别的却一件没挑，不算", () => {
+    const wb = add(start(), "修台灯", -25);
+    const fold = [task(wb, "修台灯").id];
+    expect(read(wb, { picks: [], fold })).toMatchObject({ picks: [], folded: [{ id: fold[0] }] });
+    expect(() => read(add(wb, "买牛奶", -1), { picks: [], fold })).toThrow();
+  });
+  test("以前存下的安排里没有收起这一栏，照天数收", () => {
+    const wb = old();
+    expect(shut(told(wb, { day: toDay(day(0)), at: day(0).toISOString(), picks: [] }), "修台灯")).toBe(true);
+  });
+  test("AI 看得到旧任务多少天没动静", () => {
+    const wb = old();
+    expect(benchLines(wb, wb.spaces[wb.activeSpaceId]!, undefined, day(0))).toContain("「修台灯」，25 天没动静，已收起");
   });
 });
 

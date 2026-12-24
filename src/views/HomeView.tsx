@@ -11,10 +11,10 @@ import { type Open, type Run, Answers, Orb } from "./shared";
 const PHASE: Record<Mood, number> = { 0: 0, 1: 0.22, 2: 0.5, 3: 0.78, 4: 1 };
 
 export function HomeView({ wb, space, now, name, run, open, onAll, onSay }: { wb: Workbench; space: Space; now: Date; /** 怎么称呼你，不知道就是空的 */ name: string; run: Run; open: Open; onAll: () => void; onSay: (projectId?: string) => void }) {
-  const { mood, line, ask, first, forced, why, then, pressing, asks, more: left } = todayOf(wb, space, now);
+  const { mood, line, ask, first, forced, why, then, spare, asks, more: left } = todayOf(wb, space, now);
   const [cells, setCells] = useState(Infinity);
-  const [spare, setSpare] = useState(true);
-  const more = left + Math.max(0, asks.length - cells) + (spare ? 0 : then.length);
+  const [cut, setCut] = useState(0);
+  const more = left + Math.max(0, asks.length - cells) + cut;
   const today = toDay(now);
   const [head] = first;
   const go = (l: Line) => (l.project ? open("project", l.project.id) : open("task", l.id));
@@ -30,7 +30,7 @@ export function HomeView({ wb, space, now, name, run, open, onAll, onSay }: { wb
   };
   return (
     <section className="scene" data-layout="home">
-      <Fit onFit={(n, on) => { setCells(n); setSpare(on); }} />
+      <Fit onFit={(n, out) => { setCells(n); setCut(out); }} />
       <DotField />
       <Orb id="today" density={1} phase={PHASE[mood]} says={line} current className="sky" />
       <div className="words" data-clear="80" data-up>
@@ -48,11 +48,8 @@ export function HomeView({ wb, space, now, name, run, open, onAll, onSay }: { wb
         )}
         {ask?.ask!.note && <p key={ask.ask!.note} className="hero-note clamp" title={ask.ask!.note}>{ask.ask!.note}</p>}
         {ask && <div className="answers"><Answers answers={ask.ask!.answers} run={run} primary onSay={() => onSay(ask.project?.id)} /></div>}
-        {then.length > 0 && (
-          <p className="advice" data-spare={!pressing || undefined}>
-            {pressing ? "做完再接着" : "有时间还可以"}{then.map((t, i) => <Fragment key={t.id}>{i > 0 && (pressing ? "、" : "，或者")}{thing(t)}</Fragment>)}。
-          </p>
-        )}
+        {then.length > 0 && <p className="advice">做完再接着{then.map((t, i) => <span key={t.id} data-more>{i > 0 && "、"}{thing(t)}</span>)}。</p>}
+        {spare.length > 0 && <p className="advice">有时间还可以{spare.map((t, i) => <span key={t.id} data-more>{i > 0 && (spare.length > 2 ? "、" : "，或者")}{thing(t)}</span>)}。</p>}
         {!ask && !head && !asks.length && (
           <div className="answers">
             <Button tone="primary" digit={1} onClick={() => onSay()}>说一件</Button>
@@ -113,26 +110,33 @@ function Thing({ task, tip, day, from, open }: { task: Task; tip: string; day: s
   );
 }
 
-/** 量一屏放得下几格，放不下的整行收起来；连一格都放不下，先收“有时间还可以”那句，要你定的更要紧。
+/** 量一屏放得下多少。放不下的格整行收起来；连一格都放不下，或者话太长压到底边，就从最后说的那件收起，要你定的更要紧。
  *  要排在 DotField 前面：它量圆点时，收起来的已经收好了 */
-function Fit({ onFit }: { onFit: (cells: number, spare: boolean) => void }) {
+function Fit({ onFit }: { onFit: (cells: number, cut: number) => void }) {
   const measure = () => {
     const plan = document.querySelector<HTMLElement>(".plan");
-    const spare = document.querySelector<HTMLElement>(".advice[data-spare]");
-    spare?.removeAttribute("data-out");
-    if (!plan) return onFit(Infinity, true);
-    const cells = [...plan.children] as HTMLElement[];
+    const foot = document.querySelector<HTMLElement>(".plan-foot")!;
+    const scene = foot.parentElement!;
+    const things = [...document.querySelectorAll<HTMLElement>(".advice [data-more]")];
+    const show = (el: Element, on: boolean) => el.toggleAttribute("data-out", !on);
+    for (const t of things) { show(t, true); show(t.parentElement!, true); }
+    const cells = [...(plan?.children ?? [])] as HTMLElement[];
     const count = () => {
-      const out = cells.findIndex((c) => c.offsetTop + c.offsetHeight > plan.clientHeight + 1);
+      const out = cells.findIndex((c) => c.offsetTop + c.offsetHeight > plan!.clientHeight + 1);
       return out < 0 ? cells.length : out;
     };
-    let n = count();
-    if (!n && spare) {
-      spare.setAttribute("data-out", "");
-      n = count();
+    const low = scene.clientHeight - parseFloat(getComputedStyle(scene).paddingBottom) + 1;
+    const fits = () => foot.offsetTop + foot.offsetHeight <= low && (!cells.length || count() > 0);
+    let cut = 0;
+    while (cut < things.length && !fits()) {
+      const t = things[things.length - ++cut]!;
+      show(t, false);
+      // 一句里都收了，这句就不说
+      if (!t.parentElement!.querySelector("[data-more]:not([data-out])")) show(t.parentElement!, false);
     }
-    cells.forEach((c, i) => c.toggleAttribute("data-out", i >= n));
-    onFit(n, !spare?.hasAttribute("data-out"));
+    const n = plan ? count() : Infinity;
+    cells.forEach((c, i) => show(c, i < n));
+    onFit(n, cut);
   };
   useLayoutEffect(measure);
   useLayoutEffect(() => {

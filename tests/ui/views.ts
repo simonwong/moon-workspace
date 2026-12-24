@@ -1,5 +1,5 @@
 import { type Page, FIRST, browser } from "./browser";
-import { moods, rich } from "./data";
+import { many, moods, rich } from "./data";
 import type { Workbench } from "../../src/domain/model";
 import type { Check } from "./run";
 import { inWindow } from "./window";
@@ -13,12 +13,12 @@ const BACK = "(document.querySelector('.background')?.textContent ?? '')";
 const EYES = "document.getElementById('chat-button').getAttribute('aria-label')";
 const FOOT = "document.querySelector('.plan-foot').textContent";
 
-async function on(url: string, ok: Check, what: string, set: Parameters<typeof inWindow>[1] | Workbench | null, walk: (page: Page) => Promise<void>) {
+async function on(url: string, ok: Check, what: string, set: Parameters<typeof inWindow>[1] | Workbench | null, walk: (page: Page) => Promise<void>, stored = rich) {
   const data = set && "tasks" in set ? set : rich();
   const page = await browser(url, set && !("tasks" in set) ? {} : { data });
   try {
     if (set && !("tasks" in set)) {
-      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: inWindow(rich(), set) });
+      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: inWindow(stored(), set) });
       await page.open();
       await page.until("document.querySelector('main h1')");
     }
@@ -67,6 +67,35 @@ export async function views(url: string, ok: Check) {
       await click("修好手机上地图");
       ok("点一件就打开它", await until("document.querySelector('.task') && document.querySelector('.chat-panel').dataset.open === 'false'"));
     }),
+    // 挑了十件就说十件；放不下的收进“还有几件”，从不滚动。旧的那两件只收它说的
+    on(url, ok, "AI 挑十件", { wait: 60, connected: true, plan: ["修好手机", "录第 11 期", "给 40 个", "给自行车", "把旧照片", "续一年", "回小林", "整理书架", "订体检", "写一篇"].map((s, i) => [s, `第 ${i + 1} 个理由`, ...(i === 1 ? [true] as const : [])] as [string, string, true?]), fold: ["修台灯"] }, async (page) => {
+      const { ev, until, click, shot } = page;
+      const things = "[...document.querySelectorAll('.advice .thing')].filter((t) => t.checkVisibility())";
+      ok(`说了十件：${await ev(`${things}.length`)}`, await until(`${things}.length === 10`));
+      ok(`没挑的数在还有几件里：${await ev(FOOT)}`, await ev(`${FOOT}.startsWith('还有 1 件')`));
+      await shot("视图-十件");
+      for (const [w, h] of [[1280, 860], [1280, 700], [720, 520], [720, 860], [2560, 1300]] as const) {
+        await page.size(w, h);
+        await until("document.querySelector('.plan-foot').getBoundingClientRect().bottom <= innerHeight");
+        const [n, cut, over, gap] = await ev<number[]>(`[${things}.length, document.querySelectorAll('.advice [data-more][data-out]').length, document.documentElement.scrollHeight - innerHeight, document.querySelector('.plan-foot').getBoundingClientRect().top - document.querySelector('.words').getBoundingClientRect().bottom]`);
+        ok(`十件 ${w}×${h} 放得下：说了 ${n}，收了 ${cut}，离底边 ${gap}`, n! + cut! === 10 && n! > 0 && over === 0 && gap! >= 0 && (await ev(`${FOOT}.startsWith('还有 ${1 + cut!} 件')`)));
+        if (w === 720) await shot(`视图-十件${h}`);
+      }
+      await page.size(1280, 860);
+      await click("对话");
+      await click("后台");
+      ok("后台写着收起了哪件", await until("document.querySelector('.background li:last-child')?.textContent === '修台灯很久没动静，收起了'"));
+      await shot("视图-后台收起");
+      await click("修台灯");
+      ok("点它就打开", await until("document.querySelector('.task')?.textContent.includes('已收起')"));
+      await click("更多");
+      await click("全部项目");
+      ok("只收它说的那件", await until("[...document.querySelectorAll('.row')].some((r) => r.textContent === '已收起修台灯') && [...document.querySelectorAll('.row')].some((r) => r.textContent.startsWith('独立任务') && r.textContent.includes('学吉他'))"));
+      await click("更多");
+      await click("管理空间");
+      ok("空间里没有要调的了", await until("document.querySelector('.spaces') && !document.querySelector('.spaces .select')"));
+      await shot("视图-管理空间");
+    }, many),
     // 月亮照今天有多满变圆，做完一件就瘦
     ...([["可以歇一歇", 0], ["很悠闲", 0.22], ["不算忙", 0.5], ["有点忙", 0.78], ["很忙", 1]] as const).map(([word, phase], i) =>
       on(url, ok, `心情 ${word}`, moods(i as 0), async (page) => {
@@ -123,7 +152,10 @@ export async function views(url: string, ok: Check) {
       ok("后台写着没成的原因，可以重新排", await until(`${BACK}.includes('没成：') && ${BACK}.includes('重新排')`));
     }),
     // 没接 AI 的，不问，也不露出按钮
-    on(url, ok, "没接 AI", { wait: 60 }, async ({ ev, click }) => {
+    on(url, ok, "没接 AI", { wait: 60 }, async ({ ev, until, click, open }) => {
+      await ev("localStorage.setItem('moon-plans', JSON.stringify({ x1: { day: '2000-01-01', at: '', picks: [], folded: [] } }))");
+      await open();
+      ok("断开以后，AI 以前定的收不收不再算", await until("localStorage.getItem('moon-plans') === null"));
       await Bun.sleep(800);
       ok("没接 AI 就不发东西、不给按钮", (await ev("go.asked")) === 0 && !(await ev<string>(FOOT)).includes("排"));
       await click("对话");

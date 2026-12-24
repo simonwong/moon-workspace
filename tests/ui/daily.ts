@@ -27,7 +27,7 @@ function days(): Workbench {
 function late(): Workbench {
   const b = build();
   const ago = (n: number) => { const day = addDays(toDay(new Date()), -n); return { text: dayText(day), from: day, to: day }; };
-  const home = b.run(90, { do: "space", name: "个人", max: 3 });
+  const home = b.run(90, { do: "space", name: "个人" });
   const p = b.run(20, { do: "project", spaceId: home, name: "记账", kind: "tool", first: { say: "定好分类" } });
   b.run(19, { do: "task", spaceId: home, projectId: p, draft: { say: "写介绍", when: ago(2) }, later: false });
   b.run(9, { do: "task", spaceId: home, draft: { say: "续签证", when: ago(5) } });

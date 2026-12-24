@@ -8,12 +8,6 @@ export interface Space {
   name: string;
   /** 排第几 */
   pos: number;
-  /** 首页除了最前面那件，最多再放几件 */
-  max: number;
-  /** 独立任务多少天没动静就收起；null 表示从不 */
-  foldAfterDays: number | null;
-  /** 下一步空出来时要不要提议 */
-  advice: boolean;
   /** 你早先排过的项目和独立任务的先后，还照着用。现在改先后用“先做这件” */
   order: string[];
 }
@@ -96,6 +90,8 @@ export interface Plan {
   at: string;
   /** born 是那件任务的 at。换了一份数据，同一个编号可能是另一件 */
   picks: { id: string; born: string; why: string; /** 可以和第一件一起做 */ with?: boolean }[];
+  /** 太久没动静的独立任务里，AI 看过以后要收起的。过了今天也照它的，直到下次再排 */
+  folded?: { id: string; born: string }[];
 }
 
 export type Tables = { spaces: Space; areas: Area; projects: Project; tasks: Task; memories: Memory };
@@ -146,8 +142,8 @@ export const empty = (): Workbench => ({
 
 type TaskInput = Draft & { when?: When; aliases?: string[]; priority?: Priority; then?: string };
 export type Op =
-  | { do: "space"; name: string; text?: string; advice?: boolean; max?: number; foldAfterDays?: number | null }
-  | { do: "edit-space"; id: string; patch: Partial<Pick<Space, "name" | "max" | "foldAfterDays" | "advice">> }
+  | { do: "space"; name: string; text?: string }
+  | { do: "rename-space"; id: string; name: string }
   | { do: "space-up" | "remove-space"; id: string }
   | { do: "merge-space"; id: string; into: string }
   | { do: "area"; spaceId: string; name: string; projectId?: string }
@@ -410,7 +406,7 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
     const p = next.projects[projectId]!;
     if (isEnded(p)) return;
     const mine = tasksOf(next, projectId);
-    const busy = p.paused || !next.spaces[p.spaceId]!.advice || mine.some((t) => t.state === "open" || t.state === "proposed");
+    const busy = p.paused || mine.some((t) => t.state === "open" || t.state === "proposed");
     if (d) return void newTask(p.spaceId, projectId, d, busy ? "candidate" : "proposed");
     if (busy || stageOf(p.kind, p.stage).waits?.hold) return;
     const pooled = mine.filter((t) => t.state === "candidate").sort(byPlan(today))[0];
@@ -445,17 +441,17 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       if (Object.values(next.spaces).some((s) => s.name === op.name)) return no("已经有同名的空间");
       const id = newId();
       const pos = Math.max(-1, ...Object.values(next.spaces).map((s) => s.pos)) + 1;
-      put("spaces", id, { id, name: op.name, pos, max: op.max ?? 3, foldAfterDays: op.foldAfterDays === undefined ? 30 : op.foldAfterDays, advice: op.advice ?? true, order: [] });
+      put("spaces", id, { id, name: op.name, pos, order: [] });
       next.activeSpaceId = id;
       say(op.text);
       return ok(`已新建空间「${op.name}」`);
     }
-    case "edit-space": {
+    case "rename-space": {
       const s = next.spaces[op.id];
       if (!s) return no("没有这个空间");
-      if (Object.values(next.spaces).some((x) => x !== s && x.name === op.patch.name)) return no("已经有同名的空间");
-      put("spaces", s.id, { ...s, ...op.patch });
-      return ok(`已更新空间「${op.patch.name ?? s.name}」`);
+      if (Object.values(next.spaces).some((x) => x !== s && x.name === op.name)) return no("已经有同名的空间");
+      put("spaces", s.id, { ...s, name: op.name });
+      return ok(`空间已改名为「${op.name}」`);
     }
     case "space-up": {
       const all = Object.values(next.spaces).sort((a, b) => a.pos - b.pos);

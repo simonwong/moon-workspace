@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { toDay } from "./domain/dates";
-import { type Plan, type Space, type Workbench, planOf } from "./domain/model";
-import { actionable } from "./domain/view";
+import { type Plan, type Space, type Workbench, planOf, turnOf } from "./domain/model";
+import { isStale } from "./domain/view";
 import type { useAssistant } from "./ai/useAssistant";
 
 /** 今天的安排只记在这台 Mac，见 model.ts 的 Plan。丢了也不要紧，再排一次 */
@@ -18,7 +18,7 @@ const CALM_MS = 2000;
 /** 等手停下时，多久看一次 */
 const LOOK_MS = 200;
 
-/** 每个空间每天第一次看首页时，让 AI 排一次，排好自己换上。排好之前先照本机的规则。
+/** 每个空间每天第一次看首页时，让 AI 排一次，顺带定太久没动静的收不收，排好自己换上。排好之前先照本机的规则。
  *  looking 是首页就在眼前，没被别的盖着 */
 export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Workbench>, space: Space, now: Date, { home, looking }: { home: boolean; looking: boolean }, show: (wb: Workbench) => void) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -79,8 +79,15 @@ export function usePlan(ai: ReturnType<typeof useAssistant>, box: RefObject<Work
       setBusy(null);
     }
   };
-  /** 只有一件能做，就没有先后可排 */
-  const can = !!ai.connected && actionable(box.current, space, now).length > 1;
+  // 不接 AI 了，它以前定的收不收也不再算
+  useEffect(() => {
+    if (ai.connected !== false || !Object.keys(box.current.plans ?? {}).length) return;
+    localStorage.removeItem(KEY);
+    show({ ...box.current, plans: {} });
+  }, [ai.connected]);
+  /** 只有一件能做，就没有先后可排，除非要定它收不收 */
+  const doable = turnOf(box.current, space.id, today);
+  const can = !!ai.connected && (doable.length > 1 || doable.some((t) => isStale(box.current, t, now)));
   const due = home && can && !busy && !planOf(box.current, space.id, today) && !tried.current.has(`${space.id} ${today}`);
   useEffect(() => {
     if (due) void arrange();
