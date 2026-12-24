@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { readPlan } from "../src/ai/arrange";
 import { type Change, plan } from "../src/ai/changes";
-import { benchLines, brief } from "../src/ai/context";
+import { benchLines, brief, homeLines } from "../src/ai/context";
 import { toDay } from "../src/domain/dates";
 import { LIFECYCLES } from "../src/domain/lifecycle";
-import { type Op, type Plan, type Workbench, MAX_BACKGROUND, MAX_NOTE, apply, ask, empty, tasksOf, turnOf, underwayOf } from "../src/domain/model";
+import { type Op, type Plan, type Workbench, MAX_BACKGROUND, MAX_NOTE, apply, ask, empty, tasksOf, turnOf, underwayOf, unseenOf } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
-import { homeOf, isFolded, meansOf } from "../src/domain/view";
+import { homeOf, isFolded, meansOf, todayOf } from "../src/domain/view";
 
 /** 项目的优先级、做完以后、阶段的说明、AI 排的今天。时间都是给定的，从 2026-12-24 上午起 */
 const day = (n: number) => new Date(new Date(2026, 11, 24, 10).getTime() + n * 86_400_000);
@@ -157,6 +157,34 @@ describe("AI 排的今天", () => {
     // 排的时候就已经是高的，它看过了，照它的
     const seen = with_(act(four(), { do: "edit-task", id: task(four(), "甲").id, patch: { priority: "high" } }, -1), ["丙", "甲"]);
     expect(order(seen)[0]).toBe("丙");
+  });
+  test("排好以后才加、又标了高的，首页要说出来；说了先做的也是；没标的不说", () => {
+    const say = (wb: Workbench) => { const t = todayOf(wb, wb.spaces[wb.activeSpaceId]!, day(0.1)); return [...t.first, ...t.then, ...t.spare].map((x) => x.say); };
+    let { wb, id } = project(four(), "戊", 0.05);
+    wb = with_(wb, ["丙", "乙"]);
+    wb = add(add(wb, "消化问题", 0.05, {}, id), "随手记的", 0.05);
+    expect(say(wb)).toEqual(["丙", "乙"]);
+    // 项目标了高，名下没定的跟着高
+    wb = act(wb, { do: "edit-project", id, patch: { priority: "high" } }, 0.06);
+    expect(say(wb)).toEqual(["戊第一件", "消化问题", "丙", "乙"]);
+    const lead = ["丁", "甲"].reduce((w, s, i) => act(w, { do: "lead", id: task(w, s).id }, 0.07 + i / 100), wb);
+    expect(say(lead).slice(0, 2)).toEqual(["甲", "丁"]);
+    const lines = homeLines(wb, wb.spaces[wb.activeSpaceId]!, day(0.1)).split("\n");
+    expect(lines[0]).toContain(`[${task(wb, "消化问题").id}]`);
+    expect(lines[1]).toContain(`[${task(wb, "随手记的").id}]`);
+    expect(lines[2]).toContain("还没排进去");
+  });
+  test("排好以后手上多出来的，算没看过；排过一次就不算了，候选和做完的也不算", () => {
+    const wb = with_(four(), ["丙", "甲"]);
+    const at = (w: Workbench, h: number) => unseenOf(w, w.activeSpaceId, toDay(day(h))).map((t) => t.say);
+    expect(at(wb, 0)).toEqual([]);
+    const more = act(act(wb, { do: "task", spaceId: wb.activeSpaceId, draft: { say: "新来的" }, later: false }, 0.05), { do: "task", spaceId: wb.activeSpaceId, draft: { say: "以后再说" }, later: true }, 0.05);
+    expect(at(more, 0.06)).toEqual(["新来的"]);
+    const again = readPlan(JSON.stringify({ picks: [{ id: task(more, "甲").id, why: "先做" }], fold: [] }), more, more.spaces[more.activeSpaceId]!, day(0.06));
+    const seen = { ...more, plans: { [more.activeSpaceId]: again } };
+    expect(at(seen, 0.07)).toEqual([]);
+    expect(at(act(seen, { do: "finish", id: task(more, "乙").id }, 0.08), 0.08)).toEqual([]);
+    expect(at(act(seen, { do: "accept", id: task(more, "以后再说").id }, 0.08), 0.08)).toEqual(["以后再说"]);
   });
   test("过了今天就不算", () => expect(order(with_(four(), ["丙"]), 1)).toEqual(["甲", "乙", "丙", "丁"]));
   test("不进数据库，也不同步", () => {

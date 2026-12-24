@@ -164,7 +164,7 @@ function GeminiPart({ ai }: { ai: Props["ai"] }) {
           <Select label="模型" value={using} items={items} onPick={(id) => void list.go(() => ai.pickModel(id))} />
         </div>
       )}
-      <Note why={connect.why || (form ? "" : list.why || (models && !known ? `这个密钥用不了 ${using}，换一个型号。` : ""))}>对话时，当前空间的项目、任务和原话会发给 Google。免费额度下，Google 会用这些内容改进产品。</Note>
+      <Note why={connect.why || (form ? "" : list.why || (models && !known ? `这个密钥用不了 ${using}，换一个型号。` : ""))}>对话时，当前空间的项目、任务、说明、链接和原话会发给 Google。免费额度下，Google 会用这些内容改进产品。</Note>
       {!form && removing && (
         <>
           <p className="aside">{ai.shared ? "移除后，每台 Mac 都要重新粘贴密钥才能对话。" : "移除后，要重新粘贴密钥才能对话。"}</p>

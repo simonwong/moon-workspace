@@ -106,6 +106,138 @@ test("做成了但和想的不完全一样，照实说", () => {
   expect(says(q.wb, { do: "add_task", project: "甲应用", say: "截图", later: false })).toBe("甲应用：开始「截图」，排在「补上邮箱」后面");
 });
 
+describe("你能改的，AI 都能改", () => {
+  const b = bench();
+  /** 说一句、做几处，返回做完的样子和写明的改动 */
+  const did = (wb: Workbench, ...c: Change[]) => {
+    const q = ask(wb, b.mine, "照这样改", NOW, undefined);
+    const r = plan(q.wb, b.mine, q.id, c, NOW);
+    if (!r.ok) throw new Error(r.why);
+    return { wb: r.wb, says: r.says, id: q.id };
+  };
+  const why = (wb: Workbench, ...c: Change[]) => { const q = ask(wb, b.mine, "照这样改", NOW); const r = plan(q.wb, b.mine, q.id, c, NOW); return r.ok ? "做成了" : r.why; };
+  /** 除了话和看着哪个空间，撤销以后和原来一样 */
+  const same = (after: Workbench, before: Workbench) => {
+    const back = run(after, { do: "undo" });
+    for (const k of ["spaces", "areas", "projects", "tasks", "memories"] as const) expect(back[k]).toEqual(before[k]);
+    expect(back.notes ?? {}).toEqual(before.notes ?? {});
+    expect(back.digests ?? {}).toEqual(before.digests ?? {});
+    return back;
+  };
+
+  // 每个操作都有对应的一种，由 changes.ts 的 COVERS 在编译时查，漏了过不了 tsc
+  test("几个项目的网址，一次加到各自的链接里", () => {
+    const wb = run(b.wb, { do: "project", spaceId: b.mine, name: "乙站", kind: "site" });
+    const r = did(wb, { do: "add_link", id: "甲应用", url: "a.example.com" }, { do: "add_link", id: "乙站", url: "https://b.example.com/", name: "官网" });
+    const links = (name: string, at = r.wb) => Object.values(at.projects).find((p) => p.name === name)!.links;
+    expect(links("甲应用")!.map((l) => l.url)).toEqual(["https://a.example.com/"]);
+    expect(links("乙站")).toEqual([{ url: "https://b.example.com/", name: "官网" }]);
+    expect(brief(r.wb, r.wb.spaces[b.mine]!, undefined, now)).toContain("「官网」https://b.example.com/");
+    same(r.wb, wb);
+    expect(why(r.wb, { do: "add_link", id: "乙站", url: "b.example.com" })).toContain("已经有这个链接");
+    expect(why(r.wb, { do: "add_link", id: "乙站", url: "不是网址" })).toContain("不是网址");
+    expect(links("乙站", did(r.wb, { do: "add_link", id: "乙站", url: "b.example.com", name: "首页" }).wb)).toEqual([{ url: "https://b.example.com/", name: "首页" }]);
+    expect(links("乙站", did(r.wb, { do: "drop_link", id: "乙站", name: "官网" }).wb) ?? []).toEqual([]);
+    expect(why(r.wb, { do: "drop_link", id: "乙站", url: "c.example.com" })).toContain("没有");
+  });
+  test("说明：能写、能补、能清空；没看全的不许整段换掉", () => {
+    const wb = did(b.wb, { do: "edit_project", id: b.app, memo: "先做安卓" }, { do: "add_memo", id: b.app, memo: "- 图标找人画" }).wb;
+    expect(wb.projects[b.app]!.memo).toBe("先做安卓\n- 图标找人画");
+    expect(brief(wb, wb.spaces[b.mine]!, undefined, now)).toContain("先做安卓");
+    // 清单里一处只占一行
+    expect(did(b.wb, { do: "edit_project", id: b.app, memo: "先做安卓\n- 图标找人画" }).says).toEqual(["甲应用：说明改为「先做安卓 - 图标找人画」"]);
+    expect(did(wb, { do: "edit_project", id: b.app, clear: ["memo"] }).wb.projects[b.app]!.memo ?? "").toBe("");
+    const long = run(b.wb, { do: "edit-project", id: b.app, patch: { memo: `${"长".repeat(1500)}结尾` } });
+    expect(brief(long, long.spaces[b.mine]!, undefined, now)).not.toContain("结尾");
+    expect(why(long, { do: "edit_project", id: b.app, memo: "短的" })).toContain("没看全");
+    expect(did(long, { do: "add_memo", id: b.app, memo: "补一句" }).wb.projects[b.app]!.memo).toEndWith("结尾\n补一句");
+    // 正看着它，就全看得到，也能改写
+    expect(brief(long, long.spaces[b.mine]!, b.app, now)).toContain("结尾");
+    const q = ask(long, b.mine, "改短", NOW, b.app);
+    expect(plan(q.wb, b.mine, q.id, [{ do: "edit_project", id: b.app, memo: "短的" }], NOW).ok).toBe(true);
+  });
+  test("新建项目时一起说的目标、说明、网址都写上", () => {
+    const r = did(b.wb, { do: "add_project", name: "丙站", kind: "site", goal: "有人用", memo: "只做中文", url: "c.example.com", priority: "high" });
+    expect(Object.values(r.wb.projects).find((p) => p.name === "丙站")).toMatchObject({ goal: "有人用", memo: "只做中文", priority: "high", links: [{ url: "https://c.example.com/" }] });
+    same(r.wb, b.wb);
+  });
+  test("类型和别的一起改，两样都算", () => {
+    const p = did(b.wb, { do: "edit_project", id: b.app, kind: "site", priority: "high", goal: "上线" }).wb.projects[b.app]!;
+    expect(p).toMatchObject({ kind: "site", priority: "high", goal: "上线" });
+  });
+  test("执行者、清空几栏、领域改名和解散", () => {
+    const wb = did(b.wb, { do: "add_area", name: "独立开发" }, { do: "edit_project", id: b.app, area: "独立开发", goal: "上架", stop: "没人用" }, { do: "edit_task", id: b.hair, owner: "ai", done: "剪短", then: "买发蜡" }).wb;
+    expect(wb.tasks[b.hair]).toMatchObject({ owner: "ai", done: "剪短", then: "买发蜡" });
+    const r = did(wb, { do: "edit_project", id: b.app, clear: ["goal", "stop", "area"] }, { do: "edit_task", id: b.hair, owner: "me", clear: ["done", "then"] });
+    const { goal, stop, areaId } = r.wb.projects[b.app]!;
+    expect([goal, stop, areaId, r.wb.tasks[b.hair]!.done, r.wb.tasks[b.hair]!.then]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    same(r.wb, wb);
+    expect(Object.values(did(wb, { do: "rename_area", id: "独立开发", name: "做应用" }).wb.areas).map((a) => a.name)).toEqual(["做应用"]);
+    const gone = did(wb, { do: "drop_area", id: "独立开发" }).wb;
+    expect(Object.keys(gone.areas)).toEqual([]);
+    expect(gone.projects[b.app]!.areaId).toBeUndefined();
+  });
+  test("背景：当前空间的能写能清；别的空间写过的看不到，不许盖掉", () => {
+    const r = did(b.wb, { do: "set_background", background: "晚上才有空" });
+    expect(r.wb.spaces[b.mine]!.background).toBe("晚上才有空");
+    same(r.wb, b.wb);
+    expect(did(r.wb, { do: "set_background", clear: ["background"] }).wb.spaces[b.mine]!.background ?? "").toBe("");
+    const wb = run(b.wb, { do: "set-background", id: b.work, background: "内部代号白鲸" });
+    const no = why(wb, { do: "set_background", id: "工作", background: "换掉" });
+    expect(no).toContain("不能整段换掉");
+    expect(no).not.toContain("白鲸");
+  });
+  test("阶段的说明能改写，也能换回原来的；按名字指", () => {
+    const r = did(b.wb, { do: "note_stage", kind: "app", stage: "开发", text: "写到能给朋友装上" });
+    expect(Object.values(r.wb.notes ?? {})).toEqual(["写到能给朋友装上"]);
+    expect(Object.values(did(r.wb, { do: "note_stage", kind: "app", stage: "开发" }).wb.notes ?? {})).toEqual([]);
+    expect(why(b.wb, { do: "note_stage", kind: "app", stage: "没有的" })).toContain("有的是");
+  });
+  test("空间：新建、改名、前移，人还留在说话的地方", () => {
+    const r = did(b.wb, { do: "add_space", name: "副业" }, { do: "rename_space", name: "生活" }, { do: "space_up" });
+    expect(r.wb.activeSpaceId).toBe(b.mine);
+    expect(Object.values(r.wb.spaces).sort((x, y) => x.pos - y.pos).map((s) => s.name)).toEqual(["生活", "工作", "副业"]);
+    same(r.wb, b.wb);
+    expect(why(b.wb, { do: "add_space", name: "名字实在是太长了放不下的空间" })).toContain("最多");
+  });
+  test("把说话的空间并走、删掉：话跟到看得见的地方，撤销全回来，也不能再往里加", () => {
+    const wb = digest(b.wb, b.mine, { text: "以前聊过的", upto: b.wb.entries.at(-1)!.id, count: 1 });
+    for (const c of [{ do: "merge_space", id: "个人", space: "工作" }, { do: "remove_space", id: "个人" }] as Change[]) {
+      const r = did(wb, c);
+      expect(r.wb.spaces[b.mine]).toBeUndefined();
+      expect(r.wb.activeSpaceId).toBe(b.work);
+      expect(threadOf(r.wb, b.work).map((e) => e.id)).toContain(r.id);
+      expect(plan(r.wb, b.mine, r.id, [{ do: "add_task", say: "买牛奶" }], NOW)).toMatchObject({ ok: false });
+      const back = same(r.wb, wb);
+      expect(back.activeSpaceId).toBe(b.mine);
+      expect(threadOf(back, b.mine).map((e) => e.id)).toContain(r.id);
+    }
+    expect(why(wb, { do: "remove_space", id: "个人" }, { do: "add_task", say: "买牛奶" })).toContain("已经没有了");
+  });
+  test("恢复到候选", () => {
+    const wb = run(b.wb, { do: "finish", id: b.hair });
+    expect(did(wb, { do: "reopen", id: b.hair, later: true }).wb.tasks[b.hair]!.state).toBe("candidate");
+  });
+  test("撤销上一步：只撤这个空间里的，不和别的混在一起", () => {
+    const wb = run(b.wb, { do: "finish", id: b.hair });
+    const r = did(wb, { do: "undo" });
+    expect(r.wb.tasks).toEqual(b.wb.tasks);
+    expect(r.says[0]).toContain("剪头发");
+    expect(why(wb, { do: "undo" }, { do: "add_task", say: "买牛奶" })).toContain("单独");
+    const secret = run(b.wb, { do: "task", spaceId: b.work, draft: { say: "并购方案" } });
+    expect(why(secret, { do: "undo" })).toContain("别的空间");
+    expect(why(secret, { do: "undo" })).not.toContain("并购");
+    const own = did(b.wb, { do: "finish", id: b.hair });
+    expect(plan(own.wb, b.mine, own.id, [{ do: "undo" }], NOW)).toMatchObject({ ok: false });
+  });
+  test("重新排：不算一步改动，只标记要再排", () => {
+    const r = did(run(b.wb, { do: "lead", id: b.hair }), { do: "rearrange" });
+    expect(r.wb.changes.length).toBe(b.wb.changes.length + 1);
+    expect(r.wb.plans![b.mine]!.again).toBe(NOW);
+    expect(r.wb.entries.at(-1)!.tell).toBe("重新排今天的先后");
+  });
+});
+
 describe("发给模型的内容", () => {
   const b = bench();
   test("贴进来的一篇长文不会把别的话全挤掉", () => {
@@ -257,7 +389,7 @@ function talk(b: ReturnType<typeof bench>, text: string, decide?: boolean | ((wb
       adapter: adapter(undefined, server.url.href), threadId: q.id, text,
       system: brief(wb, wb.spaces[b.mine]!, undefined, now), history: historyOf(wb, b.mine, now, q.id),
       change(c) { const r = plan(wb, b.mine, q.id, c, NOW); if (r.ok) wb = r.wb; return r.ok ? { ok: true, tell: r.tell } : r; },
-      preview(c) { const r = plan(wb, b.mine, q.id, c, NOW); return r.ok ? r.says : null; },
+      preview: (c) => plan(wb, b.mine, q.id, c, NOW),
       counted: (n) => counts.push(n),
       ...more,
     }, (t) => {
@@ -367,6 +499,22 @@ describe("和 Gemini 说话", () => {
     expect(t.seen.find((s) => s.state === "asking")).toEqual({ state: "asking", text: "这样改：", changes: ["完成「剪头发」", "甲应用：加候选任务「截三张图」"] });
     expect(t.wb().tasks[b.hair]!.state).toBe("done");
     expect(tasksOf(t.wb(), b.app).length).toBe(2);
+  });
+  test("删空间只有一处也先给用户看；直接改不行", async () => {
+    turns = [[call("change", { do: "remove_space", id: "工作" })], [call("change_many", { changes: [{ do: "remove_space", id: "工作" }] })], [{ text: "删了" }]];
+    const b = bench();
+    const t = talk(b, "把工作空间删了", true);
+    await t.end;
+    expect(t.seen.filter((x) => x.state === "asking").length).toBe(1);
+    expect(JSON.stringify(got[1]!.contents)).toContain("先给用户看");
+    expect(t.wb().spaces[b.work]).toBeUndefined();
+  });
+  test("清单做不成，告诉它是哪里不行", async () => {
+    turns = [[call("change_many", { changes: [{ do: "add_link", id: "甲应用", url: "不是网址" }, { do: "add_task", say: "买牛奶" }] })], [{ text: "网址不对" }]];
+    const t = talk(bench(), "加上", true);
+    await t.end;
+    expect(t.seen.some((x) => x.state === "asking")).toBe(false);
+    expect(JSON.stringify(got[1]!.contents)).toContain("「不是网址」不是网址");
   });
   test("不用：一处都不改，模型知道被拒绝", async () => {
     const b = bench();

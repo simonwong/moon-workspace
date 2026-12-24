@@ -165,6 +165,31 @@ export async function views(url: string, ok: Check) {
       await Bun.sleep(500);
       ok("只重排一次", (await ev("go.asked")) === 2);
     }),
+    // 排好以后在对话里加了事，等说完自己重排一次；网址写进项目的链接
+    on(url, ok, "排好以后又加了事", { wait: 60, connected: true, plan: [["录第 11 期", "先录一期接上"]] }, async (page) => {
+      const { ev, until, click, say, esc } = page;
+      await until(`${FIRST} === '录第 11 期'`);
+      const changes = [{ do: "add_task", say: "给房东回电话", later: false }, { do: "add_task", say: "寄合同", later: false }, { do: "add_link", id: "候鸟地图", url: "atlas-beta.example.com" }];
+      await ev(`void (go.plan = [['给房东回电话', '对方在等'], ['录第 11 期', '先录一期接上']], go.ai.push({ parts: [{ functionCall: { id: 'c1', name: 'change_many', args: ${JSON.stringify({ changes })} } }], end: 'STOP' }, { parts: [{ text: '记下了' }], end: 'STOP' }))`);
+      await click("对话");
+      await say("要给房东回电话，还要寄合同，候鸟地图的网址是 atlas-beta.example.com");
+      ok("没点头以前不重排", (await until("document.querySelectorAll('.changes li').length === 3")) && (await ev("go.asked")) === 1);
+      // 首页的提议上也有“采纳”，要点的是清单里那个
+      await ev("document.querySelector('.decide button').click()");
+      ok("说完就重排", await until("go.asked === 2"));
+      ok("告诉它多了哪几件、早先怎么排的", (await ev<string>("go.sent")).includes("排好以后手上多了 [x") && (await ev<string>("go.sent")).includes("今天早先排的"));
+      ok("排今天时不发链接", !(await ev<string>("go.sent")).includes("atlas-beta.example.com"));
+      await esc();
+      await ev("(document.activeElement.blur(), new Promise((r) => setTimeout(r, 2300)))");
+      ok(`新加的排进去了：${await ev(FIRST)}`, await until(`${FIRST} === '给房东回电话'`));
+      await Bun.sleep(500);
+      ok("加了两件也只重排一次", (await ev("go.asked")) === 2);
+      await click("更多");
+      await click("全部项目");
+      await click("候鸟地图");
+      ok("网址在项目的链接里", await until("[...document.querySelectorAll('main a')].some((a) => a.href.includes('atlas-beta.example.com')) || document.querySelector('main').textContent.includes('atlas-beta.example.com')"));
+      await page.shot("视图-让 AI 加链接");
+    }),
     // 自动排不成，照自己的规则，不打扰
     on(url, ok, "AI 没排成", { wait: 60, connected: true }, async ({ ev, until, click }) => {
       await until("go.asked > 0");

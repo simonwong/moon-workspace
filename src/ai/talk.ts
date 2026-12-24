@@ -1,7 +1,7 @@
 import { chat, chatParamsFromRequestBody, maxIterations, toolDefinition } from "@tanstack/ai";
 import { ChatClient, type ChatClientOptions, type UIMessage, stream } from "@tanstack/ai-client";
 import { z } from "zod";
-import { Change } from "./changes";
+import { Change, isBig } from "./changes";
 import type { Said } from "./context";
 import type { adapter } from "./gemini";
 import { FILTERED } from "./model";
@@ -31,8 +31,8 @@ export interface Job {
   text: string;
   /** 照着改。asked 表示用户看过清单点了头 */
   change: (changes: Change[], asked: boolean) => Outcome;
-  /** 清单做得成就返回给用户看的几句话，做不成返回 null */
-  preview: (changes: Change[]) => string[] | null;
+  /** 清单做得成就返回给用户看的几句话，做不成说明为什么 */
+  preview: (changes: Change[]) => { ok: true; says: string[] } | { ok: false; why: string };
   /** Google 说这句话带上的一共多少 token */
   counted?: (tokens: number) => void;
   /** 上次停在这里：有清单等着点头 */
@@ -57,6 +57,8 @@ export class Conversation {
   private stopped = false;
   /** 点了头、还没去做的清单，记的是哪一次调用 */
   private agreed = new Set<string>();
+  /** 没拿给用户看就退回去的清单，为什么做不成 */
+  private bad = new Map<string, string>();
   /** 改过一处，或者看过清单以后，再改什么都得先列清单 */
   private listOnly: string | null = null;
   /** 点了头，可是那时已经做不成了 */
@@ -81,7 +83,8 @@ export class Conversation {
     const tools = [
       one.server((c) => {
         // 一次只改一处是规矩，不靠模型自觉
-        return this.listOnly ? { ok: false, why: this.listOnly } : change([c], false);
+        if (this.listOnly) return { ok: false, why: this.listOnly };
+        return isBig(c) ? { ok: false, why: "这会动整个空间。放进 change_many，先给用户看" } : change([c], false);
       }),
       many.server(({ changes }, ctx) => {
         if (this.agreed.delete(ctx?.toolCallId ?? "")) {
@@ -89,8 +92,8 @@ export class Conversation {
           if (!r.ok) this.stale = r.why;
           return r;
         }
-        const single = changes.length === 1 && !this.listOnly;
-        return { ok: false, why: single ? "只有一处，用 change" : "清单里有做不成的，核对编号和当前状态后重新列一次" };
+        const single = changes.length === 1 && !this.listOnly && !changes.some(isBig);
+        return { ok: false, why: single ? "只有一处，用 change" : `${this.bad.get(ctx?.toolCallId ?? "") ?? "清单里有做不成的"}。都还没改，核对以后重新列一次` };
       }),
     ];
     let counted = false;
@@ -162,10 +165,11 @@ export class Conversation {
     const ask = this.pending();
     if (!ask?.canResolve) return;
     const { changes } = z.object({ changes: z.array(Change) }).parse(ask.originalArgs);
-    const lines = changes.length > 1 || this.listOnly ? this.job.preview(changes) : null;
+    const lines = changes.length > 1 || this.listOnly || changes.some(isBig) ? this.job.preview(changes) : undefined;
     // 做不成的清单不拿给用户看，直接退回去让它改
-    if (lines) this.say({ state: "asking", text, changes: lines });
+    if (lines?.ok) this.say({ state: "asking", text, changes: lines.says });
     else {
+      if (lines) this.bad.set(ask.toolCallId, lines.why);
       this.answered.add(ask.id);
       ask.resolveInterrupt(true);
     }

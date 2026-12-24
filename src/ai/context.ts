@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { type When, dateLine, daysBetween, dayText, toDay } from "../domain/dates";
+import { type When, dateLine, daysBetween, dayText, stamp, toDay } from "../domain/dates";
 import { KINDS, LIFECYCLES, stageOf } from "../domain/lifecycle";
-import { type Entry, type Project, type Space, type Task, type Workbench, PRIORITIES, activityOf, byAge, isLive, memoriesOf, orderedIn, tasksOf, underwayOf } from "../domain/model";
-import { ACTIVITY, areasOf, endedIn, entriesOf, heroLine, homeOf, isFolded, isStale, meansOf, quietDays, reviewDay, saidIn } from "../domain/view";
-import { Change, GUIDE } from "./changes";
+import { type Entry, type Project, type Space, type Task, type Workbench, PRIORITIES, activityOf, byAge, isLive, memoriesOf, orderedIn, planOf, tasksOf, underwayOf, unseenOf } from "../domain/model";
+import { ACTIVITY, actionable, areasOf, endedIn, entriesOf, heroLine, homeOf, isFolded, isStale, meansOf, quietDays, reviewDay, saidIn, todayOf } from "../domain/view";
+import { linkName } from "../domain/memo";
+import { Change, GUIDE, memosSeen } from "./changes";
 
 /** 发给模型的全部内容都在这个文件里拼。只有当前空间的，别的空间一个字也不带 */
 
@@ -22,9 +23,12 @@ const ROLE = `你在用户的个人工作台里，帮用户决定先做什么，
 - 用准确的术语，不堆形容词。只写纯文字，不用 Markdown 记号；真要分条，每条另起一行。
 - 只根据下面的内容说话。没写的就说不知道，不猜，也不编数字。
 - 信息不够、答案会因此不同时，只问一个问题。
-- 「这个空间的背景」是用户亲自写的前提，回答和建议都先照着它想。和后来说的对不上，以后来的为准，并提醒用户背景该改了。背景只有用户能改，在“管理空间”里；不要把背景里已有的再记成记忆。
+- 「这个空间的背景」是用户亲自写的前提，回答和建议都先照着它想。和后来说的对不上，以后来的为准，并问用户要不要把背景也改了。不要把背景里已有的再记成记忆。
 
 怎么改
+- 用户在界面上能改的，你都能用工具改。只有设置里的（密钥、模型、同步、恢复备份）要用户自己去“设置”改。说改不了之前，先对一遍下面 change 能做的事。
+- 东西记到它该在的地方：项目的网址用 add_link 加到那个项目，不要记成记忆；项目的背景、约定写进项目的说明；整个空间的前提写进空间的背景。
+- 背景、说明、阶段是什么样子，这些是用户自己写的话：用户说要写、要改才动；改写时没让你改的原样留着。
 - 用户说到进展、决定或新的事，就用工具改；只是在问，就不改。
 - 只改一处用 change。要改两处以上，一次放进 change_many，用户会先看到清单再决定；不要拆开多次调用。
 - 工具会按项目的生命周期处理后面的事：说已提交审核，用 event，阶段会自己走，也会提议下一步，不要再手动补任务。
@@ -63,6 +67,7 @@ function taskLine(t: Task, today: string): string {
     t.why && `理由「${clip(t.why)}」`,
     t.when && dated(t.when, today),
     t.then && `做完以后接着「${clip(t.then)}」`,
+    t.owner === "ai" && "执行者 AI",
     t.wait && `在等「${t.wait.on}」，${t.wait.until} 回访`,
   ].filter(Boolean).join("，");
 }
@@ -114,6 +119,40 @@ export function benchLines(wb: Workbench, space: Space, about: string | undefine
   ].filter(Boolean).join("\n\n");
 }
 
+/** 首页上写着哪几件、哪几件没写，用户问“怎么没显示”时答得上。只给对话用，排今天的先后时不给，免得照着旧的抄 */
+export function homeLines(wb: Workbench, space: Space, now: Date): string {
+  const { ask, first, then, spare, asks } = todayOf(wb, space, now);
+  const on = new Set([...first, ...then, ...spare, ...[ask, ...asks].flatMap((l) => l?.task ?? [])].map((t) => t.id));
+  const off = actionable(wb, space, now).filter((t) => !on.has(t.id));
+  const plan = planOf(wb, space.id, toDay(now));
+  const fresh = unseenOf(wb, space.id, toDay(now));
+  const names = (ids: Iterable<string>) => [...ids].map((id) => `[${id}]`).join("");
+  return [
+    on.size > 0 && `首页上写着 ${names(on)}。`,
+    off.length > 0 && `能动手但首页没写的 ${names(off.map((t) => t.id))}。`,
+    plan
+      ? `今天的安排是 ${stamp(plan.at, now)} 排的，首页只写它挑中的，和用户说了先做、标了紧急、排好以后才标高的。${fresh.length ? `${names(fresh.map((t) => t.id))} 是那以后多出来的，还没排进去，回到首页会自己重排。` : ""}用户想换一换，就用 rearrange。`
+      : off.length > 0 && "首页一次只说几件，其余在左下角“还有几件”里。",
+  ].filter(Boolean).join("\n");
+}
+
+/** 项目的链接和说明。只给对话用：要改得先看得到。排今天的先后用不着，不带 */
+export function noteLines(wb: Workbench, space: Space, about: string | undefined): string {
+  const seen = memosSeen(wb, space.id, about);
+  const lines = [...new Set([...seen.keys(), ...orderedIn(wb, space.id)])].flatMap((id) => {
+    const p = wb.projects[id];
+    if (!p?.memo && !p?.links?.length) return [];
+    const { memo = "", links = [] } = p;
+    const part = seen.get(id) ?? "";
+    return [[
+      `- [${p.id}]「${p.name}」`,
+      links.length > 0 && `  链接 ${links.map((l) => `「${linkName(l)}」${l.url}`).join("，")}`,
+      memo && `  说明${part === memo ? "" : `（共 ${memo.length} 个字，只带了前 ${part.length} 个）`}「${part}」`,
+    ].filter(Boolean).join("\n")];
+  });
+  return lines.length ? `项目的链接和说明\n${lines.join("\n")}` : "";
+}
+
 export const memoryLines = (wb: Workbench, spaceId: string) => {
   const mine = memoriesOf(wb, spaceId);
   return mine.length ? `长期记住的\n${mine.map((m) => `- [${m.id}]「${m.text}」`).join("\n")}` : "";
@@ -124,7 +163,7 @@ const digestLines = (wb: Workbench, spaceId: string) => {
 };
 
 export const brief = (wb: Workbench, space: Space, about: string | undefined, now: Date): string =>
-  [ROLE, benchLines(wb, space, about, now), memoryLines(wb, space.id), digestLines(wb, space.id)].filter(Boolean).join("\n\n");
+  [ROLE, benchLines(wb, space, about, now), noteLines(wb, space, about), homeLines(wb, space, now), memoryLines(wb, space.id), digestLines(wb, space.id)].filter(Boolean).join("\n\n");
 
 export interface Said { role: "user" | "assistant"; text: string }
 /** 前面聊过的，一段最多带这么长；刚说的那段放宽，多半正要接着问它。不设限，贴进来的一篇长文会把别的全挤掉 */
@@ -178,7 +217,7 @@ export interface Load { guide: number; bench: number; memory: number; chat: numb
 export const TOOLS = tokens(JSON.stringify(z.toJSONSchema(Change))) * 2;
 export const weigh = (wb: Workbench, space: Space, about: string | undefined, now: Date): Load => ({
   guide: tokens(ROLE) + TOOLS,
-  bench: tokens(benchLines(wb, space, about, now)),
+  bench: tokens(benchLines(wb, space, about, now)) + tokens(noteLines(wb, space, about)) + tokens(homeLines(wb, space, now)),
   memory: tokens(memoryLines(wb, space.id)),
   chat: tokens(digestLines(wb, space.id)) + sum(historyOf(wb, space.id, now).map((m) => tokens(m.text))),
 });

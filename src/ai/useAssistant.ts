@@ -139,13 +139,13 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
   };
 
   /** 排今天的先后。没排成就抛出能给人看的原因 */
-  const arrange = async (spaceId: string): Promise<Plan | undefined> => {
+  const arrange = async (spaceId: string, fresh = false): Promise<Plan | undefined> => {
     const { arrange, adapter, plain } = await load();
     const at = box.current;
     const space = at.spaces[spaceId];
     if (!space) return;
     try {
-      return await arrange(at, space, new Date(), adapter(using.current || undefined));
+      return await arrange(at, space, new Date(), adapter(using.current || undefined), fresh);
     } catch (e) {
       throw new Error(plain(e instanceof Error ? e : new Error(String(e))));
     }
@@ -199,10 +199,7 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
           acted.current = window.setTimeout(() => setActing(false), ACT_MS);
           return { ok: true, tell: r.tell };
         },
-        preview(changes) {
-          const r = tryOut(changes);
-          return r.ok ? r.says : null;
-        },
+        preview: tryOut,
         counted(n) {
           const guess = TOOLS + tokens(system) + tokens(history.map((m) => m.text).join("")) + tokens(text);
           ratio.current = Math.min(2.5, Math.max(MIN_SCALE, n / guess));
@@ -224,7 +221,8 @@ export function useAssistant(box: RefObject<Workbench>, commit: (wb: Workbench) 
         const e = entry(id);
         if (e && talk.state === "failed") commit(answer(box.current, id, talk.text || e.reply, talk.why));
         else if (e && talk.state === "done" && (talk.text || e.tell !== asked.tell)) commit(answer(box.current, id, talk.text || e.reply));
-        const next = { id, spaceId, talk };
+        // 说话的空间被删了、并走了，话已经跟到别处
+        const next = { id, spaceId: box.current.spaces[spaceId] ? spaceId : e?.spaceId ?? spaceId, talk };
         setLive((l) => (l && l.id !== id ? l : talk.state === "done" ? null : next));
         if (talk.state !== "running") onSettle(next);
         if (k && (talk.state === "done" || talk.state === "failed")) keep(null);

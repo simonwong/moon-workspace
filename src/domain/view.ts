@@ -329,7 +329,9 @@ export function todayOf(wb: Workbench, space: Space, now: Date): Today {
   const first = head ? [head, ...pool.filter(along).slice(0, 2)] : [];
   const left = pool.filter((t) => !first.includes(t));
   const then = left.filter(must).slice(0, Math.min(each, room - first.length));
-  const idle = plan ? left.filter((t) => !must(t) && tipOf(wb, t, today))
+  // 你说了先做的、排好以后才标高的，AI 没写理由，也要说出来，不然排在前面却看不到
+  const turn = inTurn(wb, space.id, today);
+  const idle = plan ? left.filter((t) => !must(t) && (tipOf(wb, t, today) || turn.isSaid(t.id) || turn.isRaised(t)))
     // 有今天得做的，或者已经很忙了，就不劝你多做
     : then.length || mood > 3 ? [] : [...rest, ...out].flatMap((l) => (l.task && !l.ask && !first.includes(l.task) ? [l.task] : []));
   const spare = [...new Set(idle)].slice(0, Math.min(each, room - first.length - then.length));

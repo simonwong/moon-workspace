@@ -96,6 +96,10 @@ export interface Plan {
   folded?: { id: string; born: string }[];
   /** 排的时候背景是怎么写的。后来改了，就得重排 */
   background?: string;
+  /** 排的时候能动手的有哪些。后来多出来的它没看过，得重排。以前存下的没有这一栏 */
+  saw?: { id: string; born: string }[];
+  /** 你在对话里说了重新排，是什么时候说的 */
+  again?: string;
 }
 
 export type Tables = { spaces: Space; areas: Area; projects: Project; tasks: Task; memories: Memory };
@@ -244,9 +248,10 @@ export function inTurn(wb: Workbench, spaceId: string, today: string) {
   const day = (t: Turn) => (soon(t, today) === 1 ? t.when!.to : "");
   const plan = planOf(wb, spaceId, today);
   // 安排好以后你又标了高的，不等下次重排，先提到前面
+  const isRaised = (t: Turn) => !!plan && !!t.at && heft(wb, t) > 0 && raisedAt(wb, t as Task) > plan.at;
   const picked = (t: Turn) => {
     if (!plan) return 0;
-    if (t.at && heft(wb, t) > 0 && raisedAt(wb, t as Task) > plan.at) return -1;
+    if (isRaised(t)) return -1;
     const i = plan.picks.findIndex((x) => x.id === t.id && x.born === t.at);
     return i < 0 ? plan.picks.length : i;
   };
@@ -264,6 +269,8 @@ export function inTurn(wb: Workbench, spaceId: string, today: string) {
   return {
     /** 你说过先做它，现在还算数 */
     isSaid: (id: string) => said.has(id),
+    /** 今天排好以后你才标的高，AI 排的时候没看到 */
+    isRaised,
     compare: (a: Turn, b: Turn) => { for (const [, by] of steps) { const n = by(a, b); if (n) return n; } return 0; },
     /** a 凭哪一项排在 b 前面 */
     why: (a: Turn, b: Turn): Reason | undefined => steps.find(([, by]) => by(a, b))?.[0],
@@ -277,6 +284,13 @@ export function underwayOf(wb: Workbench, projectId: string, today: string): Tas
 /** 一个空间里此刻能动手的，按先后。暂停的项目不算 */
 export const turnOf = (wb: Workbench, spaceId: string, today: string): Task[] =>
   Object.values(wb.tasks).filter((t) => t.spaceId === spaceId && t.state === "open" && !wb.projects[t.projectId ?? ""]?.paused).sort(inTurn(wb, spaceId, today).compare);
+/** 今天排好以后手上才多出来的，AI 排的时候没看到 */
+export function unseenOf(wb: Workbench, spaceId: string, today: string): Task[] {
+  const plan = planOf(wb, spaceId, today);
+  if (!plan) return [];
+  const saw = plan.saw && new Set(plan.saw.map((x) => `${x.id} ${x.born}`));
+  return turnOf(wb, spaceId, today).filter((t) => (saw ? !saw.has(`${t.id} ${t.at}`) : t.at > plan.at));
+}
 /** 下一步：进行中排在最前的那件 */
 export const nextOf = (wb: Workbench, projectId: string, today = toDay(new Date())): Task | undefined => underwayOf(wb, projectId, today)[0];
 export const isEnded = (p: Project) => !!stageOf(p.kind, p.stage).end;
@@ -558,20 +572,22 @@ export function apply(wb: Workbench, op: Op, now: string): Result {
       }
       say(op.text, p.id);
       setProject(p.id, rest);
+      if ("priority" in rest) setProject(p.id, { ranked: now });
+      if (kind && kind !== p.kind) {
+        // 换了类型就换一套阶段：两边都有的留在原地，回访的日子也不动；没有的从头开始
+        const stay = LIFECYCLES[kind].some((s) => s.id === p.stage);
+        withdraw(p.id);
+        setProject(p.id, { kind, stage: stay ? p.stage : firstStage(kind) });
+        if (!stay) setProject(p.id, { since: now, visits: [...p.visits, { stage: firstStage(kind), at: now }] });
+        propose(p.id);
+        return ok(`「${op.patch.name ?? p.name}」的类型已改为「${KINDS[kind]}」，阶段是「${stageOf(kind, next.projects[p.id]!.stage).name}」`);
+      }
       if ("priority" in rest) {
-        setProject(p.id, { ranked: now });
         return ok(rest.priority ? `「${p.name}」优先级已改为${PRIORITIES[rest.priority]}，没定优先级的任务跟着它` : `「${p.name}」已去掉优先级`);
       }
       if ("links" in rest) return ok((rest.links?.length ?? 0) < (p.links?.length ?? 0) ? "链接已删除" : "链接已保存");
       if ("memo" in rest) return ok(rest.memo ? "说明已保存" : "说明已清空");
-      if (!kind || kind === p.kind) return ok(`已更新「${op.patch.name ?? p.name}」`);
-      // 换了类型就换一套阶段：两边都有的留在原地，回访的日子也不动；没有的从头开始
-      const stay = LIFECYCLES[kind].some((s) => s.id === p.stage);
-      withdraw(p.id);
-      setProject(p.id, { kind, stage: stay ? p.stage : firstStage(kind) });
-      if (!stay) setProject(p.id, { since: now, visits: [...p.visits, { stage: firstStage(kind), at: now }] });
-      propose(p.id);
-      return ok(`「${op.patch.name ?? p.name}」的类型已改为「${KINDS[kind]}」，阶段是「${stageOf(kind, next.projects[p.id]!.stage).name}」`);
+      return ok(`已更新「${op.patch.name ?? p.name}」`);
     }
     case "task": {
       const p = op.projectId ? next.projects[op.projectId] : undefined;
@@ -843,6 +859,8 @@ export function ask(wb: Workbench, spaceId: string, text: string, now: string, a
 const setEntry = (wb: Workbench, id: string, patch: Partial<Entry>): Workbench => ({
   ...wb, entries: wb.entries.map((e) => (e.id === id ? { ...e, ...patch } : e)),
 });
+/** 这句话让工作台做了一件不算改动的事，只写明做了什么 */
+export const tellOn = (wb: Workbench, id: string, tell: string) => setEntry(wb, id, { tell });
 export const answer = (wb: Workbench, id: string, reply: string | undefined, cut?: string) => setEntry(wb, id, { reply, cut });
 
 /** 换上新的摘要；null 是去掉，回到原文 */
@@ -885,11 +903,16 @@ export function applyFor(wb: Workbench, entryId: string, ops: Op[], now: string,
   if (notes) change.notes = notes;
   const active = same?.active ?? cur.changes.find((c) => c.active)?.active;
   if (active) change.active = active;
+  const digests = same?.digests ?? cur.changes.find((c) => c.digests)?.digests;
+  if (digests) change.digests = digests;
   const next = { ...cur, changes: [...(same ? wb.changes.slice(0, -1) : wb.changes), change].slice(-MAX_CHANGES) };
   const x = on ? next.projects[on] ?? next.tasks[on] : undefined;
   // 这句话把它移到了别的空间：话留在说的地方，不跟过去
   const stay = !!was?.spaceId && !!x && x.spaceId !== was.spaceId;
-  return { wb: setEntry(next, entryId, { tell, on: stay ? undefined : was?.on ?? on, spaceId: stay ? was.spaceId : x?.spaceId ?? was?.spaceId, undone: undefined }), tell: did };
+  // 把说话的这个空间删了、并走了：话跟到接下来看的那个，不然看不到也撤不了
+  const home = stay ? was.spaceId : x?.spaceId ?? was?.spaceId;
+  const spaceId = home && !next.spaces[home] ? next.activeSpaceId : home;
+  return { wb: setEntry(next, entryId, { tell, on: stay ? undefined : was?.on ?? on, spaceId, undone: undefined }), tell: did };
 }
 
 /** 回应里提到刚结束的那件：它从眼前消失了，要叫得出名字，又不能长到把“接着是”挤没 */
@@ -917,8 +940,11 @@ function undo(wb: Workbench): Result {
   if (last.digests) next.digests = last.digests;
   if (last.notes) next.notes = last.notes;
   // 一句话分几次改的，只撤了后一次，前面的还算数
+  const revived = last.active && !wb.spaces[last.active] && next.spaces[last.active] ? last.active : undefined;
   next.entries = wb.entries.map((e) => {
     if (!last.entries.includes(e.id)) return e;
+    // 说话的那个空间回来了，话也回去
+    if (revived && e.spaceId) e = { ...e, spaceId: revived };
     const left = next.changes.filter((c) => c.entries.includes(e.id));
     return left.length ? { ...e, tell: left.flatMap((c) => c.tell ?? []).join("\n") || e.tell } : { ...e, undone: true };
   });
