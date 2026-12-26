@@ -10,6 +10,7 @@ import { Desk } from "./mygo";
 import { hold, lastPlace } from "./place";
 import { report, watchErrors } from "./report";
 import { Catch, Failed } from "./ui/Failed";
+import { Hole } from "./ui/Hole";
 
 /** 打包时整段去掉 */
 const dev = import.meta.env.DEV && !isMyGo() ? await import("./dev/cases") : null;
@@ -71,7 +72,12 @@ function Opening() {
     const timers = [600, 3000].map((ms, i) => setTimeout(() => setSlow(i + 1), ms));
     return () => timers.forEach(clearTimeout);
   }, []);
-  return <main className="failed" role="status">{slow > 0 && <p>{slow > 1 ? "正在从 iCloud 读取…" : "正在打开…"}</p>}</main>;
+  return (
+    <main className="failed opening" role="status">
+      {slow > 1 && <Hole />}
+      {slow > 0 && <p>{slow > 1 ? "正在从 iCloud 读取…" : "正在打开…"}</p>}
+    </main>
+  );
 }
 
 watchErrors();

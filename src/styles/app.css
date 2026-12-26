@@ -2581,6 +2581,24 @@ textarea.editable-input {
   user-select: text;
 }
 
+/* 黑洞晚到，那句话一开始就让出它的位置，不会被挤一下。两样合起来在窗口正中 */
+.opening {
+  position: relative;
+  justify-items: center;
+}
+
+.opening p {
+  translate: 0 72px;
+}
+
+.opening canvas {
+  position: absolute;
+  bottom: calc(50% - var(--space-10));
+  left: 50%;
+  translate: -50%;
+  animation: fade var(--settle) var(--ease-out);
+}
+
 .composer textarea {
   flex: 1;
   min-width: 0;

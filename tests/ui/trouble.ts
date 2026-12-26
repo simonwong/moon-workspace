@@ -47,6 +47,32 @@ export async function trouble(url: string, ok: Check) {
     await waiting.quit();
   }
 
+  // 等得久了：黑洞出来，那句话不挪；要求减弱动态时停着不转
+  await Promise.all([false, true].map(async (still) => {
+    const page = await browser(url, { still, dark: still });
+    try {
+      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: inWindow(sample(), { wait: 9000 }) });
+      await page.open();
+      const line = "JSON.stringify(document.querySelector('.opening p').getBoundingClientRect().y)";
+      ok("慢了先说正在打开", await page.until("document.querySelector('.opening p')?.textContent === '正在打开…'"));
+      const before = await page.ev(line);
+      ok("还没等久不画黑洞", !(await page.ev("document.querySelector('.opening canvas')")));
+      await Bun.sleep(1500);
+      ok("等久了画黑洞", await page.until("document.querySelector('.opening canvas')"));
+      ok("黑洞出来，那句话不挪", (await page.ev(line)) === before);
+      await page.size(720, 520);
+      await page.shot(still ? "等 iCloud 黑洞深小窗" : "等 iCloud 黑洞小窗");
+      ok("最小的窗口也放得下", await page.ev("document.querySelector('.opening canvas').getBoundingClientRect().top >= 0"));
+      const drawn = "document.querySelector('.opening canvas').toDataURL()";
+      const one = await page.ev<string>(drawn);
+      await Bun.sleep(500);
+      ok(still ? "减弱时黑洞不转" : "黑洞在转", ((await page.ev(drawn)) === one) === still);
+      ok(`等的时候没有报错：${page.errors[0]}`, !page.errors.length);
+    } finally {
+      await page.quit();
+    }
+  }));
+
   const win = await browser(url);
   const { ev, until, click, type, say, cmd, esc } = win;
   try {

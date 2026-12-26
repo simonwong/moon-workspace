@@ -46,7 +46,8 @@ interface Scene {
 }
 
 const bayer2 = (x: number, y: number) => (x / 2 + y * y * 0.75) % 1;
-const BAYER = Array.from({ length: 64 }, (_, i) => {
+/** 每格要多密才点亮，8×8 一轮 */
+export const BAYER = Array.from({ length: 64 }, (_, i) => {
   const x = i % 8;
   const y = i >> 3;
   return (
@@ -55,7 +56,7 @@ const BAYER = Array.from({ length: 64 }, (_, i) => {
 });
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
-const smooth = (a: number, b: number, v: number) => {
+export const smooth = (a: number, b: number, v: number) => {
   const t = clamp01((v - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
