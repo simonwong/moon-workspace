@@ -3,7 +3,7 @@ import { diff } from "../../src/domain/rows";
 
 /** 装作在真窗口里：Go 那边每问一次隔 wait 毫秒才答，AI 一段段地说。密钥填 good 才对。
  *  页面开之前放进去，不碰真的数据、钥匙串和网络 */
-export function inWindow(data: Workbench, { wait = 600, connected = false, empty = "", plan = null, fold = [] }: { wait?: number; connected?: boolean; /** 库是空的，iCloud 又没读到的原因 */ empty?: string; /** AI 排的今天：[任务里的几个字, 理由, 和第一件一起做] */ plan?: [string, string, true?][] | null; /** 它要收起的：任务里的几个字 */ fold?: string[] } = {}): string {
+export function inWindow(data: Workbench, { wait = 600, connected = false, empty = "", plan = null, fold = [], command = "/Applications/Moon Workspace.app/Contents/MacOS/moon-workspace" }: { wait?: number; connected?: boolean; /** 库是空的，iCloud 又没读到的原因 */ empty?: string; /** AI 排的今天：[任务里的几个字, 理由, 和第一件一起做] */ plan?: [string, string, true?][] | null; /** 它要收起的：任务里的几个字 */ fold?: string[]; /** 外面的 AI 要启动的程序 */ command?: string } = {}): string {
   const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
   const backups = Array.from({ length: 12 }, (_, i) => ({ name: `b${i}`, at: day(i), kind: "daily" }));
   return `(() => {
@@ -14,7 +14,8 @@ export function inWindow(data: Workbench, { wait = 600, connected = false, empty
   // 测试里拨的开关：存不上的原因、别的 Mac 更新了、叫过哪些
   // ai 里排着 AI 接下来几轮怎么答，每轮 { parts, end } 或 { status, message }；没排就说那句现成的
   // plan 是它排的今天：一串 [任务里的几个字, 理由]；没给就排不成。asked 是问过几次
-  const go = (globalThis.go = { broken: "", newer: false, calls: [], ai: [], told: [], sent: "", plan: ${JSON.stringify(plan)}, fold: ${JSON.stringify(fold)}, asked: 0 });
+  // copied 是放进剪贴板的，answered 是答给外面的 AI 的
+  const go = (globalThis.go = { broken: "", newer: false, calls: [], ai: [], told: [], sent: "", plan: ${JSON.stringify(plan)}, fold: ${JSON.stringify(fold)}, asked: 0, copied: null, answered: [] });
   const sync = { state: "ok", from: "", at: ${JSON.stringify(day(0))}, why: "", since: "", bad: "" };
   const answers = {
     "Service.Load": () => ({ rev, rows: ${JSON.stringify(diff(null, data).put)}, waiting: rev ? "" : ${JSON.stringify(empty)} }),
@@ -31,6 +32,9 @@ export function inWindow(data: Workbench, { wait = 600, connected = false, empty
     },
     "Service.SetSync": (v) => Object.assign(sync, { state: v ? "ok" : "off" }),
     "Service.Talk": () => "",
+    "Door.Command": () => ${JSON.stringify(command)},
+    "Door.Copy": (text) => { go.copied = text; },
+    "Door.Answer": (id, ok, body) => { go.answered.push({ id, ok, body }); },
     "Desk.Who": () => "Simon",
     "Gemini.Connected": () => linked,
     "Gemini.Shared": () => true,

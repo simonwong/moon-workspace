@@ -11,7 +11,8 @@ case "${1:-production}" in
   *) echo "用法：scripts/install.sh [production|test]" >&2; exit 2 ;;
 esac
 app="$name.app"
-if pgrep -qf "/Applications/$app/Contents/MacOS/"; then
+# 后面带 mcp 的是别的 AI 启动的，没有窗口也不碰数据，不算开着；它用着旧的，等那个 AI 重开才换新的
+if [[ -z $MOON_BUILD_ONLY ]] && pgrep -qf "/Applications/$app/Contents/MacOS/$name\$"; then
   echo "$name 正开着，先退出再装。" >&2
   exit 1
 fi

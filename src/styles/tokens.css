@@ -62,6 +62,7 @@
   --text-hero: 40px;
 
   --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --font-code: ui-monospace, "SF Mono", Menlo, monospace;
 
   /* 玻璃只给浮在内容上面的控件：顶栏的按钮、菜单、对话。内容里不用 */
   --glass: #ffffffb8;

@@ -2,13 +2,16 @@ import { Ellipsis, FolderOpen, KeyRound, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { useAssistant } from "../ai/useAssistant";
 import { MODEL } from "../ai/model";
+import { CLIENTS, type Client } from "../clients";
+import { isTest } from "../domain/store";
 import { addDays, stamp, toDay } from "../domain/dates";
-import { type Backup, Desk, Gemini, type Model, Service, type Sync } from "../mygo";
+import { type Backup, Desk, Door, Gemini, type Model, Service, type Sync } from "../mygo";
 import type { Place } from "../place";
 import type { useSync } from "../sync";
 import { KEPT } from "../ui/Failed";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
-import { type Shape, Icon, calendar, cloud, gemini } from "../ui/icons";
+import { Segmented } from "../ui/Segmented";
+import { type Shape, Icon, calendar, cloud, gemini, plug } from "../ui/icons";
 
 const KEY_PAGE = "https://aistudio.google.com/apikey";
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -41,7 +44,7 @@ interface Props {
   place: Place;
 }
 
-/** 接哪个 AI、要不要同步、恢复到哪天。每项的图标说明现在怎样：实心是在用，空心是没在用 */
+/** 接哪个 AI、要不要同步、恢复到哪天、外面的 AI 怎么接。每项的图标说明现在怎样：实心是在用，空心是没在用 */
 export function SettingsView({ ai, sync, now, place }: Props) {
   return (
     <section className="scene" data-layout="spaces">
@@ -50,18 +53,19 @@ export function SettingsView({ ai, sync, now, place }: Props) {
         <GeminiPart ai={ai} />
         <SyncPart sync={sync} now={now} shared={ai.shared} />
         <BackupPart sync={sync} now={now} place={place} />
+        <McpPart />
       </ul>
     </section>
   );
 }
 
 /** as 是图标的状态，变了就淡入新的；null 是还没问到 */
-function Part({ as, shape, name, state, menu, children }: { as: string | null; shape: () => Shape; name: string; state: string; menu?: ReactNode; children: ReactNode }) {
+function Part({ as, shape, name, state, menu, beside, children }: { as: string | null; shape: () => Shape; name: string; state: string; menu?: ReactNode; /** 放在旁边的，这一项就独占一行 */ beside?: ReactNode; children: ReactNode }) {
   const icon = useMemo(() => (as === null ? null : shape()), [as]);
   return (
-    <li>
-      <Icon key={as} shape={icon} />
+    <li data-wide={!!beside || undefined}>
       <div>
+        <Icon key={as} shape={icon} />
         <header>
           <div>
             <h2>{name}</h2>
@@ -71,6 +75,7 @@ function Part({ as, shape, name, state, menu, children }: { as: string | null; s
         </header>
         {children}
       </div>
+      {beside}
     </li>
   );
 }
@@ -265,6 +270,48 @@ function BackupPart({ sync, now, place }: { sync: Props["sync"]; now: Date; plac
           {place.restored.undo && <div className="answers"><Button tone="ghost" disabled={act.busy} onClick={() => restore(place.restored!.undo)}>撤销</Button></div>}
         </>
       ) : <Note why={act.why || (unkept && `今天还没有备份成：${unkept}`)}>恢复前，现在的数据也会留一份。</Note>}
+    </Part>
+  );
+}
+
+/** 让 Claude Code 这些看工作台。配置照抄就能用 */
+function McpPart() {
+  const act = useDoing();
+  const [client, setClient] = useState<Client>("claude");
+  const [command, setCommand] = useState("");
+  const [copied, setCopied] = useState(false);
+  useEffect(() => void act.go(async () => setCommand(await Door.command())), []);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const at = CLIENTS.find((c) => c.id === client)!;
+  const name = isTest ? "moon-workspace-test" : "moon-workspace";
+  const code = command && at.code(name, command);
+  return (
+    <Part
+      as="on"
+      shape={plug}
+      name="MCP"
+      state="只能看，不能改"
+      beside={
+        <div className="mcp">
+          <header>
+            <Segmented label="接到哪个 AI" items={CLIENTS} value={client} onPick={(id) => { setClient(id); setCopied(false); }} />
+            {/* 还没问到程序在哪时不变灰：一打开就从灰变黑，会闪一下 */}
+            <Button tone="ghost" widest="已复制" onClick={() => code && void act.go(async () => { await Door.copy(code); setCopied(true); })}>{copied ? "已复制" : "复制"}</Button>
+          </header>
+          <pre tabIndex={0} aria-label={`${at.name} 的配置`}>{code}</pre>
+          <dl>
+            <dt>全局，所有项目都能用</dt><dd>{at.user}</dd>
+            <dt>项目，只有它自己能用</dt><dd>{`项目文件夹/${at.project}`}</dd>
+          </dl>
+          <p className="aside">{`文件里原来的内容留着。已经有别的 MCP，就只加 ${name} 这一段。加完重开 ${at.name}。`}</p>
+        </div>
+      }
+    >
+      <Note why={act.why}>让 Claude Code 这类 AI 看所有空间的项目、任务和记忆。内容会发给它背后的公司。用的时候工作台要开着。</Note>
     </Part>
   );
 }

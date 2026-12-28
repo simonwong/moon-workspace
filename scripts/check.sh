@@ -12,7 +12,7 @@ step() {
 }
 step 类型 ./node_modules/.bin/tsc --noEmit
 step 规则和存取 bun test ./tests/domain.test.ts ./tests/upgrade.test.ts ./tests/turn.test.ts ./tests/plan.test.ts ./tests/today.test.ts ./tests/memo.test.ts ./tests/store.test.ts
-step 对话 bun test --timeout 6000 ./tests/ai.test.ts
+step 对话 bun test --timeout 6000 ./tests/ai.test.ts ./tests/look.test.ts
 for i in 1 2 3; do step 随机操作-$i env RUNS=${RUNS:-2000} PART=$i/3 bun test ./tests/properties.test.ts; done
 step Go-vet sh -c 'go vet ./... && go vet -tags e2e . && go vet -tags moon_production . && test -z "$(gofmt -l .)"'
 step Go-test go test -count=1 -race -timeout 60s ./...

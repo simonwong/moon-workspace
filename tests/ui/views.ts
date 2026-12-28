@@ -1,6 +1,7 @@
 import { type Page, FIRST, browser } from "./browser";
 import { many, moods, rich } from "./data";
 import { type Workbench, apply } from "../../src/domain/model";
+import { sample } from "../../src/domain/sample";
 import type { Check } from "./run";
 import { inWindow } from "./window";
 
@@ -30,6 +31,9 @@ async function on(url: string, ok: Check, what: string, set: Parameters<typeof i
     await page.quit();
   }
 }
+
+/** 除了代码和文件的位置，换一家时哪儿都不该动 */
+const REST = "JSON.stringify([...document.querySelectorAll('.settings > li, .mcp > *, .mcp header > *, .mcp dt')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }).concat(document.documentElement.scrollHeight, scrollY))";
 
 /** 写了背景的，重开以后也不用重排 */
 const known = () => { const wb = rich(); return apply(wb, { do: "set-background", id: wb.activeSpaceId, background: "晚上才有时间" }, new Date().toISOString()).wb; };
@@ -299,5 +303,35 @@ export async function views(url: string, ok: Check) {
       await click("全部项目");
       ok("接着那件已经在做", await until("[...document.querySelectorAll('.row')].some((r) => r.textContent.startsWith('独立任务') && r.textContent.includes('骑去换链条'))"));
     }),
+    // 让外面的 AI 看：三家的配置照抄就能用
+    on(url, ok, "设置里的 MCP", { wait: 60, connected: true }, async (page) => {
+      const { ev, until, click } = page;
+      const code = "document.querySelector('.mcp pre').textContent";
+      const command = "/Applications/Moon Workspace.app/Contents/MacOS/moon-workspace";
+      const json = { mcpServers: { "moon-workspace": { command, args: ["mcp"] } } };
+      const toml = `[mcp_servers.moon-workspace]\ncommand = "${command}"\nargs = ["mcp"]`;
+      await click("更多");
+      await click("设置");
+      ok("看得到配置", await until(code));
+      await page.shot("视图-MCP", true);
+      for (const [w, h] of [[1280, 860], [720, 520]] as const) {
+        await page.size(w, h);
+        await ev("scrollTo(0, 1e6)");
+        await Bun.sleep(200);
+        const rest = await ev(REST);
+        for (const [name, user, project] of [["agy", "~/.gemini/config/mcp_config.json", ".agents/mcp_config.json"], ["Codex", "~/.codex/config.toml", ".codex/config.toml"], ["Claude Code", "~/.claude.json", ".mcp.json"]] as const) {
+          await click(name);
+          const seen = await ev<string>(code);
+          ok(`${name} 的配置：${seen}`, name === "Codex" ? seen === toml : JSON.stringify(JSON.parse(seen)) === JSON.stringify(json));
+          ok(`${name} 的两个位置`, (await ev("[...document.querySelectorAll('.mcp dd')].map((d) => d.textContent).join()")) === `${user},项目文件夹/${project}`);
+          await click("复制");
+          ok(`复制的就是看到的：${name}`, (await until("document.querySelector('.mcp header').textContent.includes('已复制')")) && (await ev("go.copied")) === seen);
+          ok(`换到 ${name}，${w}×${h} 别处不动`, (await ev(REST)) === rest);
+        }
+        ok(`${w}×${h} 不横着滚`, await ev("document.documentElement.scrollWidth === innerWidth"));
+      }
+      await ev("fromGo('asked', { id: 'q1', tool: 'list', args: JSON.stringify({ type: 'space' }) })");
+      ok("外面来问，所有空间都看得到", await until("go.answered.some((a) => a.id === 'q1' && a.ok && a.body.includes('个人') && a.body.includes('工作'))"));
+    }, sample),
   ]);
 }

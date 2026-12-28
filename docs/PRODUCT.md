@@ -219,6 +219,8 @@ Moon Workspace 为什么做成这样。词的意思以 [GLOSSARY.md](../GLOSSARY
 
 - 存在本机，经 iCloud 在你的几台 Mac 之间同步，Gemini 的密钥也同步。
   > “把存储换成本地 SQLite 吧”“icloud 同步”（22 日）
+- 外面的 AI（Claude Code、agy、Codex）能经 MCP 看所有空间，没有开关；只能看，不能改；它看到的会发给它背后的公司。细节见 [api.md](api.md)。
+  > “MCP 默认就允许看所有的不要限制”（25 日）
 - 每次改动都能撤销，每天留一份备份。
   > “每次改动都能撤销”（22 日）
 - 测试版和正式的分开，互相看不到。

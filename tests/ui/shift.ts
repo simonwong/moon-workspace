@@ -47,13 +47,14 @@ const flows: Record<string, Step[]> = {
   其他: [menu("已结束"), menu("管理空间"), ["打开空间的菜单", (p) => p.click("工作的更多操作")], ["改名", (p) => p.ev("[...document.querySelectorAll('.menu button')].find((b) => b.textContent === '改名').click()")], esc],
   难: [menu("全部项目"), ["打开项目", (p) => p.ev("document.querySelector('.cell').click()")], ["改目标", (p) => p.click("目标，点按修改")], ["不改了", (p) => p.esc()]],
   设置: [["马上打开设置", async (p) => { await p.click("更多"); await p.click("设置"); }, 2500], ["填错密钥", async (p) => { await p.ev("document.querySelector('.new-space input').focus()"); await p.type("bad"); await p.enter(); }, 1800], ["改对", async (p) => { await p.ev("document.querySelector('.new-space input').select()"); await p.type("good"); await p.enter(); }, 2600]],
+  外面: [["打开设置", async (p) => { await p.click("更多"); await p.click("设置"); }, 2500], press("agy"), press("Codex"), press("复制"), press("Claude Code")],
   回话: [["打开", (p) => p.click("对话")], ["问一句", (p) => p.say("先做哪件"), 5000]],
   对话: [["打开", (p) => p.click("对话")], ["说一句", (p) => p.say("番茄钟 要加一个雪天的场景")], ["再说一句", (p) => p.say("番茄钟 又写完了一段，这句话写得长一点，看看两行的时候会怎么样，前面的会不会跳")], ["写两行", (p) => p.type("第一行\n第二行\n第三行")], ["收起", (p) => p.esc()]],
 };
 
 async function record(flow: string, steps: Step[], width: number, height: number) {
   const name = `${flow}-${width}`;
-  const real = flow === "设置" || flow === "回话";
+  const real = ["设置", "外面", "回话"].includes(flow);
   const page = await browser(url, { data: flow === "难" ? worst() : sample() });
   const frames: { at: number; data: string }[] = [];
   try {

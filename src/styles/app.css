@@ -1825,6 +1825,65 @@ textarea.editable-input {
   margin-left: calc(var(--space-3) * -1);
 }
 
+/* MCP 独占一行：左边和别的几项一样，右边两栏给配置，长的一行才看得全。栏和间距跟着 .spaces */
+.spaces > [data-wide] {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6) 8%;
+}
+
+.mcp {
+  grid-column: span 2;
+  margin-top: var(--space-4);
+}
+
+.mcp header {
+  margin-bottom: var(--space-3);
+}
+
+/* 幽灵按钮的字和下面那块的右边对齐 */
+.mcp header .btn {
+  margin-right: calc(var(--space-3) * -1);
+}
+
+.mcp header .widest {
+  justify-items: end;
+}
+
+.mcp pre {
+  /* 三家的写法长短不一，按最长的 8 行留，换的时候下面不动 */
+  min-height: calc(8 * 20px + 2 * var(--space-4));
+  padding: var(--space-4);
+  overflow-x: auto;
+  border-radius: var(--radius-canvas);
+  background: var(--bg-hover);
+  line-height: 20px;
+}
+
+.mcp :is(pre, dd) {
+  font-family: var(--font-code);
+  font-size: var(--text-sm);
+  user-select: text;
+}
+
+.mcp dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-6);
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.mcp dt {
+  color: var(--fg-secondary);
+}
+
+.mcp dd {
+  overflow-wrap: anywhere;
+}
+
 .new-space + .aside {
   margin-top: var(--space-4);
   font-size: var(--text-sm);
@@ -2630,15 +2689,21 @@ textarea.editable-input {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .spaces {
+  .spaces,
+  .spaces > [data-wide] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 /* 窗口最窄 720，更窄是字放大了：都排成一列 */
 @media (max-width: 640px) {
-  :is(.plan, .spaces, .cols, .area, .row, .month) {
+  :is(.plan, .spaces, .cols, .area, .row, .month),
+  .spaces > [data-wide] {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mcp {
+    grid-column: 1;
   }
 
   .words {

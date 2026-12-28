@@ -24,6 +24,14 @@ export interface Model {
   name: string;
 }
 
+/** Question 是外面的 AI 问的一句，等页面回答。 */
+export interface Question {
+  id: string;
+  /** Tool 是 list 或 get，Args 是参数的 JSON */
+  tool: string;
+  args: string;
+}
+
 /** Row 是一行。Body 是 JSON。 */
 export interface Row {
   table: string;
@@ -117,6 +125,16 @@ export const Gemini = {
   shared: bind<[], boolean>("Gemini.Shared", () => []),
 } as const;
 
+/** Door 让外面的 AI 经 MCP 看工作台，由页面回答。 */
+export const Door = {
+  /** Answer 由页面回答一个问题。 */
+  answer: bind<[string, boolean, string], void>("Door.Answer", (id: string, ok: boolean, body: string) => [id, ok, body]),
+  /** Command 是别的 AI 要启动的程序，后面带参数 mcp。 */
+  command: bind<[], string>("Door.Command", () => []),
+  /** Copy 把一段字放进剪贴板。 */
+  copy: bind<[string], void>("Door.Copy", (text: string) => [text]),
+} as const;
+
 /** Desk 管窗口外面的事：窗口收着时用通知和 Dock 图标叫你，页面出了事把它找回来。 */
 export const Desk = {
   /** Ask 趁人在窗口前，先问系统让不让发通知。等窗口收起来才问，询问容易错过，那条通知也就看不到了。 */
@@ -141,6 +159,8 @@ export const Desk = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /** Asked 在外面的 AI 问了一句时发出，页面用 Door.Answer 回答。 */
+  asked: event<Question>("asked"),
   /** Synced 在后台和 iCloud 对过以后发出。 */
   synced: event<Sync>("synced"),
   /** Command 是从菜单栏选的命令，前端照着打开对话或换页。 */

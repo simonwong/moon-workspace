@@ -240,7 +240,9 @@ export async function daily(url: string, ok: Check) {
       await page.shot("日常-过期改日子");
       await click("下周一");
       ok(`改好了说得出哪天：${await ev(NOTICE)}`, await until(`(${NOTICE}).startsWith('日期已改为')`));
-      ok("接着问下一件，它让出最前面", await until(`document.querySelector('main').textContent.includes('写介绍：做完了吗？') && (${FIRST}) === '定好分类'`));
+      // 周五到周日改成下周一，三天内就到，照规则还是它在最前面
+      const front = [5, 6, 0].includes(new Date().getDay()) ? "续签证" : "定好分类";
+      ok(`接着问下一件，它让出最前面，轮到${front}：${await ev(FIRST)}`, await until(`document.querySelector('main').textContent.includes('写介绍：做完了吗？') && (${FIRST}) === '${front}'`));
       await click("还在做");
       ok(`还在做，说几天后再问：${await ev(NOTICE)}`, (await until(`(${NOTICE}).includes('3 天后再问')`)) && (await until("!document.querySelector('main').textContent.includes('做完了吗')")));
       await page.cmd("z");

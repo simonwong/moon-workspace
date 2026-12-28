@@ -8,6 +8,7 @@ import { type Entry, type Op, type Workbench, answer as reply, apply, applyFor, 
 import { type Bench, type Trouble, isTest } from "./domain/store";
 import { isFolded, spacesOf, threadOf } from "./domain/view";
 import { Desk, events } from "./mygo";
+import { useOutside } from "./useOutside";
 import { keptPlans, usePlan } from "./usePlan";
 import { type Place, type Route, isStill, keepPlace } from "./place";
 import { isStuck, useSync } from "./sync";
@@ -111,6 +112,7 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
   const { waiting } = ai;
   useEffect(() => (isMyGo() ? void Desk.wait(waiting) : undefined), [waiting]);
   const sync = useSync(bench, reopen, ai.busy || !!ai.squeezing || waiting);
+  useOutside(box);
   const openChat = (on: boolean) => {
     setChat(on);
     setSide("talk");

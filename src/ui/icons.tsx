@@ -15,7 +15,7 @@ interface Layer {
   fill: "solid" | "line";
   /** 明暗按哪一块算：左 上 右 下。不写就按整张 */
   area?: readonly [number, number, number, number];
-  /** 挖出来的记号，周围不分明暗才看得清 */
+  /** 挖出来的记号、细的插脚和线，周围不分明暗才看得清 */
   clear?: Edge;
 }
 export interface Shape {
@@ -82,6 +82,13 @@ export function cloud(state: "on" | "off" | "failed" | "split"): Shape {
   if (state === "on") return { w: 160, layers: [{ d: one, fill: "solid" }] };
   const mark = join(box(80, 36, 92, 72), box(80, 80, 92, 92));
   return { w: 160, layers: [{ d: cut(one, mark), clear: mark, fill: "solid" }] };
+}
+
+/** 一个插头，插脚朝上 */
+export function plug(): Shape {
+  const body = join(box(0, 28, 84, 56, 4), box(0, 28, 84, 88, 32));
+  const thin = join(box(16, 0, 28, 32), box(56, 0, 68, 32), box(36, 84, 48, H));
+  return { w: 84, layers: [{ d: join(body, thin), clear: thin, fill: "solid" }] };
 }
 
 /** 台历，一天一格。kept 有 30 项，最后一项是今天 */

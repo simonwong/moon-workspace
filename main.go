@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/egoist/mygo/netproxy"
 	"moon-workspace/internal/edition"
 	"moon-workspace/internal/gemini"
+	"moon-workspace/internal/outside"
 	"moon-workspace/internal/workbench"
 	"moon-workspace/modules/cloudkey"
 )
@@ -47,6 +49,13 @@ var (
 )
 
 func main() {
+	// 别的 AI 启动的：只在标准输入输出上说话，没有窗口，也不写日志
+	if len(os.Args) == 2 && os.Args[1] == outside.Arg {
+		if err := outside.Serve(context.Background(), outside.Socket(where().Database), mygo.App.Name(), mygo.App.Version()); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	keepLog()
 	here := where()
 	svc := workbench.NewService(here.Database)
@@ -61,6 +70,10 @@ func main() {
 	if err := mygo.Protocol.Handle("ai", gemini.Relay(ai)); err != nil {
 		log.Fatal(err)
 	}
+
+	door := newDoor(here)
+	mygo.Bind(door)
+	mygo.App.OnQuit(door.close)
 
 	url := "/"
 	if !here.Production {
@@ -90,6 +103,7 @@ func main() {
 	// 菜单和系统给的按钮也用中文
 	mygo.App.SetLanguages("zh-Hans")
 	mygo.App.WhenReady(func() {
+		go door.listen()
 		mygo.App.SetMenu(menu(desk, !here.Production))
 		desk.win = open(mygo.WindowOptions{
 			Title:           "Moon Workspace",
