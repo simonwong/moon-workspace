@@ -1,6 +1,6 @@
 # 项目和任务两层
 
-2026-12-22 已写进 `src/`。术语见 [GLOSSARY.md](../GLOSSARY.md)，取舍见 [adr/](adr/)。设计稿在 Pen 的「两层 · 待选」页，
+2026-12-22 已写进 `src/`。术语见 [GLOSSARY.md](../GLOSSARY.md)，取舍见 [adr/](adr/)。
 
 ## 模型
 
