@@ -17,8 +17,8 @@ export interface Place {
   stack: Route[];
   /** 对话开着没有 */
   chat?: boolean;
-  /** 没发出去的话 */
-  draft?: string;
+  /** 没发出去的话，哪个空间写的归哪个空间 */
+  drafts?: Record<string, string>;
   /** 刚恢复过一份备份。undo 是换掉以前留的那份，空的就没有可退回的 */
   restored?: { tell: string; undo: string };
 }

@@ -17,9 +17,11 @@ const GROW_MS = 220;
 
 interface Props {
   open: boolean;
-  /** 上次没发出去的话 */
-  draft?: string;
-  onDraft: (text: string) => void;
+  /** 在哪个空间说 */
+  space: string;
+  /** 上次没发出去的话，各空间存各的 */
+  drafts?: Record<string, string>;
+  onDrafts: (drafts: Record<string, string>) => void;
   onOpen: (open: boolean) => void;
   side: Side;
   onSide: (side: Side) => void;
@@ -103,11 +105,16 @@ function Response({ entry, talk, onDecide }: { entry: Entry; talk?: Talk; onDeci
  * 右下角常驻的按钮，点开在它上方展开对话。只占内容需要的高度，不挤动页面；
  * 点外面就收起。面板一直在页面里，没发出去的字不会丢。
  */
-export function Chat({ open, draft = "", onDraft, onOpen, side: wanted, onSide, background, dreaming, thread, now, placeholder, actions, live, busy, held, mood, telling, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
-  const [text, setText] = useState(draft);
-  useEffect(() => onDraft(text), [text]);
+export function Chat({ open, space, drafts: kept = {}, onDrafts, onOpen, side: wanted, onSide, background, dreaming, thread, now, placeholder, actions, live, busy, held, mood, telling, hint, sheet, meter, onDecide, onStop, onSubmit }: Props) {
+  const [drafts, setDrafts] = useState(kept);
+  useEffect(() => onDrafts(drafts), [drafts]);
+  const text = drafts[space] ?? "";
+  // 发出去的话可能把人带到新空间，要清的仍是说它的那个
+  const setText = (to: string) => setDrafts((all) => ({ ...all, [space]: to }));
   const side = background ? wanted : "talk";
-  const [refused, setRefused] = useState("");
+  const [no, setNo] = useState({ space, why: "" });
+  const refused = no.space === space ? no.why : "";
+  const setRefused = (why: string) => setNo({ space, why });
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -121,7 +128,12 @@ export function Chat({ open, draft = "", onDraft, onOpen, side: wanted, onSide, 
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
-  }, [text, !!sheet]);
+  }, [text, space, !!sheet]);
+
+  // 换了空间，输入框是新的一个；光标原来在里面就还在里面
+  useLayoutEffect(() => {
+    if (open && document.activeElement === document.body) input.current?.focus();
+  }, [space]);
 
   useEffect(() => {
     const el = panel.current!;
@@ -205,7 +217,9 @@ export function Chat({ open, draft = "", onDraft, onOpen, side: wanted, onSide, 
             send();
           }}
         >
+          {/* 每个空间一个，撤销打字时不会带出别的空间写的 */}
           <textarea
+            key={space}
             ref={input}
             id="composer"
             rows={1}

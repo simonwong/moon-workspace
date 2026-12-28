@@ -5,7 +5,7 @@ import { inWindow } from "./window";
 
 /** 对话：打开收起、说一句、撤销、换空间、重开。没接 AI，听的是固定说法 */
 export async function chat(url: string, ok: Check) {
-  await Promise.all([withAI(url, ok), ...[false, true].map(async (dark) => {
+  await Promise.all([withAI(url, ok), drafts(url, ok), ...[false, true].map(async (dark) => {
     const page = await browser(url, { data: sample(), dark });
     const { ev, click, type, say, esc, cmd, size } = page;
     const shot = (name: string) => page.shot(`对话${dark ? "深" : ""}-${name}`);
@@ -144,6 +144,50 @@ async function withAI(url: string, ok: Check) {
     await click("不用");
     ok("不用后光标也在输入框", await typing());
     ok(`没有报错${page.errors.length ? `：${page.errors[0]}` : ""}`, page.errors.length === 0);
+  } finally {
+    await page.quit();
+  }
+}
+
+/** 没发出去的话各空间存各的：不跟着换空间走，也就不会记错地方 */
+async function drafts(url: string, ok: Check) {
+  const page = await browser(url, { data: sample() });
+  const { ev, click, type, say, esc, enter, until } = page;
+  const draft = () => ev<string>("document.querySelector('#composer').value");
+  const thread = () => ev<string>("document.querySelector('.thread')?.innerText ?? ''");
+  const onComposer = () => ev<boolean>("document.activeElement.id === 'composer'");
+  const to = async (space: string) => {
+    await esc();
+    await click(space);
+    await click("对话");
+  };
+  try {
+    await click("对话");
+    await type("周末去看展");
+    await to("工作");
+    ok(`换到没写过的空间，框是空的：${await draft()}`, (await draft()) === "");
+    ok("换过来光标在输入框", await onComposer());
+    await ev("document.execCommand('undo')");
+    ok(`撤销打字也不带出别的空间的：${await draft()}`, (await draft()) === "");
+    await type("周五前把合同发出去");
+    await to("个人");
+    ok(`换回来还是这边写的：${await draft()}`, (await draft()) === "周末去看展");
+    await page.open();
+    ok(`重新载入，这边的还在：${await draft()}`, (await draft()) === "周末去看展");
+    await to("工作");
+    ok(`重新载入，那边的也在：${await draft()}`, (await draft()) === "周五前把合同发出去");
+    await enter();
+    ok("发出去，记在写它的空间", (await thread()).includes("合同") && (await draft()) === "");
+    await to("个人");
+    ok("另一边没多出这句，自己的草稿也没动", !(await thread()).includes("合同") && (await draft()) === "周末去看展");
+    // 一句话就换了空间：清掉的是说它的那边，光标留着接着说
+    await ev("document.querySelector('#composer').select()");
+    await say("新建一个副业空间");
+    ok("到了新空间，框是空的", (await until("document.querySelector('.segmented [data-on]')?.textContent === '副业'")) && (await draft()) === "");
+    ok("光标还在输入框", await onComposer());
+    await to("个人");
+    ok(`说过的不留在原来那边：${await draft()}`, (await draft()) === "");
+    ok(`草稿这里没有报错${page.errors.length ? `：${page.errors[0]}` : ""}`, page.errors.length === 0);
   } finally {
     await page.quit();
   }

@@ -413,8 +413,9 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
 
       <Chat
         open={chat}
-        draft={place.draft}
-        onDraft={(draft) => keepPlace(Object.assign(place, { draft }))}
+        space={space.id}
+        drafts={place.drafts}
+        onDrafts={(drafts) => keepPlace(Object.assign(place, { drafts }))}
         onOpen={(on) => {
           openChat(on);
           // 它闭着眼在忙，点开就看它在忙什么
