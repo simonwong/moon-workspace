@@ -1,7 +1,7 @@
 import type { Kind } from "./domain/lifecycle";
 
 export interface Route {
-  page: "home" | "all" | "ended" | "mindset" | "spaces" | "settings" | "project" | "task";
+  page: "home" | "tasks" | "all" | "ended" | "mindset" | "spaces" | "settings" | "project" | "task";
   id?: string;
   /** Mindset 先看哪一类 */
   kind?: Kind;

@@ -12,7 +12,8 @@ const NOTICE = "(document.querySelector('.notice')?.textContent ?? '')";
 const SIDE = "document.querySelector('.chat-panel .segmented [data-on]')?.textContent";
 const BACK = "(document.querySelector('.background')?.textContent ?? '')";
 const EYES = "document.getElementById('chat-button').getAttribute('aria-label')";
-const FOOT = "document.querySelector('.plan-foot').textContent";
+/** 全部任务里的一组写着什么 */
+const group = (id: string) => `(document.querySelector('.jobs [data-group=${id}]')?.textContent ?? '')`;
 
 async function on(url: string, ok: Check, what: string, set: Parameters<typeof inWindow>[1] | Workbench | null, walk: (page: Page) => Promise<void>, stored = rich) {
   const data = set && "tasks" in set ? set : rich();
@@ -41,16 +42,16 @@ const known = () => { const wb = rich(); return apply(wb, { do: "set-background"
 export async function views(url: string, ok: Check) {
   await Promise.all([
     // AI 自己排好，直接换上
-    on(url, ok, "AI 排今天", { wait: 60, connected: true, plan: [["录第 11 期", "停了两个多月，先录一期接上"], ["给自行车打气", "五分钟就能做完", true]] }, async ({ ev, until, click, shot, open, say }) => {
+    on(url, ok, "AI 排今天", { wait: 60, connected: true, plan: [["录第 11 期", "停了两个多月，先录一期接上"], ["给自行车打气", "五分钟就能做完", true]] }, async ({ ev, until, click, shot, open, say, has }) => {
       ok(`AI 排的那件在最前面：${await ev(FIRST)}`, await until(`${FIRST} === '录第 11 期'`));
       ok("写着它为什么排在这里", await ev("document.querySelector('.advice').textContent.includes('停了两个多月，先录一期接上')"));
       ok(`能一起做的说在一句里：${await ev("document.querySelector('.advice').textContent")}`, await ev("document.querySelector('.advice').textContent.endsWith('给自行车打气可以一起做。')"));
       ok("别的停在上面也看得到理由", await ev("[...document.querySelectorAll('.thing')].some((t) => t.title === '五分钟就能做完')"));
-      ok(`打过招呼：${await ev(H1)}`, await ev(`/^(早上好|下午好|晚上好|夜深了)，Simon，$/.test(${H1})`));
+      ok(`打过招呼：${await ev(H1)}`, await ev(`/^(早上好|下午好|晚上好|夜深了)，Simon。$/.test(${H1})`));
       ok("首页不标优先级", !(await ev("document.querySelector('main .level')")));
       ok("首页不滚动", (await ev("document.documentElement.scrollHeight - innerHeight")) === 0);
       await shot("视图-首页");
-      ok(`首页脚下只有项目的入口：${await ev(FOOT)}`, !(await ev<string>(FOOT)).includes("排"));
+      ok("首页没有侧边栏，也不给重新排的按钮", (await ev("document.querySelector('.side').dataset.open")) === "false" && !(await has("重新排")));
       await open();
       await until(`${FIRST} === '录第 11 期'`);
       await Bun.sleep(500);
@@ -74,18 +75,17 @@ export async function views(url: string, ok: Check) {
       await click("修好手机上地图");
       ok("点一件就打开它", await until("document.querySelector('.task') && document.querySelector('.chat-panel').dataset.open === 'false'"));
     }, known),
-    // 挑了十件就说十件；放不下的收进“还有几件”，从不滚动。旧的那两件只收它说的
+    // 挑了十件就说十件；放不下的先不说，从不滚动。旧的那两件只收它说的
     on(url, ok, "AI 挑十件", { wait: 60, connected: true, plan: ["修好手机", "录第 11 期", "给 40 个", "给自行车", "把旧照片", "续一年", "回小林", "整理书架", "订体检", "写一篇"].map((s, i) => [s, `第 ${i + 1} 个理由`, ...(i === 1 ? [true] as const : [])] as [string, string, true?]), fold: ["修台灯"] }, async (page) => {
       const { ev, until, click, shot } = page;
       const things = "[...document.querySelectorAll('.advice .thing')].filter((t) => t.checkVisibility())";
       ok(`说了十件：${await ev(`${things}.length`)}`, await until(`${things}.length === 10`));
-      ok(`没挑的数在还有几件里：${await ev(FOOT)}`, await ev(`${FOOT}.startsWith('还有 1 件')`));
       await shot("视图-十件");
       for (const [w, h] of [[1280, 860], [1280, 700], [720, 520], [720, 860], [2560, 1300]] as const) {
         await page.size(w, h);
-        await until("document.querySelector('.plan-foot').getBoundingClientRect().bottom <= innerHeight");
-        const [n, cut, over, gap] = await ev<number[]>(`[${things}.length, document.querySelectorAll('.advice [data-more][data-out]').length, document.documentElement.scrollHeight - innerHeight, document.querySelector('.plan-foot').getBoundingClientRect().top - document.querySelector('.words').getBoundingClientRect().bottom]`);
-        ok(`十件 ${w}×${h} 放得下：说了 ${n}，收了 ${cut}，离底边 ${gap}`, n! + cut! === 10 && n! > 0 && over === 0 && gap! >= 0 && (await ev(`${FOOT}.startsWith('还有 ${1 + cut!} 件')`)));
+        await until("document.querySelector('.words').getBoundingClientRect().bottom <= innerHeight");
+        const [n, cut, over, gap] = await ev<number[]>(`[${things}.length, document.querySelectorAll('.advice [data-more][data-out]').length, document.documentElement.scrollHeight - innerHeight, innerHeight - document.querySelector('.words').getBoundingClientRect().bottom]`);
+        ok(`十件 ${w}×${h} 放得下：说了 ${n}，收了 ${cut}，离底边 ${gap}`, n! + cut! === 10 && n! > 0 && over === 0 && gap! >= 0);
         if (w === 720) await shot(`视图-十件${h}`);
       }
       await page.size(1280, 860);
@@ -96,11 +96,10 @@ export async function views(url: string, ok: Check) {
       await shot("视图-安排收起");
       await click("修台灯");
       ok("点它就打开", await until("document.querySelector('.task')?.textContent.includes('已收起')"));
-      await click("更多");
-      await click("全部项目");
-      ok("只收它说的那件", await until("[...document.querySelectorAll('.row')].some((r) => r.textContent === '已收起修台灯') && [...document.querySelectorAll('.row')].some((r) => r.textContent.startsWith('独立任务') && r.textContent.includes('学吉他'))"));
-      await click("更多");
-      await click("管理空间");
+      await page.go("全部任务");
+      ok("只收它说的那件", await until(`${group("folded")}.includes('修台灯') && !${group("folded")}.includes('学吉他') && ${group("open")}.includes('学吉他')`));
+      ok("没挑的那件也在进行中里", (await ev("document.querySelectorAll('[data-group=open] .job').length")) === 11);
+      await page.go("管理空间");
       ok("空间里没有要调的了", await until("document.querySelector('.spaces') && !document.querySelector('.spaces .select')"));
       await shot("视图-管理空间");
     }, many),
@@ -108,7 +107,7 @@ export async function views(url: string, ok: Check) {
     ...([["可以歇一歇", 0], ["很悠闲", 0.22], ["不算忙", 0.5], ["有点忙", 0.78], ["很忙", 1]] as const).map(([word, phase], i) =>
       on(url, ok, `心情 ${word}`, moods(i as 0), async (page) => {
         const { ev, until, click } = page;
-        const said = () => ev<string>("document.querySelector('.sky').title + document.querySelector('.sky').dataset.phase");
+        const said = () => ev<string>("document.querySelector('.moon').title + document.querySelector('.moon .orb').dataset.phase");
         ok(`${word}，月亮亮 ${phase}：${await said()}`, (await said()).includes(word) && (await said()).endsWith(String(phase)));
         ok("有事可做就不念叨忙不忙", (await ev<boolean>("!!document.querySelector('.mood')")) === !i);
         await page.shot(`视图-心情${i}`);
@@ -119,7 +118,7 @@ export async function views(url: string, ok: Check) {
         await page.ev("document.activeElement.blur()");
         await page.key("1", 49);
         await click("返回");
-        ok(`做完一件，月亮瘦一圈：${await said()}`, await until("document.querySelector('.sky').dataset.phase === '0.5'"));
+        ok(`做完一件，月亮瘦一圈：${await said()}`, await until("document.querySelector('.moon .orb').dataset.phase === '0.5'"));
       })),
     // 人正在动，就先不换；手一停自己换上，不用点头
     on(url, ok, "AI 排好时人在用", { wait: 300, connected: true, plan: [["录第 11 期", "先录一期接上"]] }, async (page) => {
@@ -133,7 +132,7 @@ export async function views(url: string, ok: Check) {
         held &&= (await ev(FIRST)) === before;
       }
       ok("人在动的时候不挪", held && before !== "录第 11 期" && (await ev("go.asked")) === 1);
-      ok("也不给按钮", !(await page.has("换上")) && !(await ev<string>(FOOT)).includes("排"));
+      ok("也不给按钮", !(await page.has("换上")) && !(await page.has("重新排")));
       await page.shot("视图-正在排");
       ok("手一停，自己换上", (await until(`${FIRST} === '录第 11 期'`)) || (await until(`${FIRST} === '录第 11 期'`)));
       ok(`换好了眼睛就歇着：${await ev(EYES)}`, await until(`${EYES} === '对话'`));
@@ -155,15 +154,14 @@ export async function views(url: string, ok: Check) {
       const rested = () => ev("(document.activeElement.blur(), new Promise((r) => setTimeout(r, 2300)))");
       await until(`${FIRST} === '录第 11 期'`);
       ok("没写背景，就不提", (await ev("go.asked")) === 1 && !(await ev<string>("go.sent")).includes("这个空间的背景\\n"));
-      await click("更多");
-      await click("管理空间");
+      await page.go("管理空间");
       await click("个人的背景");
       await page.type("晚上才有时间\n- 先把地图修好");
       await page.key("Enter", 13, 4);
       ok(`存下了，排成列表：${await ev(NOTICE)}`, await until(`${NOTICE}.includes('「个人」的背景已保存') && document.querySelector('.spaces .memo li').textContent === '先把地图修好'`));
       await shot("视图-背景");
       await ev("void (go.plan = [['修好手机', '背景里说先修它']])");
-      await click("返回");
+      await page.go("首页");
       await rested();
       ok("回到首页，照新的背景重排", (await until(`${FIRST} === '修好手机上地图拖不动的问题'`)) && (await ev("go.asked")) === 2 && (await ev<string>("go.sent")).includes("先把地图修好"));
       await Bun.sleep(500);
@@ -188,8 +186,7 @@ export async function views(url: string, ok: Check) {
       ok(`新加的排进去了：${await ev(FIRST)}`, await until(`${FIRST} === '给房东回电话'`));
       await Bun.sleep(500);
       ok("加了两件也只重排一次", (await ev("go.asked")) === 2);
-      await click("更多");
-      await click("全部项目");
+      await page.go("全部项目");
       await click("候鸟地图");
       ok("网址在项目的链接里", await until("[...document.querySelectorAll('main a')].some((a) => a.href.includes('atlas-beta.example.com')) || document.querySelector('main').textContent.includes('atlas-beta.example.com')"));
       await page.shot("视图-让 AI 加链接");
@@ -205,12 +202,12 @@ export async function views(url: string, ok: Check) {
       ok("写着没成的原因，可以重新排", await until(`${BACK}.startsWith('没排成：') && ${BACK}.includes('重新排')`));
     }),
     // 没接 AI 的，不问，也不露出按钮
-    on(url, ok, "没接 AI", { wait: 60 }, async ({ ev, until, click, open }) => {
+    on(url, ok, "没接 AI", { wait: 60 }, async ({ ev, until, click, open, has }) => {
       await ev("localStorage.setItem('moon-plans', JSON.stringify({ x1: { day: '2000-01-01', at: '', picks: [], folded: [] } }))");
       await open();
       ok("断开以后，AI 以前定的收不收不再算", await until("localStorage.getItem('moon-plans') === null"));
       await Bun.sleep(800);
-      ok("没接 AI 就不发东西、不给按钮", (await ev("go.asked")) === 0 && !(await ev<string>(FOOT)).includes("排"));
+      ok("没接 AI 就不发东西、不给按钮", (await ev("go.asked")) === 0 && !(await has("重新排")));
       await click("对话");
       ok("没有安排可看，就不给切换", !(await ev(SIDE)));
     }),
@@ -265,8 +262,7 @@ export async function views(url: string, ok: Check) {
     }),
     on(url, ok, "Mindset", null, async (page) => {
       const { ev, until, click, cmd } = page;
-      await click("更多");
-      await click("Mindset");
+      await page.go("Mindset");
       await until(`${H1} === 'Mindset'`);
       const node = (name: string) => `[...document.querySelectorAll('.nodes li')].find((l) => l.querySelector('h2').textContent === '${name}')`;
       for (const [kind, first] of [["APP", "开发"], ["工具", "开发"], ["长期", "开发"], ["站点", "开发"]] as const) {
@@ -299,9 +295,8 @@ export async function views(url: string, ok: Check) {
       await ev("document.activeElement.blur()");
       await page.key("1", 49);
       ok(`做完时说接着哪件：${await ev(NOTICE)}`, await until(`${NOTICE}.includes('骑去换链条')`));
-      await click("更多");
-      await click("全部项目");
-      ok("接着那件已经在做", await until("[...document.querySelectorAll('.row')].some((r) => r.textContent.startsWith('独立任务') && r.textContent.includes('骑去换链条'))"));
+      await page.go("全部任务");
+      ok("接着那件已经在做", await until(`${group("open")}.includes('骑去换链条')`));
     }),
     // 让外面的 AI 看：三家的配置照抄就能用
     on(url, ok, "设置里的 MCP", { wait: 60, connected: true }, async (page) => {
@@ -310,14 +305,15 @@ export async function views(url: string, ok: Check) {
       const command = "/Applications/Moon Workspace.app/Contents/MacOS/moon-workspace";
       const json = { mcpServers: { "moon-workspace": { command, args: ["mcp"] } } };
       const toml = `[mcp_servers.moon-workspace]\ncommand = "${command}"\nargs = ["mcp"]`;
-      await click("更多");
-      await click("设置");
+      await page.go("设置");
       ok("看得到配置", await until(code));
       await page.shot("视图-MCP", true);
       for (const [w, h] of [[1280, 860], [720, 520]] as const) {
         await page.size(w, h);
         await ev("scrollTo(0, 1e6)");
         await Bun.sleep(200);
+        // 点之前会把按钮滚进来，先点一次，免得把这一下算进去
+        await click("Claude Code");
         const rest = await ev(REST);
         for (const [name, user, project] of [["agy", "~/.gemini/config/mcp_config.json", ".agents/mcp_config.json"], ["Codex", "~/.codex/config.toml", ".codex/config.toml"], ["Claude Code", "~/.claude.json", ".mcp.json"]] as const) {
           await click(name);

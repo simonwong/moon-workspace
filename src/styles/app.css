@@ -62,12 +62,50 @@ main:focus-visible,
 
   .segmented,
   .segmented *,
+  .moon,
+  .kind,
+  .tag,
   :is(.back, .tools)::before,
   :is(.back, .tools) .icon-btn,
   .notice,
   .notice .btn {
     corner-shape: round;
   }
+}
+
+/* ---------- 骨架 ---------- */
+
+/* 首页只有内容；离开首页，左边多一栏，内容让开它，不盖住。
+   月亮和页名、首页的招呼在同一行，来回切时它在原地。几处都要量它，尺寸写在这里 */
+.app {
+  --side: 0px;
+  --top: clamp(104px, 15.8vh, 136px);
+  --say: clamp(17px, min(2.8vh, 3vw), 24px);
+  --line: calc(var(--say) * 1.65);
+  --moon: clamp(56px, min(9.3vh, 7.8vw), 80px);
+}
+
+.app[data-side="true"] {
+  --side: 240px;
+}
+
+@media (max-width: 980px) {
+  .app[data-side="true"] {
+    --side: 152px;
+  }
+}
+
+/* 窗口最窄 720，更窄是字放大了：只留图标 */
+@media (max-width: 640px) {
+  .app[data-side="true"] {
+    --side: 52px;
+  }
+}
+
+/* 里面排几栏看内容有多宽，不看窗口：侧边栏会占掉一截 */
+main {
+  margin-left: var(--side);
+  container-type: inline-size;
 }
 
 /* ---------- 顶栏 ---------- */
@@ -91,8 +129,8 @@ main:focus-visible,
   flex: none;
   gap: 2px;
   width: max-content;
-  /* 居中，两边都给返回、测试标记和右边的按钮留出位置 */
-  max-width: max(96px, min(60vw, 100vw - 304px));
+  /* 一直在窗口正中，侧边栏出来时不挪；两边给返回、测试标记和右边的按钮留出位置 */
+  max-width: max(96px, min(60vw, 100vw - 304px, 100vw - 2 * var(--side) - 32px));
   padding: var(--space-1);
   overflow-x: auto;
   border-radius: var(--radius-full);
@@ -120,7 +158,7 @@ main:focus-visible,
 
 /* 搜索框展开时最少也要 160，窄的窗口里切换让一让 */
 .bar:has(.seek[data-open="true"]) .segmented {
-  max-width: max(72px, min(60vw, 100vw - 472px));
+  max-width: max(72px, min(60vw, 100vw - 472px, 100vw - 2 * var(--side) - 32px));
 }
 
 .segmented button {
@@ -177,10 +215,16 @@ main:focus-visible,
   left: max(var(--space-5), calc(var(--mygo-titlebar-inset-left, 0px) + var(--space-2)));
 }
 
+/* 有侧边栏时，红绿灯落在它上面 */
+[data-side="true"] .back {
+  left: max(calc(var(--side) + var(--space-4)), calc(var(--mygo-titlebar-inset-left, 0px) + var(--space-2)));
+}
+
 /* 测试版的标记，免得和生产版弄混 */
 .edition {
   position: absolute;
-  right: 100px;
+  /* 月亮会停在搜索左边 */
+  right: 108px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-chip);
   background: var(--bg-selected);
@@ -260,6 +304,144 @@ main:focus-visible,
 
 .seek input::placeholder {
   color: var(--fg-tertiary);
+}
+
+/* ---------- 月亮 ---------- */
+
+/* 浮在页面上，点一下在首页和全部任务之间来回。往下滚，它跟着页名往上走、边走边缩小，停进顶栏（ui/Moon.tsx 量 --p） */
+.moon {
+  --near: calc(var(--space-5) + 36px + var(--space-2) + 16px);
+  --dot-core: var(--dot-halo);
+  position: fixed;
+  top: calc(var(--top) + var(--line) / 2 - var(--moon) / 2 - 8px);
+  right: calc(6.25vw - 8px);
+  z-index: 21;
+  border-radius: var(--radius-full);
+  transform: translate(calc((6.25vw + var(--moon) / 2 - var(--near)) * var(--p, 0)), calc(var(--far, 0px) * var(--p, 0))) scale(calc(1 - (1 - var(--small, 1)) * var(--p, 0)));
+  transition: scale var(--press) var(--ease-out), background-color var(--press), box-shadow var(--press), opacity var(--fade);
+}
+
+.moon > span {
+  position: relative;
+  display: block;
+  padding: var(--space-2);
+}
+
+.moon .orb {
+  width: var(--moon);
+  height: var(--moon);
+}
+
+/* 平时只是一枚月亮，指着、键盘走到时才看得出是按钮 */
+.moon:is(:hover, :focus-visible) {
+  background: var(--bg-raised);
+  box-shadow: var(--rim), var(--lift);
+}
+
+.moon:active {
+  scale: 0.96;
+}
+
+/* 搜索展开时占了它停的地方 */
+.app:has(.seek[data-open="true"]) .moon {
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* ---------- 侧边栏 ---------- */
+
+.side {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-6);
+  width: var(--side);
+  padding: calc(var(--bar) + var(--space-2)) var(--space-3) var(--space-4);
+  overflow: hidden auto;
+  border-right: 1px solid var(--line-subtle);
+  background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-canvas);
+  /* 空的地方和顶栏一样，拖着就是拖窗口 */
+  --app-region: drag;
+}
+
+.side[data-open="true"] {
+  animation: side var(--rise) var(--ease-out);
+}
+
+.side[data-open="false"] {
+  visibility: hidden;
+}
+
+@keyframes side {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+.side li + li {
+  margin-top: 2px;
+}
+
+.side button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: var(--control-lg);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  color: var(--fg-secondary);
+  font-size: var(--text-lg);
+  text-align: left;
+  white-space: nowrap;
+  --app-region: no-drag;
+}
+
+.side svg {
+  flex: none;
+}
+
+.side button:hover {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+}
+
+.side :is([aria-current], button:active) {
+  background: var(--bg-selected);
+  color: var(--fg-primary);
+}
+
+.side [aria-current] {
+  font-weight: 500;
+}
+
+.side button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (max-width: 980px) {
+  .side {
+    padding-inline: var(--space-2);
+  }
+
+  .side button {
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+  }
+}
+
+@media (max-width: 640px) {
+  .side button {
+    justify-content: center;
+  }
+
+  .side button span {
+    display: none;
+  }
 }
 
 /* ---------- 控件 ---------- */
@@ -536,14 +718,14 @@ main:focus-visible,
 
 /* ---------- 动效 ---------- */
 
-/* 换了内容：从下面 4px 淡入。只动字，不动量位置的外框 */
+/* 换了内容：从下面 4px 淡入 */
 .scene h1,
 .words > :is(.mood, .advice),
 .hero-note,
 .entries,
 .lines,
 .new-form,
-.plan [data-clear] > * {
+.plan section > * {
   animation: rise var(--rise) var(--ease-out);
 }
 
@@ -590,7 +772,12 @@ main:focus-visible,
   overflow: hidden;
   /* 很长的英文和网址在哪都能断开，不压到旁边的字 */
   overflow-wrap: anywhere;
-  padding: 136px 6.25vw 104px;
+  padding: var(--top) 6.25vw 104px;
+}
+
+/* 有侧边栏时左边已经有一条界线，不用再空那么多 */
+[data-side="true"] .scene {
+  padding-left: max(var(--space-6), 3.75vw);
 }
 
 .dots {
@@ -610,18 +797,6 @@ main:focus-visible,
   pointer-events: none;
 }
 
-/* 说得出意思的圆，指着看得到 */
-.orb[title] {
-  pointer-events: auto;
-  border-radius: var(--radius-full);
-}
-
-.sky {
-  position: absolute;
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%);
-}
-
 .scene h1 {
   /* 窗口矮时也小一点，几行长的主句才不把下面的挤没 */
   font-size: clamp(30px, min(3.125vw, 5.2vh), var(--text-hero));
@@ -629,6 +804,41 @@ main:focus-visible,
   line-height: 1.28;
   letter-spacing: -0.017em;
   text-wrap: balance;
+}
+
+/* 侧边栏里各页的页名，和月亮在同一行；内容从月亮下面开始 */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-8);
+  min-height: var(--line);
+  margin-bottom: calc((var(--moon) - var(--line)) / 2 + var(--space-4));
+  padding-right: calc(var(--moon) + var(--space-10));
+}
+
+.scene .page-head h1 {
+  font-size: var(--text-title);
+}
+
+/* 是哪类项目 */
+.kind {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--bg-selected);
+  color: var(--fg-secondary);
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.kind svg {
+  width: 56%;
+  height: 56%;
 }
 
 .pick {
@@ -646,12 +856,13 @@ main:focus-visible,
 
 .source {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-1);
   color: var(--fg-secondary);
 }
 
-.source span::before {
+.source > span:not(.kind)::before {
   margin-right: var(--space-2);
   content: "·";
 }
@@ -679,14 +890,6 @@ main:focus-visible,
 /* 名字再长也不折行，也不把标记挤下去 */
 .source > :is(span, .level) {
   flex: none;
-}
-
-.row li:has(.level) {
-  display: flex;
-}
-
-.row li .level {
-  align-self: flex-start;
 }
 
 .hero-note {
@@ -747,28 +950,36 @@ time {
 
 /* ---------- 首页 ---------- */
 
-/* 宽度跟着文字走，点阵只避开真有字的地方 */
 .words {
-  width: fit-content;
-  max-width: min(720px, 64%);
-  min-height: var(--hero);
+  max-width: min(800px, 100%);
 }
 
-/* 打过招呼，下面是几句平常话：字一样大，要做的事深一点 */
-.words > :is(.mood, .advice) {
-  max-width: 34em;
+/* 打招呼和下面几句字一样大：说话的字浅，要做的事深，建议先做的那件最重。段间空一倍 */
+.words > :is(h1, .mood, .advice) {
   color: var(--fg-secondary);
   font-size: var(--say);
-  line-height: 1.6;
+  font-weight: 400;
+  line-height: 1.65;
+  letter-spacing: 0;
   text-wrap: pretty;
 }
 
-.words > .mood {
-  margin-top: var(--space-2);
+.words h1 {
+  padding-right: calc(var(--moon) + var(--space-10));
 }
 
-.words > .advice {
-  margin-top: var(--space-3);
+.words h1 b {
+  color: var(--fg-primary);
+  font-weight: 600;
+}
+
+.words > :is(.mood, .advice) {
+  margin-top: 0.65em;
+}
+
+/* 这一句碰不到月亮 */
+.words > h1 + :is(.mood, .advice) {
+  margin-top: 1em;
 }
 
 .advice {
@@ -780,53 +991,54 @@ time {
   display: none;
 }
 
+/* 句子里能点的，下面一道虚线 */
 .word {
-  border-radius: 4px;
   cursor: default;
+  text-decoration: underline dotted 1.5px color-mix(in srgb, var(--fg-tertiary) 60%, transparent);
+  text-underline-offset: 0.34em;
+}
+
+.word:hover {
+  text-decoration-style: solid;
 }
 
 .thing {
+  margin-inline: 0.08em;
   color: var(--fg-primary);
+}
+
+.thing[data-front] {
   font-weight: 600;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+}
+
+.advice .kind {
+  width: 1.4em;
+  height: 1.4em;
+  margin: 0 0.1em 0 0.3em;
+  translate: 0 -0.06em;
 }
 
 .advice small {
   margin: 0 2px 0 var(--space-2);
   color: var(--fg-tertiary);
-  font-size: var(--text-md);
+  font-size: calc(var(--say) * 0.68);
 }
 
-.word:hover {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-}
-
-/* 首页正好一屏，从不滚动：窗口矮就收紧，再放不下的整行收进“还有几件”（HomeView 的 Fit）。
-   窗口高，主句就占得多；圆点的中心跟着主句的中线走 */
+/* 首页正好一屏，从不滚动：窗口矮就收紧，再放不下的整行收起来（HomeView 的 useFit） */
 [data-layout="home"] {
-  --top: clamp(104px, 15.8vh, 136px);
   /* 680 到 840 高之间慢慢松开，拖窗口时不会忽然跳一下 */
   --loose: clamp(0px, 100vh - 680px, 160px);
-  --hero: clamp(112px, max(34vh - 65px, min(53.75vh - 199.5px, 30vh)), 320px);
-  --small: calc(40px + var(--loose) * 0.15);
   --lines: 4;
-  --say: clamp(16px, 2.6vh, var(--text-title));
   display: flex;
   flex-direction: column;
   height: 100vh;
-  padding-top: var(--top);
   padding-bottom: var(--space-6);
 }
 
 [data-layout="home"] > :not(.plan) {
   flex: none;
-}
-
-[data-layout="home"] .sky {
-  top: calc(var(--top) - 32px + var(--hero) / 2);
-  left: 77%;
-  width: min(clamp(152px, 16.25vw, 240px), max(120px, var(--hero)));
 }
 
 /* 最多几行，全文在点进去的那页 */
@@ -851,22 +1063,16 @@ time {
   align-content: start;
   gap: var(--space-10) var(--space-8);
   min-height: 0;
-  margin-top: calc(var(--space-6) + var(--loose) * 0.15);
+  margin-top: calc(var(--space-6) + var(--loose) * 0.25);
 }
 
 .plan [data-out] {
   visibility: hidden;
 }
 
-.plan .orb {
-  width: var(--small);
-  height: var(--small);
-  margin-bottom: calc(var(--space-3) + var(--loose) * 0.05);
-}
-
 .plan h2 {
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.5;
 }
 
@@ -874,17 +1080,6 @@ time {
   margin-top: var(--space-1);
   color: var(--fg-secondary);
   line-height: 1.6;
-}
-
-.plan-foot {
-  display: flex;
-  /* 固定在底边，和眼睛同一排，换空间时不上下跳 */
-  margin: auto 0 0 calc(var(--space-3) * -1);
-  padding-top: calc(var(--space-4) + var(--loose) * 0.05);
-}
-
-.plan-foot .btn {
-  padding-right: var(--space-2);
 }
 
 @media (max-height: 760px) {
@@ -908,6 +1103,7 @@ time {
   [data-layout="home"] {
     height: auto;
     min-height: 100vh;
+    padding-bottom: 104px;
   }
 }
 
@@ -1040,24 +1236,24 @@ a.link:hover > span {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.25fr) minmax(0, 1.1fr);
   gap: var(--space-8);
-  margin-top: var(--space-6);
+  margin-top: var(--space-8);
 }
 
 .col-orb {
   display: grid;
   place-items: center start;
-  height: 112px;
-  padding-left: var(--space-2);
+  height: 40px;
+  margin-bottom: var(--space-2);
 }
 
 .col-orb .orb {
-  width: 40px;
-  height: 40px;
+  width: 24px;
+  height: 24px;
 }
 
 [data-col="doing"] .orb {
-  width: 88px;
-  height: 88px;
+  width: 40px;
+  height: 40px;
 }
 
 [data-col="doing"] h3 {
@@ -1206,8 +1402,8 @@ input.add-task {
   font-size: var(--text-sm);
 }
 
-/* 窄窗口：先看现在，其余三栏排在下面 */
-@media (max-width: 960px) {
+/* 地方窄：先看现在，其余三栏排在下面 */
+@container (max-width: 960px) {
   [data-layout="project"] {
     padding-top: 80px;
   }
@@ -1218,26 +1414,9 @@ input.add-task {
     margin-top: var(--space-2);
   }
 
-  .col-orb {
-    height: 56px;
-  }
-
-  .col-orb .orb {
-    width: 28px;
-    height: 28px;
-  }
-
   [data-col="doing"] {
-    display: grid;
-    grid-template-columns: 112px minmax(0, 1fr);
     grid-column: 1 / -1;
     order: -1;
-    align-items: start;
-  }
-
-  [data-col="doing"] .col-orb {
-    height: 96px;
-    padding-left: 0;
   }
 
   .project-foot {
@@ -1247,12 +1426,8 @@ input.add-task {
 
 /* ---------- Mindset ---------- */
 
-[data-layout="mindset"] {
-  padding-top: 96px;
-}
-
 [data-layout="mindset"] header p {
-  margin: var(--space-2) 0 var(--space-6);
+  margin-bottom: var(--space-4);
   color: var(--fg-secondary);
   font-size: var(--text-lg);
 }
@@ -1270,19 +1445,15 @@ input.add-task {
 
 .nodes li {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-8);
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3) var(--space-3);
 }
 
-.node-orb {
+.node-mark {
   display: grid;
   place-items: center;
-  height: 72px;
-}
-
-.node-orb .orb {
-  width: 56px;
-  height: 56px;
+  height: 30px;
+  color: var(--fg-secondary);
 }
 
 .nodes h2 {
@@ -1324,10 +1495,9 @@ input.add-task {
   display: block;
 }
 
-@media (max-width: 960px) {
+@container (max-width: 960px) {
   .nodes li {
-    grid-template-columns: 64px minmax(0, 1fr);
-    gap: var(--space-4) var(--space-6);
+    grid-template-columns: 20px minmax(0, 1fr);
   }
 
   .nodes dl {
@@ -1368,31 +1538,8 @@ textarea.editable-input {
 
 /* ---------- 任务页 ---------- */
 
-[data-layout="task"] {
-  padding-top: 312px;
-}
-
-[data-layout="task"] .sky {
-  top: 172px;
-  left: 50%;
-  width: 184px;
-}
-
-/* 窗口矮时圆缩小，按钮不会落到窗口外面 */
-@media (max-height: 700px) {
-  [data-layout="task"] {
-    padding-top: 176px;
-  }
-
-  [data-layout="task"] .sky {
-    top: 116px;
-    width: 80px;
-  }
-}
-
 .task {
   max-width: 640px;
-  margin: 0 auto;
 }
 
 .task .source {
@@ -1452,23 +1599,14 @@ textarea.editable-input {
 
 /* ---------- 全部项目 ---------- */
 
-[data-layout="all"] {
-  padding-top: 88px;
-}
-
-/* 左边是名字，右边是内容，和下面几行同一条线 */
-.area,
-.row {
+/* 左边是名字，右边是内容 */
+.area {
   display: grid;
   grid-template-columns: var(--label-lg) minmax(0, 1fr);
 }
 
 .area + .area {
   margin-top: var(--space-10);
-}
-
-.area + .rows {
-  margin-top: var(--space-12);
 }
 
 .area header {
@@ -1481,7 +1619,7 @@ textarea.editable-input {
   min-height: 48px;
 }
 
-.area > .aside {
+.area > :is(.aside, .paused) {
   line-height: 48px;
 }
 
@@ -1489,6 +1627,18 @@ textarea.editable-input {
 .area header .editable-input {
   font-size: var(--text-lg);
   font-weight: 600;
+}
+
+.area > h2 {
+  color: var(--fg-secondary);
+  line-height: 48px;
+}
+
+.paused {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
+  font-size: var(--text-lg);
 }
 
 /* 领域很少改，指到时才出现 */
@@ -1522,10 +1672,10 @@ textarea.editable-input {
   background: var(--bg-hover);
 }
 
-.cell .orb {
-  width: 48px;
-  height: 48px;
-  margin-bottom: var(--space-3);
+.cell .kind {
+  width: 28px;
+  height: 28px;
+  margin-bottom: var(--space-2);
 }
 
 .cell > span:last-child {
@@ -1549,46 +1699,13 @@ textarea.editable-input {
   font-size: var(--text-md);
 }
 
-.rows {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-}
-
-.row h2 {
-  color: var(--fg-secondary);
-  font-size: var(--text-md);
-  font-weight: 400;
-}
-
-.row ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-}
-
-.row .pick {
-  font-weight: 500;
-}
-
 .create {
   display: flex;
   gap: var(--space-2);
   align-items: center;
   min-height: var(--control-xl);
-}
-
-.all-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-8);
-  margin-bottom: var(--space-6);
-}
-
-.scene .all-head h1 {
-  font-size: var(--text-title);
+  /* 表单比页名那行高，往两边各让一半，页名才和别的页在同一条线上 */
+  margin-block: calc((var(--line) - var(--control-xl)) / 2);
 }
 
 .create:has(.new-form) {
@@ -1643,7 +1760,166 @@ textarea.editable-input {
   outline: none;
 }
 
+/* ---------- 全部任务 ---------- */
+
+/* 照 Linear：一组一条浅底的横条，任务一行一件。图标、组名、任务各对着一条线，底色比字宽出一圈 */
+.jobs {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 1120px;
+  margin: 0 calc(var(--space-3) * -1);
+}
+
+.jobs section {
+  animation: rise var(--rise) calc(min(var(--n), 5) * var(--stagger)) var(--ease-out) backwards;
+}
+
+.band {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--control-lg);
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--bg-hover);
+  font-size: var(--text-lg);
+  font-weight: 500;
+}
+
+.band:is(:hover, :active) {
+  background: var(--bg-selected);
+}
+
+.band > svg {
+  flex: none;
+  width: 16px;
+  color: var(--fg-secondary);
+}
+
+.band > svg:first-child {
+  color: var(--fg-tertiary);
+  transition: rotate var(--press) var(--ease-out);
+}
+
+.band[aria-expanded="false"] > svg:first-child {
+  rotate: -90deg;
+}
+
+.band small {
+  color: var(--fg-secondary);
+  font-size: var(--text-md);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.job {
+  display: grid;
+  /* 前面空出箭头那一格；优先级对着组的图标，任务对着组名 */
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+  column-gap: var(--space-2);
+  align-items: start;
+  width: 100%;
+  padding: 7px var(--space-3) 7px calc(var(--space-3) + 24px);
+  border-radius: var(--radius-control);
+  font-size: var(--text-lg);
+  line-height: 22px;
+  text-align: left;
+}
+
+.job:hover {
+  background: var(--bg-hover);
+}
+
+.job:active {
+  background: var(--bg-selected);
+}
+
+.job .level {
+  height: 22px;
+  margin: 0 1px;
+}
+
+.say {
+  display: -webkit-box;
+  grid-column: 2;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.job[data-front] .say {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.job > :is(.facts, .tag) {
+  color: var(--fg-secondary);
+  font-size: var(--text-sm);
+}
+
+.job > .facts {
+  grid-column: 3;
+  max-width: 280px;
+  margin-left: var(--space-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job > .tag {
+  display: flex;
+  grid-column: 4;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 200px;
+  height: 24px;
+  margin: -1px 0 -1px var(--space-2);
+  padding: 0 10px 0 6px;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.tag .kind {
+  width: 16px;
+  height: 16px;
+  background: none;
+}
+
+.tag .kind svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tag > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 窄了，等谁、哪天到期放到任务下面 */
+@container (max-width: 760px) {
+  .job > .facts {
+    grid-row: 2;
+    grid-column: 2 / -1;
+    max-width: none;
+    margin: 0;
+    line-height: 18px;
+  }
+
+  .job > .tag {
+    max-width: 148px;
+  }
+}
+
 /* ---------- 搜索、已结束 ---------- */
+
+/* 一行字太长，日子就离得太远 */
+:is([data-layout="search"], [data-layout="ended"]) > :is(.lines, .month) {
+  max-width: 880px;
+}
+
 
 .month {
   display: grid;
@@ -1887,21 +2163,6 @@ textarea.editable-input {
 .new-space + .aside {
   margin-top: var(--space-4);
   font-size: var(--text-sm);
-}
-
-/* ---------- 列表 ---------- */
-
-.page {
-  max-width: 880px;
-  margin: 0 auto;
-  padding-top: 112px;
-}
-
-.page h1 {
-  width: 100%;
-  margin-bottom: var(--space-6);
-  font-size: var(--text-title);
-  font-weight: 600;
 }
 
 /* ---------- 对话 ---------- */
@@ -2684,7 +2945,7 @@ textarea.editable-input {
   color: var(--on-accent);
 }
 
-@media (max-width: 960px) {
+@container (max-width: 960px) {
   .plan {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2695,9 +2956,8 @@ textarea.editable-input {
   }
 }
 
-/* 窗口最窄 720，更窄是字放大了：都排成一列 */
-@media (max-width: 640px) {
-  :is(.plan, .spaces, .cols, .area, .row, .month),
+@container (max-width: 640px) {
+  :is(.plan, .spaces, .cols, .area, .month),
   .spaces > [data-wide] {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2706,20 +2966,13 @@ textarea.editable-input {
     grid-column: 1;
   }
 
-  .words {
-    max-width: 100%;
-  }
-
-  [data-layout="home"] .sky {
-    left: 80%;
-    width: 96px;
-  }
-
   .new-form {
     flex-wrap: wrap;
     height: auto;
   }
+}
 
+@media (max-width: 640px) {
   .edition {
     display: none;
   }
@@ -2751,5 +3004,6 @@ textarea.editable-input {
   @keyframes open { from { opacity: 0; } }
   @keyframes shut { to { opacity: 0; } }
   @keyframes digit { from { opacity: 0; } }
+  @keyframes side { from { opacity: 0; } }
   @keyframes swap { from { opacity: 0; } }
 }

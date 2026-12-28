@@ -99,7 +99,6 @@ export function loop(step: (dt: number, now: number) => boolean) {
 
 /**
  * at 变了，里面的文字就顺着方向进来：往右切，从右边进。
- * 只动 [data-clear] 里面的东西，不动它本身，点阵量到的位置才不会偏。
  */
 export function useSlideIn(root: RefObject<HTMLElement | null>, at: number) {
   const last = useRef(at);
@@ -108,6 +107,6 @@ export function useSlideIn(root: RefObject<HTMLElement | null>, at: number) {
     last.current = at;
     if (from === at || !root.current || keyed) return;
     const start: Keyframe = isStill() ? { opacity: 0 } : { opacity: 0, transform: `translateX(${Math.sign(at - from) * SHIFT}px)` };
-    for (const el of root.current.querySelectorAll("[data-clear] > *, .plan-foot > *")) el.animate([start, {}], { duration: MOVE_MS, easing: EASE });
+    for (const el of root.current.querySelectorAll(".scene > :not(.dots)")) el.animate([start, {}], { duration: MOVE_MS, easing: EASE });
   }, [at]);
 }

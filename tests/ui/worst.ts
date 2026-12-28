@@ -6,7 +6,7 @@ import type { Check } from "./run";
 /** 撑破的、跑出窗口的、省略了又看不到全文的、伸到窗口外面的菜单 */
 const LOOK = `(() => {
   const name = (e) => ((e.className?.baseVal ?? e.className) || e.tagName) + "「" + e.textContent.slice(0, 14) + "」";
-  const all = [...document.querySelectorAll("main *, header *, .chat *, .notices *")].filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest(".dots, .week, .sr"));
+  const all = [...document.querySelectorAll("main *, header *, .side[data-open=true] *, .chat *, .notices *")].filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest(".dots, .week, .sr"));
   const box = (e) => e.getBoundingClientRect();
   const wide = all.filter((e) => box(e).width && (box(e).right > innerWidth + 1 || box(e).left < -1) && !e.closest(".segmented")).map((e) => "出窗 " + name(e));
   const menu = all.filter((e) => e.matches(".menu") && (box(e).bottom > innerHeight + 1 || box(e).top < 0)).map((e) => "菜单被切 " + name(e));
@@ -20,32 +20,30 @@ export async function worstCase(url: string, ok: Check) {
   await Promise.all([["大", 1280, 860], ["小", 720, 520], ["宽", 2560, 1300]].map(([s, w, h]) => hard(url, ok, s as string, w as number, h as number)).concat(single(url, ok), oneScreen(url, ok)));
 }
 
-/** 首页正好一屏：不滚动，看得见的都是整个的，没露出来的都数在“还有几件”里 */
+/** 首页正好一屏：不滚动，看得见的都是整个的，也没有被眼睛和月亮盖住的 */
 async function oneScreen(url: string, ok: Check) {
   const full = worst();
   const quiet = Object.values(full.spaces).find((s) => s.name === "跳过提议")!.id;
   const of = (id: string) => todayOf(full, full.spaces[id]!, new Date());
   await Promise.all([full.activeSpaceId, quiet].map(async (id) => {
     const page = await browser(url, { data: { ...full, activeSpaceId: id } });
-    const { asks, more } = of(id);
+    const { asks } = of(id);
     try {
       for (const [w, h] of [[720, 520], [1280, 520], [1600, 520], [720, 860], [1000, 640], [1280, 700], [1280, 760], [1280, 860], [2560, 1300]] as const) {
         await page.size(w, h);
         await Bun.sleep(150);
         const at = `${full.spaces[id]!.name} ${w}×${h}`;
-        const look = () => page.ev<[number, string, number, string, number]>(`(() => {
-          const foot = document.querySelector(".plan-foot").getBoundingClientRect();
-          const all = [...document.querySelectorAll(".words > *, .plan section:not([data-out]) *")].filter((e) => e.getBoundingClientRect().bottom > foot.top + 1 || e.getBoundingClientRect().right > innerWidth);
-          return [document.documentElement.scrollHeight - innerHeight, foot.bottom > innerHeight ? "底边" : all.slice(0, 2).map((e) => e.textContent.slice(0, 12)).join(), document.querySelectorAll(".plan section:not([data-out])").length, document.querySelector(".plan-foot").textContent, document.querySelectorAll(".advice [data-more][data-out]").length];
+        const look = () => page.ev<[number, string, number]>(`(() => {
+          const all = [...document.querySelectorAll(".words > *, .plan section:not([data-out]) *")].filter((e) => e.getBoundingClientRect().bottom > innerHeight + 1 || e.getBoundingClientRect().right > innerWidth);
+          return [document.documentElement.scrollHeight - innerHeight, all.slice(0, 2).map((e) => e.textContent.slice(0, 12)).join(), document.querySelectorAll(".plan section:not([data-out])").length];
         })()`);
         let seen = await look();
         // 电脑忙的时候，刚换大小还没排完，再等一下看
         if (seen[0] || seen[1]) { await Bun.sleep(600); seen = await look(); }
-        const [over, cut, shown, foot, less] = seen;
+        const [over, cut, shown] = seen;
         ok(`首页 ${at} 不滚动`, over === 0);
         ok(`首页 ${at} 没有压到底边${cut && `：${cut}`}`, !cut);
-        const left = more + asks.length - shown + less;
-        ok(`首页 ${at} 收起来的数得对：露出 ${shown}，写着 ${foot}`, foot === (left ? `还有 ${left} 件` : "全部项目") && (!asks.length || shown > 0));
+        ok(`首页 ${at} 有要你定的，至少露出一件：${shown}`, !asks.length || shown > 0);
       }
     } finally {
       await page.quit();
@@ -57,12 +55,13 @@ async function hard(url: string, ok: Check, size: string, w: number, h: number) 
   const page = await browser(url, { data: worst(), dark: size === "小" });
   const { click, ev, esc, open, type } = page;
   const step = steps(page, `难${size}`, ok);
-  const all = async () => { await open(); await click("更多"); await click("全部项目"); };
+  const all = async () => { await open(); await page.go("全部项目"); };
   try {
     await page.size(w, h);
     await open();
     await step("首页", async () => {});
     ok(`难${size} 并排的标题在同一条线上`, await ev("(() => { const rows = new Map(); for (const s of document.querySelectorAll('.plan section:not([data-out])')) { const y = Math.round(s.getBoundingClientRect().top); rows.set(y, [...(rows.get(y) ?? []), s.querySelector('h2').getBoundingClientRect().top]); } return [...rows.values()].every((r) => Math.max(...r) - Math.min(...r) < 0.5); })()"));
+    await step("全部任务", () => page.go("全部任务"), true);
     await step("全部", all, true);
     await step("领域菜单", () => click("customer-feedback-from-enterprise的更多操作"));
     await step("新建项目", async () => { await all(); await click("新建项目"); await type("一个名字"); await click("领域："); });
@@ -74,8 +73,8 @@ async function hard(url: string, ok: Check, size: string, w: number, h: number) 
     await step("原话", async () => { await esc(); await click("看原话"); }, true);
     await step("任务", () => click("回复 bartholomew"), true);
     await step("任务菜单", () => click("更多操作"));
-    await step("已结束", async () => { await open(); await click("更多"); await click("已结束"); }, true);
-    await step("空间", async () => { await click("更多"); await click("管理空间"); }, true);
+    await step("已结束", async () => { await open(); await page.go("已结束"); }, true);
+    await step("空间", () => page.go("管理空间"), true);
     await step("空间菜单", () => click("家里的更多操作"));
     await step("搜索", async () => { await esc(); await click("搜索"); await type("的"); });
     ok(`难${size} 搜索框不压住空间切换`, await ev("document.querySelector('.seek').getBoundingClientRect().left >= document.querySelector('.bar .segmented').getBoundingClientRect().right"));
@@ -94,9 +93,11 @@ async function single(url: string, ok: Check) {
   const step = steps(page, "一件", ok);
   try {
     await step("首页", async () => {});
-    await step("全部", async () => { await click("更多"); await click("全部项目"); });
+    await step("全部", () => page.go("全部项目"));
+    await step("全部任务", () => page.go("全部任务"));
+    await step("又到全部", () => page.go("全部项目"));
     await step("项目", () => ev("document.querySelector('.cell').click()"));
-    await step("空间", async () => { await click("更多"); await click("管理空间"); });
+    await step("空间", () => page.go("管理空间"));
     await step("搜不到", async () => { await click("搜索"); await page.type("没有的"); });
   } finally {
     await page.quit();

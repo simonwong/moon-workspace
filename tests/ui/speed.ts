@@ -26,11 +26,12 @@ export async function speed(url: string, ok: Check) {
     took[name] = three.sort((a, b) => a - b)[1]!;
   };
   try {
-    await page.click("更多");
-    await all("全部项目", button("全部项目"), async () => { await page.click("返回"); await page.click("更多"); });
-    await page.click("已结束");
-    await all("返回首页", button("返回"), async () => { await page.click("更多"); await page.click("已结束"); });
-    await page.click("返回");
+    const moon = "document.querySelector('.moon').click()";
+    await all("点月亮到全部任务", moon, page.moon);
+    await page.go("已结束");
+    await all("全部项目", "document.querySelector('.side [title=全部项目]').click()", () => page.go("已结束"));
+    await all("点月亮回首页", moon, () => page.go("已结束"));
+    await page.go("首页");
     await page.click("搜索");
     await all("搜索一个字", `(() => { const e = document.querySelector(".seek input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, e.value + "进"); e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await page.esc();

@@ -9,12 +9,10 @@ import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
 import { composing } from "../ui/keys";
 import { Links } from "../ui/Links";
-import { STATE_MARKS } from "../ui/marks";
+import { PROJECT_MARKS } from "../ui/marks";
 import { MAX_MEMO } from "../domain/memo";
 import { Memo } from "../ui/Memo";
-import { type Open, type Run, Answers, Entries, LEVELS, Level, Orb } from "./shared";
-
-const MARK: Record<State, (typeof STATE_MARKS)["open"]> = { build: STATE_MARKS.open, iterate: STATE_MARKS.open, care: STATE_MARKS.waiting, paused: STATE_MARKS.candidate, completed: STATE_MARKS.done, dropped: STATE_MARKS.dropped };
+import { type Open, type Run, Answers, Entries, LEVELS, Level } from "./shared";
 
 export function ProjectView({ wb, p, now, run, open, onSay, onMindset }: { wb: Workbench; p: Project; now: Date; run: Run; open: Open; onSay: () => void; onMindset: () => void }) {
   const [said, setSaid] = useState(false);
@@ -83,7 +81,7 @@ export function ProjectView({ wb, p, now, run, open, onSay, onMindset }: { wb: W
   return (
     <section className="scene" data-layout="project">
       <DotField />
-      <div className="project-head" data-clear="40" data-band data-up>
+      <div className="project-head">
         <div className="project-name">
           <h1><Editable label="项目名称" value={p.name} hint="写个名字" max={24} onSave={(name) => name && edit({ name })} /></h1>
           {menu.length > 0 && (
@@ -94,7 +92,7 @@ export function ProjectView({ wb, p, now, run, open, onSay, onMindset }: { wb: W
         </div>
         <Editable label="目标" value={p.goal} hint="写一句目标" onSave={(goal) => edit({ goal: goal || undefined })} />
         <div className="chips">
-          <Select label="状态" hot="s" digits={1} value={p.state} items={STATES[p.kind].map((s) => [s.id, s.name, MARK[s.id]] as const)} onPick={(to: State) => run({ do: "set-state", id: p.id, state: to })} />
+          <Select label="状态" hot="s" digits={1} value={p.state} items={STATES[p.kind].map((s) => [s.id, s.name, PROJECT_MARKS[s.id]] as const)} onPick={(to: State) => run({ do: "set-state", id: p.id, state: to })} />
           <Select label="优先级" hot="p" digits={0} value={p.priority ?? "none"} shown={p.priority ? undefined : "优先级"} items={LEVELS} onPick={(v: Priority | "none") => edit({ priority: v === "none" ? undefined : v })} />
           {areas.length > 0 && <Select label="领域" value={p.areaId ?? ""} shown={p.areaId ? undefined : "领域"} items={[["", "无"], ...areas.map((a) => [a.id, a.name] as const)]} onPick={(id) => edit({ areaId: id || undefined })} />}
           <Select label="类型" value={p.kind} items={Object.entries(KINDS) as [Kind, string][]} onPick={(kind) => edit({ kind })} />
@@ -107,13 +105,13 @@ export function ProjectView({ wb, p, now, run, open, onSay, onMindset }: { wb: W
       <div className="cols">
         {cols.map(([id, name, density, body]) => (
           <section key={id} data-col={id}>
-            <span className="col-orb"><Orb id={id} density={density} current={id === "doing" && !held && !ended} linked /></span>
-            <div data-clear="16"><h2>{name}</h2>{body}</div>
+            <span className="col-orb"><span className="orb" data-orb={id} data-density={density} data-current={id === "doing" && !held && !ended} data-linked="true" aria-hidden="true" /></span>
+            <div><h2>{name}</h2>{body}</div>
           </section>
         ))}
       </div>
 
-      <div className="project-foot" data-clear="20" data-band>
+      <div className="project-foot">
         <section>
           <h2>说明</h2>
           <Memo label="说明" max={MAX_MEMO} value={p.memo} hint="写点背景、约定、别忘了的事" onSave={(memo) => edit({ memo })} />

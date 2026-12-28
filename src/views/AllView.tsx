@@ -2,27 +2,26 @@ import { Ellipsis, FolderMinus, Pencil, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toDay } from "../domain/dates";
 import { type Kind, KINDS, stateOf } from "../domain/lifecycle";
-import { type Space, type Task, type Workbench, activityOf, underwayOf } from "../domain/model";
-import { ACTIVITY, DENSITY, allOf, areasOf, lineOf } from "../domain/view";
+import { type Space, type Workbench, activityOf, underwayOf } from "../domain/model";
+import { ACTIVITY, allOf, areasOf, lineOf } from "../domain/view";
 import { Button, IconButton, Menu, Select } from "../ui/controls";
-import { DotField } from "../ui/DotField";
 import { composing } from "../ui/keys";
+import { KindMark } from "../ui/marks";
 import { Rename } from "../ui/Rename";
-import { type Open, type Run, Level, Orb } from "./shared";
+import { type Open, type Run, Level } from "./shared";
 
 export function AllView({ wb, space, now, run, open }: { wb: Workbench; space: Space; now: Date; run: Run; open: Open }) {
-  const all = allOf(wb, space, now);
+  const all = allOf(wb, space);
   const [renaming, setRenaming] = useState<string | null>(null);
   return (
     <section className="scene" data-layout="all">
-      <DotField />
-      <header className="all-head" data-clear="24">
+      <header className="page-head">
         <h1>全部项目</h1>
         <Create wb={wb} space={space} run={run} />
       </header>
       {all.groups.map((g) => (
         <section key={g.id ?? "none"} className="area">
-          <header data-clear="24">
+          <header>
             {g.id && renaming === g.id ? (
               <Rename className="editable-input" name={g.name} label="领域名称" max={12} onSave={(name) => run({ do: "rename-area", id: g.id!, name })} onDone={() => setRenaming(null)} />
             ) : (
@@ -48,8 +47,8 @@ export function AllView({ wb, space, now, run, open }: { wb: Workbench; space: S
                 const state = ask ? "deciding" : activityOf(wb, p);
                 return (
                   <button key={p.id} type="button" className="cell" onClick={() => open("project", p.id)}>
-                    <Orb id={p.id} density={DENSITY[state]} />
-                    <span data-clear="16" data-band>
+                    <KindMark of={p} />
+                    <span>
                       <strong>{p.name}<Level task={p} /></strong>
                       <small>{[stateOf(p.kind, p.state).name, state !== "doing" && !(state === "waiting" && p.state === "care") && ACTIVITY[state], underway.length > 1 && `${underway.length} 件进行中`].filter(Boolean).join(" · ")}</small>
                       {now_ && <span>{now_}{underway[0] && <Level task={underway[0]} />}</span>}
@@ -63,28 +62,13 @@ export function AllView({ wb, space, now, run, open }: { wb: Workbench; space: S
           )}
         </section>
       ))}
-      <div className="rows" data-clear="24" data-band>
-        <Row title="独立任务" tasks={all.tasks} open={open} />
-        <Row title="候选任务" tasks={all.candidates} open={open} />
-        <Row title="已收起" tasks={all.folded} open={open} />
-        {all.paused.length > 0 && (
-          <div className="row">
-            <h2>已暂停</h2>
-            <ul>{all.paused.map((p) => <li key={p.id}><button type="button" className="pick" onClick={() => open("project", p.id)}>{p.name}</button></li>)}</ul>
-          </div>
-        )}
-      </div>
+      {all.paused.length > 0 && (
+        <section className="area">
+          <h2>已暂停</h2>
+          <ul className="paused">{all.paused.map((p) => <li key={p.id}><button type="button" className="pick" onClick={() => open("project", p.id)}>{p.name}</button></li>)}</ul>
+        </section>
+      )}
     </section>
-  );
-}
-
-function Row({ title, tasks, open }: { title: string; tasks: Task[]; open: Open }) {
-  if (!tasks.length) return null;
-  return (
-    <div className="row">
-      <h2>{title}</h2>
-      <ul>{tasks.map((t) => <li key={t.id}><button type="button" className="pick" onClick={() => open("task", t.id)}>{t.say}</button><Level task={t} /></li>)}</ul>
-    </div>
   );
 }
 

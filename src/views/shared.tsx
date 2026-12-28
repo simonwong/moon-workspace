@@ -8,12 +8,6 @@ import { LEVEL_MARKS } from "../ui/marks";
 export type Run = (op: Op) => string | undefined;
 export type Open = (page: "project" | "task", id: string) => void;
 
-export function Orb({ id, density, phase, says, current = false, linked = false, className }: { id: string; density: number; /** 像月亮那样亮了几成，不写就是全亮 */ phase?: number; /** 它的样子说的是什么：指着看得到，读屏念得出 */ says?: string; current?: boolean; linked?: boolean; className?: string }) {
-  return (
-    <span className={`orb ${className ?? ""}`} data-orb={id} data-density={current ? 1 : density} data-phase={phase} data-current={current} data-linked={linked} {...(says ? { role: "img", "aria-label": says, title: says } : { "aria-hidden": true })} />
-  );
-}
-
 export const LEVELS = [["none", "没定", LEVEL_MARKS.none] as const, ...(["urgent", "high", "medium", "low"] as const).map((id) => [id, PRIORITIES[id], LEVEL_MARKS[id]] as const)];
 /** 定了才标，没定的不画 */
 export function Level({ task }: { task: Pick<Task, "priority"> }) {

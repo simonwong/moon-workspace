@@ -53,9 +53,7 @@ async function on(url: string, data: Workbench, ok: Check, walk: (page: Page, al
   const page = await browser(url, { data });
   try {
     await walk(page, async () => {
-      await page.click("更多");
-      await page.until("document.querySelector('.menu:not([inert])')"); // 首页脚下也有个“全部项目”，等菜单开了再点
-      await page.click("全部项目");
+      await page.go("全部项目");
       if (!(await page.until("document.querySelector('.cell')"))) throw new Error("没到全部项目那页");
     });
     ok(`页面没有报错${page.errors[0] ?? ""}`, !page.errors.length);
@@ -71,7 +69,7 @@ export async function daily(url: string, ok: Check) {
     // 键盘
     on(url, days(), ok, async (page, all) => {
       const { ev, key, until, click, esc } = page;
-      await all();
+      await page.go("全部任务");
       await click("寄快递");
       const digit = await ev<string>("[...document.querySelectorAll('.task .btn')].map((b) => b.dataset.digit).join()");
       ok(`按钮写着自己的数字：${digit}`, digit.startsWith("1,2") && (await ev("document.querySelector('[data-digit=\"1\"]').title === '按 1'")));
@@ -95,15 +93,14 @@ export async function daily(url: string, ok: Check) {
       await page.type("写到一半");
       await esc();
       ok("Esc 收起表单，焦点回到按钮", await until(`${FOCUS} === '新建项目'`));
-      await click("更多");
+      await click("独立开发的更多操作");
       await key("End", 35);
-      ok(`End 到最后一项：${await ev(FOCUS)}`, (await ev(FOCUS)) === "管理空间");
+      ok(`End 到最后一项：${await ev(FOCUS)}`, (await ev(FOCUS)) === "解散领域");
       await key("Home", 36);
-      ok("Home 到第一项", (await ev(FOCUS)) === "全部项目");
+      ok("Home 到第一项", (await ev(FOCUS)) === "改名");
       await key("Tab", 9);
       ok("Tab 收起菜单", await until("!document.querySelector('.menu:not([inert])')"));
-      await click("更多");
-      await click("管理空间");
+      await page.go("管理空间");
       await click("个人的更多操作");
       await key("Enter", 13);
       await page.type("工作");
@@ -173,8 +170,8 @@ export async function daily(url: string, ok: Check) {
     // 项目和任务上的改动
     on(url, days(), ok, async (page, all) => {
       const { ev, until, click } = page;
-      await all();
-      ok("收起的任务单列", await ev("[...document.querySelectorAll('.row')].some((r) => r.textContent === '已收起修台灯')"));
+      await page.go("全部任务");
+      ok("收起的任务单列", await until("document.querySelector('[data-group=folded]')?.textContent === '已收起1修台灯'"));
       await click("修台灯");
       ok(`说得出收起多久：${await ev("document.querySelector('.source').textContent")}`, (await ev<string>("document.querySelector('.source').textContent")).includes("已收起，70 天没动静"));
       await page.shot("日常-收起");
@@ -289,14 +286,13 @@ export async function daily(url: string, ok: Check) {
         await look("全部");
         await click("相册");
         await look("项目");
-        await click("更多");
-        await click("Mindset");
+        await page.go("Mindset");
         await look("Mindset");
-        await all();
+        await page.go("全部任务");
+        await look("全部任务");
         await click("寄快递");
         await look("任务");
-        await click("更多");
-        await click("管理空间");
+        await page.go("管理空间");
         await look("空间");
         await ev("sessionStorage.clear()");
       }

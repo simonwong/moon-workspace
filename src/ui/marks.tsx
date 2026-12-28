@@ -1,5 +1,7 @@
+import { AppWindow, Globe, type LucideIcon, Repeat, Shapes, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Priority, TaskState } from "../domain/model";
+import { type Kind, KINDS, type State } from "../domain/lifecycle";
+import type { Priority, Project, TaskState } from "../domain/model";
 
 /** 优先级和状态的小图形，样子照 Linear。只用深浅，不用颜色：蓝色留给最前面那件 */
 interface MarkProps { size?: number }
@@ -34,3 +36,12 @@ export const STATE_MARKS: Record<TaskState, (p: MarkProps) => ReactNode> = {
   declined: no,
   dropped: no,
 };
+/** 项目的状态借任务的图形：在做、等着、停着、完了 */
+export const PROJECT_MARKS: Record<State, (p: MarkProps) => ReactNode> = { build: STATE_MARKS.open, iterate: STATE_MARKS.open, care: STATE_MARKS.waiting, paused: STATE_MARKS.candidate, completed: STATE_MARKS.done, dropped: STATE_MARKS.dropped };
+
+const KIND_MARKS: Record<Kind, LucideIcon> = { app: AppWindow, site: Globe, tool: Wrench, ongoing: Repeat, other: Shapes };
+/** 是哪类项目。名字就写在旁边，读屏不用再念 */
+export function KindMark({ of }: { of: Pick<Project, "kind"> }) {
+  const Mark = KIND_MARKS[of.kind];
+  return <span className="kind" title={KINDS[of.kind]} aria-hidden="true"><Mark strokeWidth={1.75} /></span>;
+}

@@ -11,8 +11,8 @@ export function ListView({ kind, query = "", wb, space, now, open }: { kind: "se
   const months = kind === "ended" ? byMonth(endedIn(wb, space.id)) : [];
   const empty = kind === "ended" ? !months.length : !found.length;
   return (
-    <section className="scene page">
-      {kind === "ended" ? <h1>已结束</h1> : <h1 className="sr">搜索结果</h1>}
+    <section className="scene" data-layout={kind}>
+      {kind === "ended" ? <header className="page-head"><h1>已结束</h1></header> : <h1 className="sr">搜索结果</h1>}
       {kind === "search" && <p className="sr" role="status">{found.length ? `找到 ${found.length} 个` : "没有找到"}</p>}
       {found.length > 0 && <ul className="lines">{found.map((r) => <Row key={r.id} name={r.name} note={r.note} onOpen={() => go(r.id)} />)}</ul>}
       {months.map(([month, rows]) => (

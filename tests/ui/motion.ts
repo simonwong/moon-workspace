@@ -54,11 +54,13 @@ export async function motion(url: string, ok: Check) {
         ["Esc 收起搜索", () => page.esc()],
         ["⌘N 打开对话", () => page.cmd("n")],
         ["Esc 收起对话", () => page.esc()],
-        ["回车打开菜单", async () => { await focus("更多")(page); await page.enter(); }],
-        ["回车选一项，换页", () => page.enter()],
-        ["Esc 返回", () => page.esc()],
-        ["空格打开菜单", async () => { await focus("更多")(page); await page.key(" ", 32); }],
+        ["回车点月亮，侧边栏出来", async () => { await page.ev("document.querySelector('.moon').focus()"); await page.enter(); }],
+        ["回车在侧边栏里换页", async () => { await page.ev("document.querySelector('.side [title=全部项目]').focus()"); await page.enter(); }],
+        ["回车打开菜单", async () => { await focus("更多操作")(page); await page.enter(); }],
         ["Esc 收起菜单", () => page.esc()],
+        ["空格打开菜单", async () => { await focus("更多操作")(page); await page.key(" ", 32); }],
+        ["又收起菜单", () => page.esc()],
+        ["Esc 回首页", () => page.esc()],
         ["菜单栏里打开设置", () => page.ev("fromGo('command', 'settings')")],
         ["菜单栏里打开对话", () => page.ev("fromGo('command', 'chat')")],
       ];
@@ -85,8 +87,12 @@ export async function motion(url: string, ok: Check) {
     try {
       await step("点开搜索", () => page.click("搜索"));
       await step("收起搜索", () => page.at(300, 780));
-      await step("点开菜单", () => page.click("更多"));
-      await step("换页", () => page.click("全部项目"));
+      await step("点月亮", page.moon);
+      await step("换页", () => page.go("全部项目"), false);
+      await step("点开菜单", () => page.click("更多操作"));
+      await step("收起菜单", () => page.at(700, 780));
+      await step("回首页", page.moon);
+      await step("打开项目", () => page.click("番茄钟"));
       await step("换空间", () => page.click("工作"));
       await step("打开对话", () => page.click("对话"));
       ok(`${still ? "减弱时" : ""}打开对话，光标在输入框`, await page.ev("document.activeElement.id === 'composer'"));
@@ -109,12 +115,13 @@ export async function motion(url: string, ok: Check) {
         await page.shot("动效-指着一类");
         await page.at(300, 780);
 
+        await page.click("示例官网改版");
         // 菜单长到一半就点外面，从半路缩回去，不先跳到全开
         await Bun.sleep(400);
         const path = await page.ev<number[]>(`new Promise((done) => {
           const at = [], t0 = performance.now();
           let shut = false;
-          document.querySelector(".tools .menu-anchor button").click();
+          document.querySelector(".chips .menu-anchor button").click();
           const look = () => {
             const t = performance.now() - t0;
             if (t > 40 && !shut) { shut = true; document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); }

@@ -48,7 +48,7 @@ interface Props {
 export function SettingsView({ ai, sync, now, place }: Props) {
   return (
     <section className="scene" data-layout="spaces">
-      <h1 className="sr">设置</h1>
+      <header className="page-head"><h1>设置</h1></header>
       <ul className="spaces settings">
         <GeminiPart ai={ai} />
         <SyncPart sync={sync} now={now} shared={ai.shared} />

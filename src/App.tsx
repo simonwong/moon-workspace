@@ -1,4 +1,4 @@
-import { Archive, ChevronLeft, Ellipsis, Layers, LayoutGrid, Settings, Waypoints } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { isMyGo } from "mygo-runtime";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAssistant } from "./ai/useAssistant";
@@ -6,7 +6,7 @@ import { toDay } from "./domain/dates";
 import { listen } from "./domain/listen";
 import { type Entry, type Op, type Workbench, answer as reply, apply, applyFor, ask, digest, memoriesOf, turnOf } from "./domain/model";
 import { type Bench, type Trouble, isTest } from "./domain/store";
-import { isFolded, spacesOf, threadOf } from "./domain/view";
+import { isFolded, spacesOf, threadOf, todayOf } from "./domain/view";
 import { Desk, events } from "./mygo";
 import { useOutside } from "./useOutside";
 import { keptPlans, usePlan } from "./usePlan";
@@ -15,12 +15,14 @@ import { isStuck, useSync } from "./sync";
 import { Background } from "./ui/Background";
 import { type Side, Chat } from "./ui/Chat";
 import { Context, Ring } from "./ui/Context";
-import { Button, IconButton, Menu, type MenuItem } from "./ui/controls";
+import { Button, IconButton } from "./ui/controls";
 import { pulse } from "./ui/DotField";
 import { composing } from "./ui/keys";
+import { Moon } from "./ui/Moon";
 import { atOnce, useSlideIn } from "./ui/motion";
 import { Seek } from "./ui/Seek";
 import { Segmented } from "./ui/Segmented";
+import { type Spot, Side as Sidebar, isSpot } from "./ui/Side";
 import { AllView } from "./views/AllView";
 import { HomeView } from "./views/HomeView";
 import { ListView } from "./views/ListView";
@@ -30,6 +32,7 @@ import { type Notice, NoticeActions, Notices, SyncLine, TroubleLine } from "./vi
 import type { Open } from "./views/shared";
 import { SettingsView } from "./views/SettingsView";
 import { SpacesView } from "./views/SpacesView";
+import { TasksView } from "./views/TasksView";
 import { TaskView } from "./views/TaskView";
 
 /** 做完了几件，多一件就让点阵呼吸一次 */
@@ -122,7 +125,7 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
     setNews(null);
     if (from && from !== space.id) visit(from);
   };
-  const visit = (id: string, page: "home" | "all" = "home") => {
+  const visit = (id: string, page: Spot = "home") => {
     if (!wb.spaces[id]) return;
     enter(id);
     go({ page });
@@ -137,7 +140,9 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
 
   // 撤销可能让正在看的项目或任务消失，退到还在的那一页
   const exists = (r: Route) => !r.id || !!(r.page === "project" ? wb.projects[r.id] : wb.tasks[r.id]);
-  const route = stack.filter(exists).at(-1) ?? { page: "home" as const };
+  const route: Route = stack.filter(exists).at(-1) ?? { page: "home" };
+  /** 侧边栏跟着的那页：正在看的，或者打开眼前这个项目、任务的。从首页打开的就没有 */
+  const spot = stack.filter(exists).filter(isSpot).at(-1)?.page as Spot | undefined;
   const project = route.page === "project" ? wb.projects[route.id!] : undefined;
   const task = route.page === "task" ? wb.tasks[route.id!] : undefined;
   const spaces = spacesOf(wb);
@@ -154,6 +159,8 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
   /** 搜索结果底下那页滚到多高 */
   const under = useRef(0);
   const searching = !!query?.trim();
+  /** 侧边栏里的各页上次滚到多高，再进来还在那里 */
+  const heights = useRef<Record<string, number>>({});
   useLayoutEffect(() => {
     if (landing.current !== null) window.scrollTo(0, landing.current);
     landing.current = null;
@@ -165,15 +172,19 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
 
   /** 对话里的回应跟着对话走，换页不清 */
   const turn = (to: Route[], left?: Route["left"]) => {
+    if (isSpot(route)) heights.current[`${space.id} ${route.page}`] = searching ? under.current : window.scrollY;
     setStack(to.length ? to : [{ page: "home" }]);
     setLast((n) => (n?.spoken ? n : null));
     setQuery(left?.query ?? null);
     under.current = left?.under ?? 0;
-    landing.current = left?.y ?? 0;
+    const next = to.at(-1);
+    landing.current = left?.y ?? (next && isSpot(next) ? heights.current[`${box.current.activeSpaceId} ${next.page}`] : 0) ?? 0;
   };
   const go = (r: Route) => {
     const home = r.id && (wb.projects[r.id] ?? wb.tasks[r.id])?.spaceId;
     if (r.page === "home") turn([r]);
+    // 侧边栏里的几页是并排的，在它们之间换，返回都是首页
+    else if (isSpot(r)) turn([{ page: "home" }, r]);
     else {
       const left = { y: window.scrollY, space: wb.activeSpaceId, ...(searching && { query: query!, under: under.current }) };
       const past = stack.filter(exists);
@@ -326,13 +337,6 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
   });
 
   const answer = { onUndo: undo, onLead: (id: string) => void runOn(wb, { do: "lead", id }, { spoken: last?.spoken }), onAsTask: (op: Op) => void runOn(apply(wb, { do: "undo" }, new Date().toISOString()).wb, op, { spoken: last?.spoken }) };
-  const menu: MenuItem[] = [
-    { label: "全部项目", icon: LayoutGrid, onSelect: () => go({ page: "all" }) },
-    { label: "Mindset", icon: Waypoints, onSelect: () => go({ page: "mindset" }) },
-    { label: "已结束", icon: Archive, onSelect: () => go({ page: "ended" }) },
-    { label: "管理空间", icon: Layers, onSelect: () => go({ page: "spaces" }) },
-    ...(isMyGo() ? [{ label: "设置", icon: Settings, onSelect: () => command("settings") }] : []),
-  ];
   const thread = threadOf(wb, space.id);
   const latest = thread.at(-1);
   const talk = ai.live?.id === latest?.id ? ai.live?.talk : undefined;
@@ -372,17 +376,18 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
     command("chat");
   };
   const shared = { wb, now, run, open };
+  const today = todayOf(wb, space, now);
 
   return (
-    <div className="app">
+    <div className="app" data-side={!!spot}>
       <header className="bar">
-        {(route.page !== "home" || searching) && <div className="back"><IconButton label="返回" icon={ChevronLeft} onClick={back} /></div>}
+        {((route.page !== "home" && !isSpot(route)) || searching) && <div className="back"><IconButton label="返回" icon={ChevronLeft} onClick={back} /></div>}
         <Segmented
           nav
           label="空间"
           items={spaces}
           value={space.id}
-          onPick={(id) => visit(id, route.page === "all" ? "all" : "home")}
+          onPick={(id) => visit(id, spot)}
         />
         {isTest && <span className="edition">测试</span>}
         <div className="tools">
@@ -393,22 +398,22 @@ export function App({ bench, name, trouble, place, reopen }: { bench: Bench; /**
             onQuery={seek}
             onClose={unseek}
           />
-          <Menu items={menu}>
-            {(toggle, on) => <IconButton label="更多" icon={Ellipsis} aria-haspopup="menu" aria-expanded={on} onClick={toggle} />}
-          </Menu>
         </div>
       </header>
+      <Moon mood={today.mood} line={today.line} at={route.page} docked={route.page !== "home" && !isSpot(route)} onFlip={() => { pulse(); go({ page: route.page === "home" ? "tasks" : "home" }); }} />
+      <Sidebar at={spot} here={isSpot(route)} onGo={(page) => page !== route.page && go({ page })} />
 
       <main ref={main} tabIndex={-1}>
         {searching ? <ListView key="search" kind="search" query={query!} wb={wb} space={space} now={now} open={open} />
           : project ? <ProjectView key={project.id} p={project} {...shared} onSay={() => speak()} onMindset={() => go({ page: "mindset", kind: project.kind })} />
           : task ? <TaskView key={task.id} t={task} {...shared} />
+          : route.page === "tasks" ? <TasksView wb={wb} space={space} now={now} open={open} />
           : route.page === "all" ? <AllView space={space} {...shared} />
-          : route.page === "mindset" ? <MindsetView key={route.kind} wb={wb} space={space} kind={route.kind} run={run} />
+          : route.page === "mindset" ? <MindsetView key={`${space.id} ${route.kind}`} wb={wb} space={space} kind={route.kind} run={run} />
           : route.page === "spaces" ? <SpacesView wb={wb} run={run} />
           : route.page === "settings" ? <SettingsView ai={ai} sync={sync} now={now} place={place} />
           : route.page === "ended" ? <ListView key="ended" kind="ended" wb={wb} space={space} now={now} open={open} />
-          : <HomeView space={space} {...shared} name={name} onAll={() => go({ page: "all" })} onSay={speak} />}
+          : <HomeView space={space} {...shared} name={name} onSay={speak} />}
       </main>
 
       <Chat

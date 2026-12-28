@@ -2,14 +2,12 @@ import { useLayoutEffect, useRef } from "react";
 import { MOVE_MS, isInstant, isStill, loop, redrawn, spring } from "./motion";
 
 /**
- * 点阵背景。位置都从页面上量：
- * - [data-orb]：圆点，宽度的一半是半径，data-density 是疏密，data-current 是今天那件，data-phase 是像月亮那样亮了几成，不写就是全亮。
- * - [data-clear]：文字区，值是淡出的宽度；data-band 表示整行都让开，data-up 表示一直让到顶，data-down 一直让到底。
+ * 点阵画的圆。位置从页面上量：[data-orb] 的宽度一半是半径，data-density 是疏密，data-current 是最前面那件，
+ * data-phase 是像月亮那样亮了几成，不写就是全亮，data-linked 的连成一串。圆外面什么都没有，只小小地用。
  *
- * 点阵会回应指针，三件事都很轻，停手就静下来：
+ * 点阵会回应指针，两件事都很轻，停手就静下来：
  * - 大圆的受光面转向指针；
- * - 指针压到圆上，整个圆朝它偏一点，走了再弹回来；
- * - 划过光晕，沿路的点变密，一秒多后变回去。
+ * - 指针压到圆上，整个圆朝它偏一点，走了再弹回来。
  * 做完一件（pulse），最亮的那个圆呼吸一次。
  * 圆是一个整体：里面的点从不各走各的。收紧时点也不动，只是边上一圈变小、里面变密。
  */
@@ -29,18 +27,10 @@ interface Orb extends Hand {
   linked: boolean;
   phase: number;
 }
-interface Clear {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  fade: number;
-}
 interface Scene {
   w: number;
   h: number;
   orbs: Orb[];
-  clears: Clear[];
   colors: [halo: string, core: string, accent: string];
   dark: boolean;
 }
@@ -60,9 +50,6 @@ export const smooth = (a: number, b: number, v: number) => {
   const t = clamp01((v - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-/** 光晕多宽，到这里收尽；大圆封顶，不然会铺到标题和下面的小圆上。比 FAINT 还淡的不画，边上才不会剩零散的点 */
-const spread = (r: number) => Math.min(24 + r * 1.4, 96);
-const FAINT = 0.03;
 /** 没有指针时光从左上来。大圆转向指针时最多斜到 LEAN */
 const LIGHT = { x: -0.5025, y: -0.603 };
 const LEAN = 0.78;
@@ -76,17 +63,18 @@ function segment(px: number, py: number, a: Hand, b: Hand): number {
 
 function measure(root: HTMLElement): Scene {
   const base = root.getBoundingClientRect();
-  const css = getComputedStyle(document.documentElement);
+  // 月亮停进顶栏时整个缩小了，照没缩的大小画
+  const scale = base.width / root.offsetWidth || 1;
+  const css = getComputedStyle(root);
   const color = (name: string) => css.getPropertyValue(name).trim();
-  const seen = (selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.closest("[data-out]"));
-  const orbs = seen("[data-orb]")
+  const orbs = [...root.querySelectorAll<HTMLElement>("[data-orb]")]
     .map((el): Orb => {
       const b = el.getBoundingClientRect();
       return {
         id: el.dataset.orb ?? "",
-        x: b.left - base.left + b.width / 2,
-        y: b.top - base.top + b.height / 2,
-        r: b.width / 2,
+        x: (b.left - base.left + b.width / 2) / scale,
+        y: (b.top - base.top + b.height / 2) / scale,
+        r: b.width / 2 / scale,
         density: Number(el.dataset.density),
         current: el.dataset.current === "true",
         linked: el.dataset.linked === "true",
@@ -94,40 +82,26 @@ function measure(root: HTMLElement): Scene {
       };
     })
     .filter((o) => o.r > 0);
-  const clears = seen("[data-clear]").map((el): Clear => {
-    const b = el.getBoundingClientRect();
-    const band = el.dataset.band !== undefined;
-    const top = el.dataset.up !== undefined ? 0 : b.top - base.top;
-    return {
-      x: band ? 0 : b.left - base.left,
-      y: top,
-      w: band ? base.width : b.width,
-      h: (el.dataset.down !== undefined ? base.height : b.bottom - base.top) - top,
-      fade: Number(el.dataset.clear),
-    };
-  });
   return {
-    w: Math.round(base.width),
-    h: Math.round(base.height),
+    w: Math.round(base.width / scale),
+    h: Math.round(base.height / scale),
     orbs,
-    clears,
     colors: [color("--dot-halo"), color("--dot-core"), color("--accent")],
     dark: css.colorScheme === "dark",
   };
 }
 
+/** 连线有多密 */
+const LINE = 0.8;
 /** 每个格子一份 */
 interface Cells {
   n: number;
   x: Float32Array;
   y: Float32Array;
-  /** 当光晕时有多密。当圆面时现算，见 shade */
-  d: Float32Array;
   gate: Float32Array;
   /** 靠着哪个圆（连线上的是 -1），离圆心多远 */
   orb: Int16Array;
   len: Float32Array;
-  heat: Float32Array;
 }
 
 /**
@@ -161,63 +135,38 @@ function raster(s: Scene): Cells {
   const max = cols * Math.ceil(s.h / PITCH);
   const x = new Float32Array(max);
   const y = new Float32Array(max);
-  const d = new Float32Array(max);
   const gate = new Float32Array(max);
   const orb = new Int16Array(max);
   const far = new Float32Array(max);
   // 照眼睛看到的次序连：先从上到下，同一排的从左到右
   const chain = s.orbs.filter((o) => o.linked).sort((a, b) => (Math.abs(a.y - b.y) > 24 ? a.y - b.y : a.x - b.x));
-  const all = s.orbs.map((o, i) => ({ o, i, halo: spread(o.r) }));
+  // 只连同一排的：竖着连会从字上穿过去
+  const links = chain.flatMap((o, i): [Orb, Orb][] => (i && Math.abs(o.y - chain[i - 1]!.y) < 24 ? [[chain[i - 1]!, o]] : []));
   let n = 0;
 
   for (let cy = 0; cy * PITCH < s.h; cy++) {
     const py = (cy + 0.5) * PITCH;
-    // 项目多时页面很长，一行只看够得着的圆和文字区
-    const near = all.filter(({ o, halo }) => Math.abs(py - o.y) <= o.r + halo);
-    if (!near.length && chain.length < 2) continue;
-    const clears = s.clears.filter((c) => Math.max(c.y - py, py - c.y - c.h) < c.fade);
+    // 项目多时页面很长，一行只看够得着的圆
+    const near = s.orbs.flatMap((o, i) => (Math.abs(py - o.y) <= o.r ? [{ o, i }] : []));
+    if (!near.length && !links.length) continue;
     for (let cx = 0; cx * PITCH < s.w; cx++) {
       const px = (cx + 0.5) * PITCH;
-      let v = 0;
       let on = -1;
       let dist = 0;
-      let inside = false;
-      for (const { o, i, halo } of near) {
-        const qx = px - o.x;
-        const qy = py - o.y;
-        const limit = o.r + halo;
-        if (qx > limit || qx < -limit) continue;
-        const len = Math.hypot(qx, qy);
-        const glow = (0.18 + 0.32 * o.density) * clamp01(1 - (len - o.r) / halo) ** 1.8;
-        if (len >= o.r && (inside || glow <= v)) continue;
-        v = glow;
-        on = i;
-        dist = len;
-        inside = len < o.r;
+      for (const { o, i } of near) {
+        const len = Math.hypot(px - o.x, py - o.y);
+        if (len < o.r) [on, dist] = [i, len];
       }
-      if (!inside) {
-        for (let i = 1; i < chain.length; i++) {
-          if (segment(px, py, chain[i - 1]!, chain[i]!) < PITCH * 0.6) v = Math.max(v, 0.8);
-        }
-        if (v < FAINT) continue;
-        for (const c of clears) {
-          const mx = Math.max(c.x - px, px - c.x - c.w, 0);
-          const my = Math.max(c.y - py, py - c.y - c.h, 0);
-          v *= smooth(0, c.fade, Math.hypot(mx, my));
-        }
-        v *= smooth(52, 90, py);
-        if (v < FAINT) continue;
-      }
+      if (on < 0 && !links.some(([a, b]) => segment(px, py, a, b) < PITCH * 0.6)) continue;
       x[n] = px;
       y[n] = py;
-      d[n] = v;
       gate[n] = BAYER[(cy % 8) * 8 + (cx % 8)]! + 0.008;
       orb[n] = on;
       far[n] = dist;
       n++;
     }
   }
-  return { n, x, y, d, gate, orb, len: far, heat: new Float32Array(n) };
+  return { n, x, y, gate, orb, len: far };
 }
 
 function paint(canvas: HTMLCanvasElement, s: Scene, c: Cells, bodies: Body[], light: { x: number; y: number }) {
@@ -241,11 +190,10 @@ function paint(canvas: HTMLCanvasElement, s: Scene, c: Cells, bodies: Body[], li
     const tight = b ? b.s : 0;
     let x = c.x[i]!;
     let y = c.y[i]!;
-    let v = c.d[i]! + c.heat[i]! * WARM * smooth(0, 0.12, c.d[i]!);
+    let v = LINE;
     let half = DOT / 2;
-    const inside = o && b && c.len[i]! < o.r;
     let layer = 0;
-    if (inside) {
+    if (o && b) {
       const lit = isLit(o, x - o.x, y - o.y);
       if (lit) layer = o.current ? 2 : 1;
       v = lit ? shade(o, x - o.x, y - o.y, light, s.dark) : DARK_SIDE * o.density;
@@ -279,15 +227,10 @@ const BREATH = 0.85;
 /** 偏和收共用的弹簧，略过一点就停 */
 const PULL = 130;
 const DRAG = 16;
-/** 收紧 1%，点变密百分之几，圆和它的光晕一样 */
+/** 收紧 1%，点变密百分之几 */
 const PACK = 13;
-/** 划过光晕：多宽、最多变密多少、几秒凉下来 */
-const WAKE = 48;
-const WARM = 0.55;
-const COOL_S = 1.2;
-
 /** 往前走一小段时间。返回还有没有东西在动 */
-function advance(s: Scene, c: Cells, bodies: Body[], dt: number, hand: Hand | null, from: Hand | null): boolean {
+function advance(s: Scene, bodies: Body[], dt: number, hand: Hand | null): boolean {
   let busy = false;
   s.orbs.forEach((o, i) => {
     const b = bodies[i]!;
@@ -307,20 +250,6 @@ function advance(s: Scene, c: Cells, bodies: Body[], dt: number, hand: Hand | nu
     [b.s, b.vs] = spring(b.s, b.vs, to.s, PULL, DRAG, dt);
     busy = true;
   });
-  const cool = Math.exp((-3 * dt) / COOL_S);
-  for (let i = 0; i < c.n; i++) {
-    const was = c.heat[i]!;
-    let h = was * cool;
-    if (hand) {
-      const q = segment(c.x[i]!, c.y[i]!, from ?? hand, hand) / WAKE;
-      if (q < 1) h = Math.max(h, (1 - q * q) ** 2);
-    }
-    // 快凉透了就直接归零，不然会剩一点冻在画面上
-    if (h < 0.02) h = 0;
-    c.heat[i] = h;
-    // 和存进去的比：存的是单精度，直接拿 h 比永远不相等，会一直重画
-    if (c.heat[i] !== was) busy = true;
-  }
   return busy;
 }
 
@@ -391,7 +320,6 @@ function create(canvas: HTMLCanvasElement, root: HTMLElement) {
   let target = "";
   let morph: { pairs: [Orb, Orb][]; to: Scene; at: number } | null = null;
   let hand: Hand | null = null;
-  let from: Hand | null = null;
   /** 放过的是哪一次 */
   let played = -Infinity;
   const light = { ...LIGHT, vx: 0, vy: 0 };
@@ -441,8 +369,7 @@ function create(canvas: HTMLCanvasElement, root: HTMLElement) {
     }
     if (!scene || !cells || document.hidden) return false;
     const turning = turn(dt);
-    const moving = advance(scene, cells, bodies, dt, hand, from);
-    from = hand;
+    const moving = advance(scene, bodies, dt, hand);
     paint(canvas, scene, cells, bodies, light);
     return turning || moving;
   });
@@ -476,9 +403,8 @@ function create(canvas: HTMLCanvasElement, root: HTMLElement) {
     point(e: PointerEvent | null) {
       if (isStill()) return;
       const box = e && root.getBoundingClientRect();
-      hand = e && box ? { x: e.clientX - box.left, y: e.clientY - box.top } : null;
-      from ??= hand;
-      if (!hand) from = null;
+      const scale = box ? box.width / root.offsetWidth || 1 : 1;
+      hand = e && box ? { x: (e.clientX - box.left) / scale, y: (e.clientY - box.top) / scale } : null;
       live.wake();
     },
     /** 画布可能已经空了：丢掉旧的，照现在的样子重画 */

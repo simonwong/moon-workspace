@@ -64,6 +64,7 @@ func menu(desk *Desk, making bool) *mygo.Menu {
 		{Role: mygo.RoleViewMenu, Submenu: view},
 		{Label: "前往", Submenu: []*mygo.MenuItem{
 			item("首页", "", "home"),
+			item("全部任务", "", "tasks"),
 			item("全部项目", "", "all"),
 			item("Mindset", "", "mindset"),
 			item("已结束", "", "ended"),

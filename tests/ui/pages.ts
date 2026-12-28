@@ -20,9 +20,8 @@ async function tour(page: Page, name: string, ok: Check) {
     ok(`${name} ${what} 的字没有撑破${spill && `：${spill}`}`, !spill);
   };
   await look("首页");
-  for (const p of ["全部项目", "Mindset", "已结束", "管理空间"]) {
-    await page.click("更多");
-    await page.click(p);
+  for (const p of ["全部任务", "全部项目", "Mindset", "已结束", "管理空间"]) {
+    await page.go(p);
     await look(p);
   }
   await page.click("搜索");
@@ -40,8 +39,7 @@ async function create(page: Page, ok: Check) {
     await page.at(x, y);
   };
   await page.open();
-  await page.click("更多");
-  await page.click("全部项目");
+  await page.go("全部项目");
   await page.click("新建领域");
   await page.type("试验田");
   ok("建领域时只填名称", !(await page.has("类型：")) && !(await page.has("领域：")));
@@ -106,8 +104,6 @@ async function parallel(page: Page, ok: Check) {
   ok(`做完一件，轮到下一件：${await now()}`, await page.until("document.querySelector('.cols h3').textContent === '先加上结束时的提示音。'"));
   await back();
   await page.click("给自行车打气");
-  const blue = () => page.ev<string>("document.querySelector('.orb.sky').dataset.current");
-  ok("不是最前面那件，任务页的圆不是蓝的", (await blue()) !== "true");
   await page.size(720, 520);
   ok("小窗口的任务页看得到按钮", await page.until("(() => { const r = document.querySelector('.task .answers').getBoundingClientRect(); return r.top > 0 && r.bottom <= innerHeight; })()"));
   await page.shot("示例-任务小窗");
@@ -124,9 +120,11 @@ async function parallel(page: Page, ok: Check) {
   await page.click("优先级：没定");
   await page.click("高");
   await page.click("先做这件");
-  ok("说了先做就变蓝", await page.until("document.querySelector('.orb.sky').dataset.current === 'true'"));
   await back();
   ok(`独立任务也能先做：${await first()}`, (await first()) === "给自行车打气" && (await page.ev("document.querySelector('.advice').textContent.includes('你说过先做它')")));
+  await page.go("全部任务");
+  ok("全部任务里，蓝的也是它，只有这一件", await page.until("[...document.querySelectorAll('.job[data-front] .say')].map((e) => e.textContent).join() === '给自行车打气'"));
+  await page.go("首页");
 }
 
 export async function pages(url: string, ok: Check) {
@@ -136,8 +134,7 @@ export async function pages(url: string, ok: Check) {
     try {
       await tour(page, name, ok);
       if (name === "示例" || name === "很长") {
-        await page.click("更多");
-        await page.click("全部项目");
+        await page.go("全部项目");
         await page.ev("document.querySelector('.cell').click()");
         ok(`${name} 打开了项目页`, await page.until("document.querySelector('.project-head')"));
         await page.shot(`${name}-项目`);

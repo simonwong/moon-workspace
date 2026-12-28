@@ -6,7 +6,7 @@ import { listen } from "../src/domain/listen";
 import { type Op, MAX_CHANGES, type Workbench, MAX_MEMORIES, activityOf, apply, empty, isEnded, isLive, isPaused, memoriesOf, inTurn, isOverdue, nextOf, tasksOf, turnOf, underwayOf, heft } from "../src/domain/model";
 import { diff, fromRows } from "../src/domain/rows";
 import { seed } from "../src/domain/seed";
-import { homeOf, isFolded, reviewOf, todayOf } from "../src/domain/view";
+import { homeOf, isFolded, reviewOf, taskGroups, todayOf } from "../src/domain/view";
 
 const RUNS = Number(process.env.RUNS ?? 500);
 /** 分成几份同时跑：PART=1/3。每条都会跑到，只是在不同的进程里 */
@@ -292,7 +292,7 @@ test("首页每个项目最多一格（有事要问你时，手上要紧的那�
     }
   }), LONG);
 
-test("首页的话一件不漏、不说两遍：每一格要么说到了，要么数在“还有几件”里；最多四件", () =>
+test("首页的话不说两遍，最多四件；没说到的都在全部任务里：没结束的任务恰好一次", () =>
   prop((_p, wb, _op, now) => {
     const at = new Date(now);
     for (const s of Object.values(wb.spaces)) {
@@ -303,7 +303,12 @@ test("首页的话一件不漏、不说两遍：每一格要么说到了，要�
       expect(new Set(said.map((x) => x.id)).size).toBe(said.length);
       expect(said.length).toBeLessThanOrEqual(4);
       for (const x of said) expect(x.state).toBe("open");
-      expect(lines.filter((l) => !l.ask && said.includes(l.task!)).length + t.asks.length + (t.ask ? 1 : 0) + t.more).toBe(lines.length);
+      const listed = taskGroups(wb, s, at);
+      const live = Object.values(wb.tasks).filter((x) => x.spaceId === s.id && isLive(x));
+      expect(listed.flatMap((g) => g.tasks.map((x) => x.id)).sort()).toEqual(live.map((x) => x.id).sort());
+      // 组名说的就是组里每一件的样子
+      for (const g of listed) for (const x of g.tasks) expect(g.id).toBe(isPaused(wb.projects[x.projectId ?? ""]) ? "paused" : isFolded(wb, x, at) ? "folded" : x.state);
+      for (const x of said) expect(listed[0]!.tasks).toContain(x);
       // 正在问你的，不再劝你去做
       for (const l of lines) if (l.ask && l.task) expect(said).not.toContain(l.task);
       expect(t.mood === 0).toBe(!h.hero);

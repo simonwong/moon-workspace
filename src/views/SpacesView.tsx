@@ -15,7 +15,7 @@ export function SpacesView({ wb, run }: { wb: Workbench; run: Run }) {
 
   return (
     <section className="scene" data-layout="spaces">
-      <h1 className="sr">管理空间</h1>
+      <header className="page-head"><h1>管理空间</h1></header>
       <ul className="spaces">
         {spaces.map((s, i) => {
           const others = spaces.filter((x) => x.id !== s.id);

@@ -35,19 +35,20 @@ const server = await preview({ build: { outDir: dist }, preview: { port: 0, stri
 const url = server.resolvedUrls!.local[0]!;
 
 type Step = [name: string, go: (p: Page) => Promise<unknown>, wait?: number];
-const menu = (item: string): Step => [`到${item}`, async (p) => { await p.click("更多"); await p.click(item); }];
+const menu = (item: string): Step => [`到${item}`, (p) => p.go(item)];
 const hover = (what: string, selector: string): Step => [`悬停${what}`, (p) => p.ev<[number, number]>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, Math.min(r.y + r.height / 2, innerHeight - 40)]; })()`).then(([x, y]) => p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }))];
 const press = (name: string): Step => [`点${name}`, (p) => p.click(name)];
 const esc: Step = ["Esc", (p) => p.esc()];
 const flows: Record<string, Step[]> = {
-  首页: [["搜索", (p) => p.click("搜索")], ["打字", (p) => p.type("项目")], esc, esc, ["换空间", (p) => p.click("工作")], ["换回来", (p) => p.click("个人")], press("更多"), esc],
+  首页: [["搜索", (p) => p.click("搜索")], ["打字", (p) => p.type("项目")], esc, esc, ["换空间", (p) => p.click("工作")], ["换回来", (p) => p.click("个人")], ["点月亮", (p) => p.moon()], ["再点月亮", (p) => p.moon()]],
   回答: [["回答第一件", (p) => p.key("1", 49)], ["撤销", (p) => p.cmd("z")]],
+  任务: [menu("全部任务"), hover("一件任务", ".job"), ["收起一组", (p) => p.press("document.querySelector('.band')", "一组")], ["打开一件", (p) => p.ev("document.querySelector('.job').click()")], ["返回", (p) => p.click("返回")], menu("全部项目"), menu("首页")],
   全部: [menu("全部项目"), hover("一个项目", ".cell"), press("新建领域"), ["填满领域名", (p) => p.type("一二三四五六七八九十甲乙")], esc, press("新建项目"), press("类型："), esc, esc],
   项目: [["打开项目", (p) => p.click("番茄钟")], press("看原话"), press("更多操作"), esc],
   其他: [menu("已结束"), menu("管理空间"), ["打开空间的菜单", (p) => p.click("工作的更多操作")], ["改名", (p) => p.ev("[...document.querySelectorAll('.menu button')].find((b) => b.textContent === '改名').click()")], esc],
-  难: [menu("全部项目"), ["打开项目", (p) => p.ev("document.querySelector('.cell').click()")], ["改目标", (p) => p.click("目标，点按修改")], ["不改了", (p) => p.esc()]],
-  设置: [["马上打开设置", async (p) => { await p.click("更多"); await p.click("设置"); }, 2500], ["填错密钥", async (p) => { await p.ev("document.querySelector('.new-space input').focus()"); await p.type("bad"); await p.enter(); }, 1800], ["改对", async (p) => { await p.ev("document.querySelector('.new-space input').select()"); await p.type("good"); await p.enter(); }, 2600]],
-  外面: [["打开设置", async (p) => { await p.click("更多"); await p.click("设置"); }, 2500], press("agy"), press("Codex"), press("复制"), press("Claude Code")],
+  难: [menu("全部项目"), ["打开项目", (p) => p.ev("document.querySelector('.cell').click()")], ["改目标", (p) => p.click("目标：")], ["不改了", (p) => p.esc()]],
+  设置: [["马上打开设置", (p) => p.go("设置"), 2500], ["填错密钥", async (p) => { await p.ev("document.querySelector('.new-space input').focus()"); await p.type("bad"); await p.enter(); }, 1800], ["改对", async (p) => { await p.ev("document.querySelector('.new-space input').select()"); await p.type("good"); await p.enter(); }, 2600]],
+  外面: [["打开设置", (p) => p.go("设置"), 2500], press("agy"), press("Codex"), press("复制"), press("Claude Code")],
   回话: [["打开", (p) => p.click("对话")], ["问一句", (p) => p.say("先做哪件"), 5000]],
   对话: [["打开", (p) => p.click("对话")], ["说一句", (p) => p.say("番茄钟 要加一个雪天的场景")], ["再说一句", (p) => p.say("番茄钟 又写完了一段，这句话写得长一点，看看两行的时候会怎么样，前面的会不会跳")], ["写两行", (p) => p.type("第一行\n第二行\n第三行")], ["收起", (p) => p.esc()]],
 };

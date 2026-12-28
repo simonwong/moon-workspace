@@ -76,9 +76,10 @@ export async function browser(url: string, { dark = false, data, still = false }
      * 用真的鼠标点。等它停稳、那个位置也露出来了再点：菜单还在长的时候，没长到的地方点下去算点在外面。
      * 一直被盖住就照样点下去，和人一样点不到。
      */
-    async click(name: string) {
-      if (!(await until(button(name)))) throw new Error(`没有「${name}」这个按钮`);
-      const spot = () => ev<{ x: number; y: number; bare: boolean } | null>(`(() => { const e = ${button(name)}; if (!e) return null; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return { x, y, bare: e.contains(document.elementFromPoint(x, y)) }; })()`);
+    click: (name: string) => page.press(button(name), name),
+    async press(what: string, name = what) {
+      if (!(await until(what))) throw new Error(`没有「${name}」这个按钮`);
+      const spot = () => ev<{ x: number; y: number; bare: boolean } | null>(`(() => { const e = ${what}; if (!e) return null; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return { x, y, bare: e.contains(document.elementFromPoint(x, y)) }; })()`);
       let last = await spot();
       for (let i = 0; i < 40; i++) {
         await Bun.sleep(30);
@@ -89,6 +90,14 @@ export async function browser(url: string, { dark = false, data, still = false }
       }
       if (!last) throw new Error(`「${name}」点之前不见了`);
       await page.at(last.x, last.y);
+    },
+    /** 点月亮。首页点了到全部任务，别处点了回首页 */
+    moon: () => page.press("document.querySelector('.moon')", "月亮"),
+    /** 去侧边栏里的一页。首页没有侧边栏，先点月亮叫出来 */
+    async go(name: string) {
+      const side = "document.querySelector('.side[data-open=true]')";
+      for (let i = 0; i < 2 && !(await ev(`!!${side}`)); i++) await page.moon();
+      await page.press(`${side}?.querySelector('[title="${name}"]')`, name);
     },
     has: (name: string) => ev<boolean>(`!!${button(name)}`),
     async key(key: string, code: number, modifiers = 0) {

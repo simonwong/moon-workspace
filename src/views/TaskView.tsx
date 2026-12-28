@@ -2,14 +2,13 @@ import { ArrowUpToLine, Ellipsis, FolderInput, FolderMinus } from "lucide-react"
 import { useState } from "react";
 import { dayText, daysBetween, parseWhen, toDay } from "../domain/dates";
 import { KINDS } from "../domain/lifecycle";
-import { type Op, type Priority, type Project, type Task, type TaskState, type Workbench, isEnded, isLive, nextOf } from "../domain/model";
-import { deadline, entriesOf, homeOf, isFolded, isFront, quietDays, skipLabel, spacesOf } from "../domain/view";
+import { type Op, type Priority, type Project, type Task, type TaskState, type Workbench, isEnded, isLive } from "../domain/model";
+import { deadline, entriesOf, isFolded, isFront, quietDays, skipLabel, spacesOf } from "../domain/view";
 import { Button, IconButton, Menu, type MenuItem, Select } from "../ui/controls";
-import { DotField } from "../ui/DotField";
 import { Editable } from "../ui/Editable";
 import { STATE_MARKS } from "../ui/marks";
 import { Segmented } from "../ui/Segmented";
-import { type Open, type Run, Entries, LEVELS, Orb } from "./shared";
+import { type Open, type Run, Entries, LEVELS } from "./shared";
 
 const STATE: Record<TaskState, string> = { candidate: "候选", proposed: "提议", open: "进行中", waiting: "等待中", done: "已完成", declined: "已跳过", dropped: "已放弃" };
 const state = (id: TaskState) => [id, STATE[id], STATE_MARKS[id]] as const;
@@ -47,9 +46,7 @@ export function TaskView({ wb, t, now, run, open }: { wb: Workbench; t: Task; no
   ];
   return (
     <section className="scene" data-layout="task">
-      <DotField />
-      <Orb id={t.id} density={live ? 0.3 : 0.06} current={t.state === "open" && (p ? nextOf(wb, p.id, toDay(now)) : homeOf(wb, wb.spaces[t.spaceId]!, now).hero?.task)?.id === t.id} className="sky" />
-      <div className="task" data-clear="24" data-band>
+      <div className="task">
         <p className="source">
           {p ? <button type="button" className="pick" onClick={() => open("project", p.id)}>{p.name}</button> : "独立任务"}
           {folded && <span>已收起，{quietDays(wb, t, now)} 天没动静</span>}

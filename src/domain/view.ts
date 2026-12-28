@@ -312,8 +312,6 @@ export interface Today {
   spare: Task[];
   /** 另外要你定的 */
   asks: Line[];
-  /** 上面都没提到的 */
-  more: number;
 }
 
 /** 首页要说的话。先后照 homeOf，这里只定哪几件放在一句里说 */
@@ -349,9 +347,8 @@ export function todayOf(wb: Workbench, space: Space, now: Date): Today {
   const tip = head ? tipOf(wb, head, today) : "";
   const level = heft(wb, head);
   const by = tip || (/早$|先记下/.test(why) ? (level > 0 ? `${head?.priority ? "你" : "项目"}标了${level > 1 ? "紧急" : "高"}` : "") : why);
-  const said = new Set([...first, ...then, ...spare].map((t) => t.id));
   // AI 说了为什么是它，就不再抄一遍当初写的理由
-  return { mood, line, ask, first, forced: first.length > 1 && first.slice(1).every(must), why: head ? reasons(by, tip ? { ...head, why: undefined } : head, now) : "", then, spare, asks, more: lines.filter((l) => l !== ask && !asks.includes(l) && !said.has(l.task?.id ?? "")).length };
+  return { mood, line, ask, first, forced: first.length > 1 && first.slice(1).every(must), why: head ? reasons(by, tip ? { ...head, why: undefined } : head, now) : "", then, spare, asks };
 }
 
 /** 只数今天真要顾的：到期的、标了紧急的各算一件，明天到期的、该回访的各算半件。手上开着多少件不算忙 */
@@ -385,16 +382,11 @@ export const isFront = (wb: Workbench, t: Task, now: Date) => turnOf(wb, t.space
 
 export interface AllView {
   groups: { id: string | null; name: string; projects: Project[] }[];
-  tasks: Task[];
-  candidates: Task[];
-  folded: Task[];
   paused: Project[];
 }
-/** 一个空间里的全部，按领域分组，一样不漏 */
-export function allOf(wb: Workbench, space: Space, now: Date): AllView {
-  const ids = orderedIn(wb, space.id);
-  const projects = ids.flatMap((id) => wb.projects[id] ?? []);
-  const loose = ids.flatMap((id) => wb.tasks[id] ?? []).sort((a, b) => weight(b) - weight(a));
+/** 一个空间里没结束的项目，按领域分组，一个不漏 */
+export function allOf(wb: Workbench, space: Space): AllView {
+  const projects = orderedIn(wb, space.id).flatMap((id) => wb.projects[id] ?? []);
   const going = projects.filter((p) => !isPaused(p));
   const areas = areasOf(wb, space.id);
   return {
@@ -402,11 +394,27 @@ export function allOf(wb: Workbench, space: Space, now: Date): AllView {
       ...areas.map((a) => ({ id: a.id, name: a.name, projects: going.filter((p) => p.areaId === a.id) })),
       { id: null, name: areas.length ? "未分领域" : "项目", projects: going.filter((p) => !p.areaId) },
     ].filter((g) => g.id || g.projects.length),
-    tasks: loose.filter((t) => t.state !== "candidate" && !isFolded(wb, t, now)),
-    candidates: loose.filter((t) => t.state === "candidate"),
-    folded: loose.filter((t) => isFolded(wb, t, now)),
     paused: projects.filter(isPaused),
   };
+}
+
+export interface TaskGroup { id: "open" | "proposed" | "waiting" | "candidate" | "folded" | "paused"; name: string; tasks: Task[] }
+/** 一个空间里没结束的任务，每件恰好在一组里。手上的照先后，在等的照回访的日子，候选照打算什么时候做 */
+export function taskGroups(wb: Workbench, space: Space, now: Date): TaskGroup[] {
+  const today = toDay(now);
+  const held = (t: Task) => isPaused(wb.projects[t.projectId ?? ""]);
+  const rest = Object.values(wb.tasks).filter((t) => t.spaceId === space.id && isLive(t) && !held(t));
+  const state = (id: Task["state"]) => rest.filter((t) => t.state === id).sort(byPlan(today));
+  const turn = turnOf(wb, space.id, today);
+  const groups: TaskGroup[] = [
+    { id: "open", name: "进行中", tasks: turn.filter((t) => !isFolded(wb, t, now)) },
+    { id: "proposed", name: "提议", tasks: state("proposed") },
+    { id: "waiting", name: "在等", tasks: rest.filter((t) => t.state === "waiting").sort((a, b) => a.wait!.until.localeCompare(b.wait!.until) || byAge(a, b)) },
+    { id: "candidate", name: "候选", tasks: state("candidate") },
+    { id: "folded", name: "已收起", tasks: turn.filter((t) => isFolded(wb, t, now)) },
+    { id: "paused", name: "项目已暂停", tasks: orderedIn(wb, space.id).flatMap((id) => (isPaused(wb.projects[id]) ? tasksOf(wb, id).filter(isLive).sort(byPlan(today)) : [])) },
+  ];
+  return groups.filter((g) => g.tasks.length);
 }
 export const areasOf = (wb: Workbench, spaceId: string) => Object.values(wb.areas).filter((a) => a.spaceId === spaceId).sort(byAge);
 export const spacesOf = (wb: Workbench) => Object.values(wb.spaces).sort((a, b) => a.pos - b.pos);
@@ -433,9 +441,6 @@ export function sinceOf(p: Project, now: Date): string {
   const review = reviewDay(p);
   return review ? `${dayText(review, now)}回访` : p.visits.at(-1)?.note ?? `${dayText(dayOf(p.since), now)}起`;
 }
-
-/** 圆点的疏密：越密，越有动静 */
-export const DENSITY: Record<Activity, number> = { doing: 1, deciding: 0.5, waiting: 0.3, paused: 0.06, ended: 0.06 };
 
 /** 状态之外，手上眼下有没有在动 */
 export const ACTIVITY: Record<Activity, string> = { doing: "推进中", waiting: "等待中", deciding: "待决定", paused: "已暂停", ended: "已结束" };
