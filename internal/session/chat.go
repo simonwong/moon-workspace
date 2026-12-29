@@ -8,7 +8,7 @@ import (
 	"moon-workspace/internal/gemini"
 )
 
-// 对话面板：开关、草稿、眼睛的样子、最后一句底下的按钮。
+// 对话面板：开关、草稿、小猫的样子、最后一句底下的按钮。
 
 // OpenChat 开、关对话面板。
 func (s *Session) OpenChat(on bool) {
@@ -66,7 +66,7 @@ func (s *Session) Dreaming() bool {
 	return st.busy != "" || st.ready != nil || s.AI().Squeezing != ""
 }
 
-// Mood 是眼睛该是什么样子。
+// Mood 是右下角的小猫该是什么样子。
 type Mood string
 
 const (

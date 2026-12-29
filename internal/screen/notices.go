@@ -36,12 +36,12 @@ func (v *view) noticeActions(n *session.Notice, look s.Attr, after func()) {
 	}
 }
 
-// notices 是工作台在页面上说的话：眼睛旁边，每页同一个位置，往左往上长。
-// 刚做的事，说完自己收回眼睛里；要人处理的一直留着，两样都有就叠起来。
+// notices 是工作台在页面上说的话：小猫旁边，每页同一个位置，往左往上长。
+// 刚做的事，说完自己收回小猫那里；要人处理的一直留着，两样都有就叠起来。
 func (v *view) notices() {
 	ui.Column().Style(
-		s.Position(s.Absolute), s.Right(chatEdge+64+12), s.Bottom(chatEdge+(controlXL-controlLG)/2),
-		s.MaxWidth(func() float32 { return min(480, v.w()-124) }), s.Align(s.End), s.Gap(8),
+		s.Position(s.Absolute), s.Right(chatEdge+catWide+12), s.Bottom(chatEdge+(catTall-controlLG)/2),
+		s.MaxWidth(func() float32 { return min(480, v.w()-2*chatEdge-catWide-12) }), s.Align(s.End), s.Gap(8),
 	).Children(func() {
 		ui.DynamicOn(func() *session.Notice {
 			if n := v.s.Last.Get(); n != nil && !n.Spoken {

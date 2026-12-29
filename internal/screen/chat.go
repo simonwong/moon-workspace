@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// chatEdge 是眼睛离窗口右边和底边多远
+	// chatEdge 是小猫离窗口右边和底边多远
 	chatEdge = 24
 	// gapTime：隔了这么久，再说就写上时间
 	gapTime = time.Hour
@@ -30,11 +30,11 @@ var (
 	grow = s.Of(s.Grow(1), s.Shrink(1), s.MinHeight(0))
 )
 
-// chat 是右下角常驻的一双眼睛，点开在它上方展开对话。只占内容需要的高度，不挤动页面；点外面就收起。
+// chat 是右下角常驻的一只小猫，点开在它上方展开对话。只占内容需要的高度，不挤动页面；点外面就收起。
 // 没发出去的字存在 session 里，收起来也不会丢。
 func (v *view) chat() {
 	open := v.s.Chat.Get
-	ui.Box().Style(s.Position(s.Absolute), s.Right(chatEdge), s.Bottom(chatEdge), s.Size(64, controlXL)).Children(func() {
+	ui.Box().Style(s.Position(s.Absolute), s.Right(chatEdge), s.Bottom(chatEdge), s.Size(catWide, catTall)).Children(func() {
 		// 底下淡淡垫一层底色，字和点滚到这里就让开
 		ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Insets(-chatEdge)).Draw(func(p *ui.Painter, r ui.Rect) {
 			clear := s.LightDark(s.Hex("#fafafb00"), s.Hex("#17181b00"))
@@ -45,7 +45,7 @@ func (v *view) chat() {
 		})
 		ui.Show(open, v.chatPanel)
 		b := ui.ButtonBase()
-		v.eye = b
+		v.cat = b
 		b.Label(func() string {
 			if open() {
 				return "关闭对话"
@@ -57,9 +57,9 @@ func (v *view) chat() {
 			}
 			return says[v.s.Mood()] + " ⌘N"
 		}).Expanded(open).OnClick(func() { v.s.OpenChat(!v.s.Chat.Peek()) }).
-			Style(s.Size(64, controlXL), s.Radius(radiusControl), pressable, sink).
+			Style(s.Size(catWide, catTall), s.Radius(radiusControl), pressable, sink).
 			Children(func() {
-				v.eyes(b, func() session.Mood {
+				v.kitten(b, func() session.Mood {
 					if open() {
 						return openMood
 					}
@@ -79,10 +79,10 @@ func (v *view) chatPanel() {
 		sheet bool
 	}
 	ui.Column().Role(ui.RoleDialog).Label("对话").Style(
-		s.Position(s.Absolute), s.Right(0), s.Bottom(controlXL+12), s.Gap(12), s.Padding(8), s.Overflow(s.Clip),
+		s.Position(s.Absolute), s.Right(0), s.Bottom(catTall+12), s.Gap(12), s.Padding(8), s.Overflow(s.Clip),
 		s.Width(func() float32 { return min(360, v.w()-2*chatEdge) }), s.MaxHeight(func() float32 { return min(560, v.h()-152) }),
 		s.Radius(radiusPanel), s.Background(bgRaised), s.Shadow(rim, shine, lift, float), s.Align(s.Stretch),
-		// 从眼睛那里长出来。多了一句，从眼前的高度长过去
+		// 从小猫那里长出来。多了一句，从眼前的高度长过去
 		s.Origin(.91, 1.08), s.Enter(s.Opacity(0), s.Scale(.9)), s.Exit(s.Opacity(0), s.Scale(.9)),
 		ui.Animate(&ui.Transition{Opacity: true, Pose: true, Height: true, Animation: timing(riseFor, 0), ExitDuration: fadeFor}),
 	).Children(func() {

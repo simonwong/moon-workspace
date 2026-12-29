@@ -289,7 +289,7 @@ func (v *view) cellTall(l *domain.Line, width float32) float32 {
 	return h + v.answersTall(l.Ask.Answers, true, width)
 }
 
-// fits 量一屏放得下多少。放不下、或者会被眼睛盖住的格整行收起来；连一格都放不下，就从最后说的那件收起，
+// fits 量一屏放得下多少。放不下、或者会被小猫盖住的格整行收起来；连一格都放不下，就从最后说的那件收起，
 // 要你定的更要紧。收起来的都在全部任务里。
 func (v *view) fits(d domain.Day) fit {
 	f := fit{len(d.Then), len(d.Spare), len(d.Asks), v.cols()}
@@ -328,9 +328,9 @@ func (v *view) fits(d domain.Day) fit {
 			for j, l := range row {
 				h := v.cellTall(l, col)
 				tall = max(tall, h)
-				// 首页不滚动，被眼睛盖住就再也看不到
+				// 首页不滚动，被小猫盖住就再也看不到
 				right := v.w()*.0625 + float32(j)*(col+32) + col
-				if y+h > low || right > v.w()-24-64 && y+h > v.h()-24-controlXL {
+				if y+h > low || right > v.w()-chatEdge-catWide && y+h > v.h()-chatEdge-catTall {
 					return i
 				}
 			}

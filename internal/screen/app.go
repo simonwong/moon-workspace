@@ -22,9 +22,9 @@ type view struct {
 	scroll *ui.Signal[*ui.ScrollState]
 	// keys 是这一页登记的键：数字对应第几个按钮，p 改优先级，s 改状态
 	keys map[string]*func()
-	// eye 是右下角那双眼睛
-	eye ui.Element
-	// eyesOn 是要看着指针的，见 eyes.go
+	// cat 是右下角那只小猫
+	cat ui.Element
+	// eyesOn 是要看着指针的，见 cat.go
 	eyesOn []func(x, y float64, in bool)
 }
 
@@ -175,9 +175,9 @@ func (v *view) shortcuts() {
 			}
 			return false
 		})
-		// 用键盘收起的，焦点还给眼睛
+		// 用键盘收起的，焦点还给小猫
 		if talking && !v.s.Chat.Peek() {
-			v.eye.Focus(quietly)
+			v.cat.Focus(quietly)
 		}
 	})
 }

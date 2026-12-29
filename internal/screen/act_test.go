@@ -98,13 +98,13 @@ func calls(changes string) string {
 
 const two = `[{"do":"add_task","say":"买牛奶"},{"do":"add_task","say":"买面包"}]`
 
-// eyes 是眼睛现在叫什么
-func (g *stage) eyes() string { return says[g.s().Mood()] }
+// cat 是小猫现在叫什么
+func (g *stage) cat() string { return says[g.s().Mood()] }
 
 func TestTalk(t *testing.T) {
 	g := open(t, setup{})
 	g.tap("对话，没接 AI")
-	g.ok("点眼睛打开", g.s().Chat.Peek())
+	g.ok("点小猫打开", g.s().Chat.Peek())
 	g.ok("光标直接在输入框", g.writing())
 	g.say("番茄钟 要加一个雪天的场景")
 	g.ok("回了话", g.has("撤销"))
@@ -128,7 +128,7 @@ func TestTalk(t *testing.T) {
 	g.ok("正在打字时 ⌘Z 不碰工作台", g.s().Bench.Peek() == was)
 	g.esc()
 	g.ok("Esc 收起", !g.s().Chat.Peek())
-	g.ok("焦点回到眼睛："+g.focus(), g.focused("对话，没接 AI"))
+	g.ok("焦点回到小猫："+g.focus(), g.focused("对话，没接 AI"))
 
 	g.s().Open(session.Project, g.find("番茄钟"))
 	g.rest()
@@ -222,7 +222,7 @@ func TestTalkAI(t *testing.T) {
 	g.enter()
 	g.ok("正在答，发送换成停止", g.has("停止") && g.has("正在回答"))
 	g.tap("工作")
-	g.tap(g.eyes())
+	g.tap(g.cat())
 	g.ok("那边还在答，这里说一声", g.has("「个人」还在回答"))
 	g.write("这边的事")
 	g.enter()
@@ -272,9 +272,9 @@ func live(g *stage) (out []string) {
 
 func TestDrafts(t *testing.T) {
 	g := open(t, setup{})
-	const eye = "对话，没接 AI"
-	to := func(space string) { g.esc(); g.tap(space); g.tap(eye) }
-	g.tap(eye)
+	const cat = "对话，没接 AI"
+	to := func(space string) { g.esc(); g.tap(space); g.tap(cat) }
+	g.tap(cat)
 	g.write("周末去看展")
 	to("工作")
 	g.ok("换到没写过的空间，框是空的", g.draft() == "" && !g.has("周末去看展"))
@@ -437,8 +437,8 @@ func TestBack(t *testing.T) {
 	g.key(0, ui.Key1)
 	g.ok("有提示", g.has("撤销"))
 	g.shot("操作-提示")
-	n, eye := g.box("撤销"), g.box("对话，没接 AI")
-	g.ok("提示在眼睛旁边，同一排", eye.X-n.X-n.W < 24 && abs(n.Y+n.H/2-eye.Y-eye.H/2) < 2)
+	n, cat := g.box("撤销"), g.box("对话，没接 AI")
+	g.ok("提示在小猫旁边，同一排", cat.X-n.X-n.W < 24 && abs(n.Y+n.H/2-cat.Y-cat.H/2) < 2)
 	_ = g.tt.Hover("撤销")
 	g.wait(7 * time.Second)
 	g.ok("指着提示，它不收", g.has("撤销"))

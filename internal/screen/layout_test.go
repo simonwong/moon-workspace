@@ -63,7 +63,7 @@ func TestHard(t *testing.T) {
 	}
 }
 
-// TestOneScreen：首页正好一屏，看得见的都是整个的，也没有被眼睛盖住的。
+// TestOneScreen：首页正好一屏，看得见的都是整个的，也没有被小猫盖住的。
 func TestOneScreen(t *testing.T) {
 	for _, set := range sets {
 		for _, space := range []string{"", "跳过提议"} {
@@ -83,7 +83,7 @@ func TestOneScreen(t *testing.T) {
 				g.tt.Resize(at[0], at[1])
 				g.rest()
 				where := fmt.Sprintf("%s%s %v×%v", set.name, space, at[0], at[1])
-				eye := g.box(g.eyes())
+				eye := g.box(g.cat())
 				d := g.s().Bench.Peek().DayIn(g.s().Space(), g.s().Now.Peek())
 				seen := 0
 				for _, a := range g.tt.AccessAll() {
@@ -95,7 +95,7 @@ func TestOneScreen(t *testing.T) {
 						t.Errorf("%s：%s 压到底边 %v", where, a.Name, r)
 					}
 					if r.X+r.W > eye.X && r.Y+r.H > eye.Y {
-						t.Errorf("%s：%s 被眼睛盖住 %v", where, a.Name, r)
+						t.Errorf("%s：%s 被小猫盖住 %v", where, a.Name, r)
 					}
 				}
 				for _, l := range d.Asks {
