@@ -15,7 +15,7 @@ import (
 )
 
 var catMoods = []session.Mood{
-	session.MoodRest, alertMood, petMood, session.MoodThink, session.MoodWrite, session.MoodWork,
+	session.MoodRest, seeMood, alertMood, petMood, session.MoodThink, session.MoodWrite, session.MoodWork,
 	session.MoodDream, session.MoodAsk, session.MoodNews, session.MoodFailed, session.MoodOff, openMood,
 }
 
@@ -72,7 +72,7 @@ func TestCatBlink(t *testing.T) {
 	}
 }
 
-// TestCatMinds：靠近就看过来，摸到就眯眼，走远了接着打盹；停下来以后不再画。
+// TestCatMinds：远远就看过来，靠近就笑，摸到就眯眼，走远了接着打盹；停下来以后不再画。
 func TestCatMinds(t *testing.T) {
 	g := open(t, setup{ai: true})
 	at := g.box("对话")
@@ -98,18 +98,24 @@ func TestCatMinds(t *testing.T) {
 		return true
 	}
 	far := look("平时")
+	g.tt.MoveTo(ui.Point{X: at.X - 250, Y: y})
+	seen := look("远远看见")
 	g.tt.MoveTo(ui.Point{X: at.X - 60, Y: y})
 	left := look("靠近")
 	g.tt.MoveTo(ui.Point{X: x, Y: at.Y - 60})
 	up := look("上面")
 	g.tt.MoveTo(ui.Point{X: x, Y: y})
 	pet := look("摸到")
+	g.tt.MoveTo(ui.Point{X: at.X - 330, Y: y})
+	if !same(look("退到边上"), seen) {
+		t.Error("还没走远就不看了")
+	}
 	g.tt.MoveTo(ui.Point{X: 300, Y: 300})
 	back := look("走远")
 	for _, p := range []struct {
 		name string
 		a, b image.Image
-	}{{"靠近没睁眼", far, left}, {"没看上面", left, up}, {"摸到没眯眼", up, pet}} {
+	}{{"远远的没睁眼", far, seen}, {"靠近没笑", seen, left}, {"没看上面", left, up}, {"摸到没眯眼", up, pet}} {
 		if same(p.a, p.b) {
 			t.Error(p.name)
 		}

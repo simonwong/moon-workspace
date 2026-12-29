@@ -10,7 +10,7 @@ import (
 )
 
 // 对话入口：一只点阵的小猫，说明 AI 在做什么。
-// 平时闭着眼坐着不动；指针靠近就睁眼看过来，尾巴摇两下；摸到它就眯起眼。换姿势都藏在一次眨眼里。画面不变就不画。
+// 平时闭着眼坐着不动；指针过来，远远地就睁眼看着；再近就笑，尾巴摇两下；摸到它就眯起眼。换姿势都藏在一次眨眼里。画面不变就不画。
 
 const (
 	catCols, catRows = 24, 16
@@ -25,12 +25,14 @@ const (
 	thinkMS, writeMS, workMS, sortMS = 520.0, 140.0, 110.0, 520.0
 	// 尾巴一下多久，靠近时摇几下就停
 	tailMS, tailTurns = 220.0, 4
-	// 指针进到多近才看，走多远才不看
-	catNear, catAway = 96.0, 128.0
+	// 指针进到多近才睁眼看，走多远才不看；再近到多少才笑，退到多少才收
+	catSee, catLose  = 300.0, 340.0
+	catNear, catAway = 110.0, 140.0
 )
 
-// 下面三种不是 AI 的状态：有人靠近或者旁边正说着一句；指针就在它身上；面板开着
+// 下面四种不是 AI 的状态：远远看见人；有人靠近或者旁边正说着一句；指针就在它身上；面板开着
 const (
+	seeMood   session.Mood = "see"
 	alertMood session.Mood = "alert"
 	petMood   session.Mood = "pet"
 	openMood  session.Mood = "open"
@@ -214,6 +216,9 @@ func catPose(p session.Mood, at look, t float64, lid int) (g catPic, next float6
 		at = look{}
 		eyes(catLids[2], catLids[2])
 		mouth(small)
+	case seeMood:
+		open()
+		mouth(small)
 	case alertMood:
 		open()
 		mouth(catSmile...)
@@ -354,12 +359,12 @@ type cat struct {
 	v    *view
 	el   ui.Element
 	base session.Mood
-	// near 是指针靠近了，over 是就在它身上，tell 是左边正说着一句，focus 是键盘走到了按钮上
-	near, over, tell, focus bool
-	from, to                session.Mood
-	at                      time.Time
-	was                     float64
-	look                    look
+	// see 是远远看见指针，near 是靠近了，over 是就在它身上，tell 是左边正说着一句，focus 是键盘走到了按钮上
+	see, near, over, tell, focus bool
+	from, to                     session.Mood
+	at                           time.Time
+	was                          float64
+	look                         look
 }
 
 // kitten 画在按钮里。指针和键盘焦点都从那个按钮上看。
@@ -372,7 +377,7 @@ func (v *view) kitten(button ui.Element, mood func() session.Mood, telling func(
 	}
 	ui.Watch(func() state { return state{mood(), telling(), button.FocusVisible()} }, func(now, _ state) {
 		e.base, e.tell, e.focus = now.mood, now.telling, now.keys
-		if !e.near || !e.minds() {
+		if !e.see || !e.minds() {
 			e.rest()
 		}
 		e.change()
@@ -392,6 +397,8 @@ func (e *cat) change() {
 			want = petMood
 		case e.near || e.focus || e.tell:
 			want = alertMood
+		case e.see:
+			want = seeMood
 		}
 	}
 	if want == e.to {
@@ -434,12 +441,15 @@ func (e *cat) point(b ui.Rect, x, y float64, in bool) {
 	if in {
 		gap = math.Hypot(max(l-x, 0, x-l-w), max(t-y, 0, y-t-h))
 	}
-	reach := catNear
-	if e.near {
-		reach = catAway
+	// 进来和离开隔开一段，停在边上不会来回变
+	within := func(was bool, in, out float64) bool {
+		if was {
+			return gap < out
+		}
+		return gap < in
 	}
-	e.near, e.over = gap < reach, gap == 0
-	if e.near && e.minds() {
+	e.see, e.near, e.over = within(e.see, catSee, catLose), within(e.near, catNear, catAway), gap == 0
+	if e.see && e.minds() {
 		// 从脸的正中看出去，分八个方向，指针小幅移动时不用重画
 		dx, dy := x-l-(catLeft+9)*catPitch, y-t-6*catPitch
 		far := math.Hypot(dx, dy)
