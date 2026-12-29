@@ -42,7 +42,7 @@ func TestRestoreAlwaysKeepsCurrent(t *testing.T) {
 	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
 	s.now = func() time.Time { return day }
 	rev := mustSave(t, s, 0, []Row{{"tasks", "x1", "1"}}, nil)
-	rev = mustSave(t, s, rev, []Row{{"tasks", "x1", "2"}}, nil)
+	mustSave(t, s, rev, []Row{{"tasks", "x1", "2"}}, nil)
 	first, err := s.Restore("2026-12-01.json")
 	if err != nil {
 		t.Fatal(err)
@@ -344,5 +344,26 @@ func TestSaysWhenDailyBackupFails(t *testing.T) {
 	mustSave(t, s, rev, []Row{{"tasks", "x1", "3"}}, nil)
 	if why := s.BackupTrouble(); why != "" {
 		t.Fatal(why)
+	}
+}
+
+// 备份文件夹读不了：说出来，不能一直试下去，那时还拿着锁
+func TestKeepsakeGivesUp(t *testing.T) {
+	t.Parallel()
+	s, _ := newService(t)
+	mustSave(t, s, 0, []Row{{"tasks", "x1", "1"}}, nil)
+	os.RemoveAll(s.backups())
+	if err := os.WriteFile(s.backups(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := s.keepsake("", []Row{{"tasks", "x1", "1"}}); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("没留成，却没有说")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("还在试")
 	}
 }

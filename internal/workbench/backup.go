@@ -42,10 +42,14 @@ type Backup struct {
 
 func (s *Service) backups() string { return filepath.Join(filepath.Dir(s.path), "backups") }
 
+func (s *Service) todays() string {
+	return filepath.Join(s.backups(), s.now().Format(time.DateOnly)+".json")
+}
+
 // today 留下今天的第一份，已经有了就不动。调用时要拿着 s.mu。
 // 留不成不耽误存数据，原因记下来，设置里看得到。
 func (s *Service) today(rev int64, rows []Row) {
-	path := filepath.Join(s.backups(), s.now().Format(time.DateOnly)+".json")
+	path := s.todays()
 	if rev == 0 || path == s.kept {
 		return
 	}
@@ -72,10 +76,14 @@ func (s *Service) keepsake(prefix string, rows []Row) (string, error) {
 	for {
 		name := prefix + at.Format(clockFormat) + ".json"
 		path := filepath.Join(s.backups(), name)
-		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		_, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
 			return name, s.keep(path, rows)
 		}
-		at = at.Add(time.Millisecond)
+		if err != nil {
+			return "", said{"没有备份成：" + plain(err), err}
+		}
+		at = at.Add(time.Millisecond) // 这个名字有了，往后让一让
 	}
 }
 

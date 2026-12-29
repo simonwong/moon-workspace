@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -200,9 +201,7 @@ func backgroundOf(wb *domain.Bench, spaceID string) string {
 func (seen Seen) learn(spaceID string, was, now *domain.Bench) Seen {
 	before, after := backgroundOf(was, spaceID), backgroundOf(now, spaceID)
 	out := Seen{seen.Background, map[string]string{}}
-	for k, v := range seen.Memos {
-		out.Memos[k] = v
-	}
+	maps.Copy(out.Memos, seen.Memos)
 	for _, p := range now.Projects.All() {
 		old := ""
 		if q := was.Projects.Get(p.ID); q != nil {
@@ -418,112 +417,107 @@ func when(ok bool, s string) string {
 }
 
 // read 读懂一处改动：要做的操作，和给用户看的一句话
-func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) (op domain.Op, says string, err error) {
-	find, today := finder{wb, spaceID}, domain.ToDay(now)
-	bad := func(err error) (domain.Op, string, error) { return domain.Op{}, "", err }
-	badly := func(f string, a ...any) (domain.Op, string, error) { return bad(fmt.Errorf(f, a...)) }
-	empty := ""
-
-	// 只动一件任务的几种，先找到它
-	var t *domain.Task
-	switch c.Do {
-	case "edit_task", "finish", "start", "decline", "defer", "drop_task", "wait", "arrived", "assign", "keep", "reopen":
-		if t, err = find.task(c.ID); err != nil {
-			return bad(err)
-		}
-	}
-	// 只动一个项目的几种
-	var p *domain.Project
-	switch c.Do {
-	case "edit_project", "add_link", "drop_link", "add_memo", "set_state":
-		if p, err = find.project(c.ID); err != nil {
-			return bad(err)
-		}
-	case "add_task", "assign":
-		if c.Project != "" {
-			if p, err = find.project(c.Project); err != nil {
-				return bad(err)
-			}
-		}
-	}
-
+func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) (domain.Op, string, error) {
+	r := reader{finder{wb, spaceID}, c, seen, now}
 	switch c.Do {
 	case "add_task":
-		if err := need(c.Say, "say"); err != nil {
+		return r.addTask()
+	case "edit_task", "finish", "start", "decline", "defer", "drop_task", "wait", "arrived", "assign", "keep", "reopen":
+		return r.onTask()
+	case "add_project":
+		return r.addProject()
+	case "edit_project", "add_link", "drop_link", "add_memo", "set_state":
+		return r.onProject()
+	case "move_space", "lead", "note":
+		return r.onEither()
+	case "add_area", "rename_area", "drop_area":
+		return r.onArea()
+	case "set_background", "add_space", "rename_space", "space_up", "merge_space", "remove_space":
+		return r.onSpace()
+	case "note_state":
+		return r.noteState()
+	case "remember", "edit_memory", "forget":
+		return r.onMemory()
+	}
+	// rearrange 和 undo 不落到操作上，Try 里先接走了
+	return badly("只能单独用")
+}
+
+// reader 拿着一处改动去工作台里对：说的是哪个，做不做得成
+type reader struct {
+	finder
+	c    Change
+	seen Seen
+	now  time.Time
+}
+
+func bad(err error) (domain.Op, string, error)            { return domain.Op{}, "", err }
+func badly(f string, a ...any) (domain.Op, string, error) { return bad(fmt.Errorf(f, a...)) }
+
+// addTask 加一件任务。没说放不放候选，就照工作台的规矩
+func (r reader) addTask() (domain.Op, string, error) {
+	c := r.c
+	var p *domain.Project
+	if c.Project != "" {
+		var err error
+		if p, err = r.project(c.Project); err != nil {
 			return bad(err)
 		}
-		pr := level(c.Priority)
-		d := domain.Draft{Say: c.Say, Done: c.Done, When: c.When, Priority: pr, Then: c.Then, Owner: c.Owner}
-		op := domain.Op{Do: "task", SpaceID: spaceID, Draft: &d}
-		in := ""
-		if p != nil {
-			op.ProjectID, in = p.ID, p.Name+"："
-		}
-		if c.On != "" {
-			op.Wait = &domain.OpWait{On: c.On, Days: days(c)}
-			return op, in + "记下「" + c.Say + "」", nil
-		}
-		later := wb.GoesLater(op.ProjectID, domain.Draft{Priority: pr, When: c.When}, today)
-		if c.Later != nil {
-			later = *c.Later
-		}
-		op.Later = &later
-		how := "加独立任务"
-		if later {
-			how = "加候选任务"
-		} else if p != nil {
-			how = "开始"
-		}
-		says = in + how + "「" + c.Say + "」"
-		if c.When != nil {
-			says += "，" + domain.DayText(c.When.To, now) + when(c.When.From != c.When.To, "前")
-		}
-		if pr != "" {
-			says += "，优先级" + domain.Priorities[pr]
-		}
-		if c.Then != "" {
-			says += "，做完接着「" + c.Then + "」"
-		}
-		return op, says + when(c.Owner == "ai", "，执行者是 AI"), nil
+	}
+	if err := need(c.Say, "say"); err != nil {
+		return bad(err)
+	}
+	pr := level(c.Priority)
+	d := domain.Draft{Say: c.Say, Done: c.Done, When: c.When, Priority: pr, Then: c.Then, Owner: c.Owner}
+	op := domain.Op{Do: "task", SpaceID: r.spaceID, Draft: &d}
+	in := ""
+	if p != nil {
+		op.ProjectID, in = p.ID, p.Name+"："
+	}
+	if c.On != "" {
+		op.Wait = &domain.OpWait{On: c.On, Days: days(c)}
+		return op, in + "记下「" + c.Say + "」", nil
+	}
+	later := r.wb.GoesLater(op.ProjectID, domain.Draft{Priority: pr, When: c.When}, domain.ToDay(r.now))
+	if c.Later != nil {
+		later = *c.Later
+	}
+	op.Later = &later
+	how := "加独立任务"
+	if later {
+		how = "加候选任务"
+	} else if p != nil {
+		how = "开始"
+	}
+	says := in + how + "「" + c.Say + "」"
+	if c.When != nil {
+		says += "，" + domain.DayText(c.When.To, r.now) + when(c.When.From != c.When.To, "前")
+	}
+	if pr != "" {
+		says += "，优先级" + domain.Priorities[pr]
+	}
+	if c.Then != "" {
+		says += "，做完接着「" + c.Then + "」"
+	}
+	return op, says + when(c.Owner == "ai", "，执行者是 AI"), nil
+}
+
+// onTask 只动一件任务的几种，先找到它
+func (r reader) onTask() (domain.Op, string, error) {
+	c := r.c
+	t, err := r.task(c.ID)
+	if err != nil {
+		return bad(err)
+	}
+	switch c.Do {
 	case "edit_task":
-		patch := domain.Patch{Say: some(c.Say), Done: some(c.Done), Then: some(c.Then), Owner: some(c.Owner)}
-		if patch.Done == nil && c.clears("done") {
-			patch.Done = &empty
-		}
-		if patch.Then == nil && c.clears("then") {
-			patch.Then = &empty
-		}
-		pr := level(c.Priority)
-		if c.Priority != "" {
-			patch.Priority = &pr
-		}
-		if c.When != nil || c.Undated {
-			patch.When = &c.When
-		}
-		if patch == (domain.Patch{}) {
-			return badly("没有说要改什么")
-		}
-		parts := []string{
-			when(c.Say != "", "改为「"+c.Say+"」"), when(c.Done != "", "完成标准改为「"+c.Done+"」"), rank(c.Priority),
-		}
-		if c.When != nil {
-			parts = append(parts, "日期改为 "+domain.DayText(c.When.To, now))
-		} else if c.Undated {
-			parts = append(parts, "去掉日期")
-		}
-		if c.Then != "" {
-			parts = append(parts, "做完接着「"+c.Then+"」")
-		} else if c.clears("then") {
-			parts = append(parts, "去掉做完以后")
-		}
-		parts = append(parts, when(c.Done == "" && c.clears("done"), "去掉完成标准"), when(c.Owner != "", "执行者改为"+who[c.Owner]))
-		return domain.Op{Do: "edit-task", ID: t.ID, Patch: &patch}, "任务「" + t.Say + "」：" + join("，", parts...), nil
+		return r.editTask(t)
 	case "finish":
 		return domain.Op{Do: "finish", ID: t.ID}, "完成「" + t.Say + "」", nil
 	case "start":
 		in := ""
 		if t.ProjectID != "" {
-			in = wb.Projects.Get(t.ProjectID).Name + "："
+			in = r.wb.Projects.Get(t.ProjectID).Name + "："
 		}
 		return domain.Op{Do: "accept", ID: t.ID}, in + "开始「" + t.Say + "」", nil
 	case "decline":
@@ -540,10 +534,14 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 	case "arrived":
 		return domain.Op{Do: "arrived", ID: t.ID}, "「" + t.Say + "」等到了，可以继续", nil
 	case "assign":
-		if p != nil {
-			return domain.Op{Do: "assign", ID: t.ID, ProjectID: p.ID}, "「" + t.Say + "」归入 " + p.Name, nil
+		if c.Project == "" {
+			return domain.Op{Do: "assign", ID: t.ID}, "「" + t.Say + "」改为独立任务", nil
 		}
-		return domain.Op{Do: "assign", ID: t.ID}, "「" + t.Say + "」改为独立任务", nil
+		p, err := r.project(c.Project)
+		if err != nil {
+			return bad(err)
+		}
+		return domain.Op{Do: "assign", ID: t.ID, ProjectID: p.ID}, "「" + t.Say + "」归入 " + p.Name, nil
 	case "keep":
 		return domain.Op{Do: "keep", ID: t.ID}, "「" + t.Say + "」还在做", nil
 	case "reopen":
@@ -555,95 +553,87 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 			op.To = "open"
 		}
 		return op, "重新开始「" + t.Say + "」", nil
+	}
+	return badly("没有「%s」这种改法", c.Do)
+}
 
-	case "add_project":
-		if err := cmp.Or(need(c.Name, "name"), need(string(c.Kind), "kind")); err != nil {
+// editTask 改任务上写的
+func (r reader) editTask(t *domain.Task) (domain.Op, string, error) {
+	c := r.c
+	patch := domain.Patch{Say: some(c.Say), Done: some(c.Done), Then: some(c.Then), Owner: some(c.Owner)}
+	if patch.Done == nil && c.clears("done") {
+		patch.Done = new("")
+	}
+	if patch.Then == nil && c.clears("then") {
+		patch.Then = new("")
+	}
+	pr := level(c.Priority)
+	if c.Priority != "" {
+		patch.Priority = &pr
+	}
+	if c.When != nil || c.Undated {
+		patch.When = &c.When
+	}
+	if patch == (domain.Patch{}) {
+		return badly("没有说要改什么")
+	}
+	parts := []string{
+		when(c.Say != "", "改为「"+c.Say+"」"), when(c.Done != "", "完成标准改为「"+c.Done+"」"), rank(c.Priority),
+	}
+	if c.When != nil {
+		parts = append(parts, "日期改为 "+domain.DayText(c.When.To, r.now))
+	} else if c.Undated {
+		parts = append(parts, "去掉日期")
+	}
+	if c.Then != "" {
+		parts = append(parts, "做完接着「"+c.Then+"」")
+	} else if c.clears("then") {
+		parts = append(parts, "去掉做完以后")
+	}
+	parts = append(parts, when(c.Done == "" && c.clears("done"), "去掉完成标准"), when(c.Owner != "", "执行者改为"+who[c.Owner]))
+	return domain.Op{Do: "edit-task", ID: t.ID, Patch: &patch}, "任务「" + t.Say + "」：" + join("，", parts...), nil
+}
+
+// addProject 新建一个项目
+func (r reader) addProject() (domain.Op, string, error) {
+	c := r.c
+	if err := cmp.Or(need(c.Name, "name"), need(string(c.Kind), "kind")); err != nil {
+		return bad(err)
+	}
+	op := domain.Op{Do: "project", SpaceID: r.spaceID, Name: c.Name, Kind: c.Kind}
+	says := "新建项目「" + c.Name + "」，类型「" + domain.Kinds[c.Kind] + "」"
+	if c.State != "" {
+		s, err := whichState(c.Kind, c.State)
+		if err != nil {
 			return bad(err)
 		}
-		op := domain.Op{Do: "project", SpaceID: spaceID, Name: c.Name, Kind: c.Kind}
-		says := "新建项目「" + c.Name + "」，类型「" + domain.Kinds[c.Kind] + "」"
-		if c.State != "" {
-			s, err := whichState(c.Kind, c.State)
-			if err != nil {
-				return bad(err)
-			}
-			op.State = s.ID
-			says += "，状态「" + s.Name + "」"
+		op.State = s.ID
+		says += "，状态「" + s.Name + "」"
+	}
+	if c.Area != "" {
+		a, err := r.area(c.Area)
+		if err != nil {
+			return bad(err)
 		}
-		if c.Area != "" {
-			a, err := find.area(c.Area)
-			if err != nil {
-				return bad(err)
-			}
-			op.AreaID = a.ID
-		}
-		return op, says, nil
+		op.AreaID = a.ID
+	}
+	return op, says, nil
+}
+
+// onProject 只动一个项目的几种，先找到它
+func (r reader) onProject() (domain.Op, string, error) {
+	c := r.c
+	p, err := r.project(c.ID)
+	if err != nil {
+		return bad(err)
+	}
+	switch c.Do {
 	case "edit_project":
-		if c.URL != "" {
-			return badly("网址用 add_link 加")
-		}
-		if c.Memo != "" && p.Memo != "" && seen.Memos[p.ID] != p.Memo {
-			return badly("「%s」的说明 AI 没看全，或者刚被改过，整段换掉会丢内容。只是补充，可以加在后面；要改写，请打开这个项目再说一遍", p.Name)
-		}
-		patch := domain.Patch{Name: some(c.Name), Goal: some(c.Goal), Stop: some(c.Stop), Kind: (*domain.Kind)(some(string(c.Kind))), Memo: some(c.Memo)}
-		if c.Area != "" {
-			a, err := find.area(c.Area)
-			if err != nil {
-				return bad(err)
-			}
-			patch.AreaID = &a.ID
-		}
-		for what, to := range map[string]**string{"goal": &patch.Goal, "stop": &patch.Stop, "area": &patch.AreaID, "memo": &patch.Memo} {
-			if *to == nil && c.clears(what) {
-				*to = &empty
-			}
-		}
-		if c.Priority != "" {
-			pr := level(c.Priority)
-			patch.Priority = &pr
-		}
-		parts := join("，",
-			when(c.Name != "", "改名为「"+c.Name+"」"), when(c.Kind != "", "类型改为「"+domain.Kinds[c.Kind]+"」"), when(c.Area != "", "归入领域「"+c.Area+"」"),
-			when(c.Goal != "", "目标改为「"+c.Goal+"」"), when(c.Stop != "", "停止条件改为「"+c.Stop+"」"), rank(c.Priority), when(c.Memo != "", "说明改为「"+flat(c.Memo)+"」"),
-			when(c.Goal == "" && c.clears("goal"), "去掉目标"), when(c.Stop == "" && c.clears("stop"), "去掉停止条件"), when(c.Area == "" && c.clears("area"), "不归入领域"), when(c.Memo == "" && c.clears("memo"), "清空说明"))
-		if parts == "" {
-			return badly("没有说要改什么")
-		}
-		return domain.Op{Do: "edit-project", ID: p.ID, Patch: &patch}, p.Name + "：" + parts, nil
+		return r.editProject(p)
 	case "add_link":
-		if err := need(c.URL, "url"); err != nil {
-			return bad(err)
-		}
-		url := domain.WebURL(c.URL)
-		if url == "" {
-			return badly("「%s」不是网址", c.URL)
-		}
-		links, link := slices.Clone(p.Links), domain.Link{URL: url, Name: c.Name}
-		says := p.Name + "：加链接 " + when(c.Name != "", "「"+c.Name+"」") + url
-		if i := slices.IndexFunc(links, func(l domain.Link) bool { return l.URL == url }); i < 0 {
-			links = append(links, link)
-		} else if c.Name == "" || c.Name == links[i].Name {
-			return badly("「%s」已经有这个链接了", p.Name)
-		} else {
-			links[i] = link
-			says = p.Name + "：链接 " + url + " 改名为「" + c.Name + "」"
-		}
-		return domain.Op{Do: "edit-project", ID: p.ID, Patch: &domain.Patch{Links: &links}}, says, nil
+		return r.addLink(p)
 	case "drop_link":
-		ref := cmp.Or(c.URL, c.Name)
-		if err := need(ref, "url"); err != nil {
-			return bad(err)
-		}
-		url := domain.WebURL(ref)
-		i := slices.IndexFunc(p.Links, func(l domain.Link) bool { return l.URL == url })
-		if i < 0 {
-			i = slices.IndexFunc(p.Links, func(l domain.Link) bool { return squash(l.Label()) == squash(ref) })
-		}
-		if i < 0 {
-			return badly("「%s」没有「%s」这个链接", p.Name, ref)
-		}
-		links := slices.Delete(slices.Clone(p.Links), i, i+1)
-		return domain.Op{Do: "edit-project", ID: p.ID, Patch: &domain.Patch{Links: &links}}, p.Name + "：删链接 " + p.Links[i].URL, nil
+		return r.dropLink(p)
 	case "add_memo":
 		memo := cmp.Or(c.Memo, c.Text)
 		if err := need(memo, "memo"); err != nil {
@@ -658,8 +648,9 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 		}
 		left := 0
 		if domain.IsEnd(s.ID) {
-			left = len(in(wb.TasksOf(p.ID), domain.IsLive))
+			left = len(in(r.wb.TasksOf(p.ID), domain.IsLive))
 		}
+		says := ""
 		switch {
 		case s.ID == p.State:
 			says = p.Name + "：照旧「" + s.Name + "」"
@@ -669,29 +660,121 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 			says = p.Name + "：状态改为「" + s.Name + "」"
 		}
 		return domain.Op{Do: "set-state", ID: p.ID, State: s.ID}, says, nil
+	}
+	return badly("没有「%s」这种改法", c.Do)
+}
 
+// editProject 改项目上写的
+func (r reader) editProject(p *domain.Project) (domain.Op, string, error) {
+	c := r.c
+	if c.URL != "" {
+		return badly("网址用 add_link 加")
+	}
+	if c.Memo != "" && p.Memo != "" && r.seen.Memos[p.ID] != p.Memo {
+		return badly("「%s」的说明 AI 没看全，或者刚被改过，整段换掉会丢内容。只是补充，可以加在后面；要改写，请打开这个项目再说一遍", p.Name)
+	}
+	patch := domain.Patch{Name: some(c.Name), Goal: some(c.Goal), Stop: some(c.Stop), Kind: (*domain.Kind)(some(string(c.Kind))), Memo: some(c.Memo)}
+	if c.Area != "" {
+		a, err := r.area(c.Area)
+		if err != nil {
+			return bad(err)
+		}
+		patch.AreaID = &a.ID
+	}
+	for what, to := range map[string]**string{"goal": &patch.Goal, "stop": &patch.Stop, "area": &patch.AreaID, "memo": &patch.Memo} {
+		if *to == nil && c.clears(what) {
+			*to = new("")
+		}
+	}
+	if c.Priority != "" {
+		pr := level(c.Priority)
+		patch.Priority = &pr
+	}
+	parts := join("，",
+		when(c.Name != "", "改名为「"+c.Name+"」"), when(c.Kind != "", "类型改为「"+domain.Kinds[c.Kind]+"」"), when(c.Area != "", "归入领域「"+c.Area+"」"),
+		when(c.Goal != "", "目标改为「"+c.Goal+"」"), when(c.Stop != "", "停止条件改为「"+c.Stop+"」"), rank(c.Priority), when(c.Memo != "", "说明改为「"+flat(c.Memo)+"」"),
+		when(c.Goal == "" && c.clears("goal"), "去掉目标"), when(c.Stop == "" && c.clears("stop"), "去掉停止条件"), when(c.Area == "" && c.clears("area"), "不归入领域"), when(c.Memo == "" && c.clears("memo"), "清空说明"))
+	if parts == "" {
+		return badly("没有说要改什么")
+	}
+	return domain.Op{Do: "edit-project", ID: p.ID, Patch: &patch}, p.Name + "：" + parts, nil
+}
+
+// addLink 加链接；已经有的，换了名字就只改名
+func (r reader) addLink(p *domain.Project) (domain.Op, string, error) {
+	c := r.c
+	if err := need(c.URL, "url"); err != nil {
+		return bad(err)
+	}
+	url := domain.WebURL(c.URL)
+	if url == "" {
+		return badly("「%s」不是网址", c.URL)
+	}
+	links, link := slices.Clone(p.Links), domain.Link{URL: url, Name: c.Name}
+	says := p.Name + "：加链接 " + when(c.Name != "", "「"+c.Name+"」") + url
+	if i := slices.IndexFunc(links, func(l domain.Link) bool { return l.URL == url }); i < 0 {
+		links = append(links, link)
+	} else if c.Name == "" || c.Name == links[i].Name {
+		return badly("「%s」已经有这个链接了", p.Name)
+	} else {
+		links[i] = link
+		says = p.Name + "：链接 " + url + " 改名为「" + c.Name + "」"
+	}
+	return domain.Op{Do: "edit-project", ID: p.ID, Patch: &domain.Patch{Links: &links}}, says, nil
+}
+
+// dropLink 删链接，说网址说名字都认
+func (r reader) dropLink(p *domain.Project) (domain.Op, string, error) {
+	c := r.c
+	ref := cmp.Or(c.URL, c.Name)
+	if err := need(ref, "url"); err != nil {
+		return bad(err)
+	}
+	url := domain.WebURL(ref)
+	i := slices.IndexFunc(p.Links, func(l domain.Link) bool { return l.URL == url })
+	if i < 0 {
+		i = slices.IndexFunc(p.Links, func(l domain.Link) bool { return squash(l.Label()) == squash(ref) })
+	}
+	if i < 0 {
+		return badly("「%s」没有「%s」这个链接", p.Name, ref)
+	}
+	links := slices.Delete(slices.Clone(p.Links), i, i+1)
+	return domain.Op{Do: "edit-project", ID: p.ID, Patch: &domain.Patch{Links: &links}}, p.Name + "：删链接 " + p.Links[i].URL, nil
+}
+
+// onEither 项目和任务都行的几种
+func (r reader) onEither() (domain.Op, string, error) {
+	c := r.c
+	switch c.Do {
 	case "move_space":
-		id, name, err := find.either(c.ID)
+		id, name, err := r.either(c.ID)
 		if err == nil {
 			err = need(c.Space, "space")
 		}
 		if err != nil {
 			return bad(err)
 		}
-		to, err := find.space(c.Space)
+		to, err := r.space(c.Space)
 		if err != nil {
 			return bad(err)
 		}
 		return domain.Op{Do: "move-space", ID: id, SpaceID: to.ID}, "「" + name + "」移到" + to.Name, nil
 	case "lead":
-		id, name, err := find.either(c.ID)
+		id, name, err := r.either(c.ID)
 		return domain.Op{Do: "lead", ID: id, From: c.From, High: level(c.Priority).Weight() > 0}, "先做「" + name + "」", err
 	case "note":
-		id, name, err := find.either(c.ID)
+		id, name, err := r.either(c.ID)
 		return domain.Op{Do: "note", On: id}, "记到「" + name + "」", err
+	}
+	return badly("没有「%s」这种改法", c.Do)
+}
 
+// onArea 动领域的几种
+func (r reader) onArea() (domain.Op, string, error) {
+	c := r.c
+	switch c.Do {
 	case "add_area":
-		return domain.Op{Do: "area", SpaceID: spaceID, Name: c.Name}, "新建领域「" + c.Name + "」", named(c.Name)
+		return domain.Op{Do: "area", SpaceID: r.spaceID, Name: c.Name}, "新建领域「" + c.Name + "」", named(c.Name)
 	case "rename_area", "drop_area":
 		ref := cmp.Or(c.ID, c.Area)
 		if c.Do == "drop_area" {
@@ -700,7 +783,7 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 		if err := need(ref, "id"); err != nil {
 			return bad(err)
 		}
-		a, err := find.area(ref)
+		a, err := r.area(ref)
 		if err != nil {
 			return bad(err)
 		}
@@ -708,44 +791,20 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 			return domain.Op{Do: "drop-area", ID: a.ID}, "解散领域「" + a.Name + "」，项目还在", nil
 		}
 		return domain.Op{Do: "rename-area", ID: a.ID, Name: c.Name}, "领域「" + a.Name + "」改名为「" + c.Name + "」", named(c.Name)
+	}
+	return badly("没有「%s」这种改法", c.Do)
+}
 
+// onSpace 动空间的几种
+func (r reader) onSpace() (domain.Op, string, error) {
+	c := r.c
+	switch c.Do {
 	case "set_background":
-		s, err := find.space(cmp.Or(c.ID, c.Space, spaceID))
-		if err != nil {
-			return bad(err)
-		}
-		op := domain.Op{Do: "set-background", ID: s.ID}
-		if c.clears("background") {
-			return op, "清空「" + s.Name + "」的背景", nil
-		}
-		op.Background = cmp.Or(c.Background, c.Text)
-		if err := need(op.Background, "background"); err != nil {
-			return bad(err)
-		}
-		if s.Background != "" && s.ID != spaceID {
-			return badly("「%s」已经写了背景，你在这里看不到，不能整段换掉。请用户到那个空间里说", s.Name)
-		}
-		if s.Background != "" && seen.Background != s.Background {
-			return badly("「%s」的背景刚被改过，整段换掉会丢内容。请再说一遍", s.Name)
-		}
-		return op, "「" + s.Name + "」的背景改为「" + flat(op.Background) + "」", nil
-	case "note_state":
-		if err := need(string(c.Kind), "kind"); err != nil {
-			return bad(err)
-		}
-		s, err := whichState(c.Kind, c.State)
-		if err != nil {
-			return bad(err)
-		}
-		says := domain.Kinds[c.Kind] + "的「" + s.Name + "」换回原来的说明"
-		if c.Text != "" {
-			says = domain.Kinds[c.Kind] + "的「" + s.Name + "」改写为「" + c.Text + "」"
-		}
-		return domain.Op{Do: "note-state", Kind: c.Kind, State: s.ID, Text: c.Text}, says, nil
+		return r.setBackground()
 	case "add_space":
 		return domain.Op{Do: "space", Name: c.Name}, "新建空间「" + c.Name + "」", named(c.Name)
 	case "rename_space", "space_up":
-		s, err := find.space(cmp.Or(c.ID, c.Space, spaceID))
+		s, err := r.space(cmp.Or(c.ID, c.Space, r.spaceID))
 		if err != nil {
 			return bad(err)
 		}
@@ -757,14 +816,14 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 		if err := need(c.ID, "id"); err != nil {
 			return bad(err)
 		}
-		s, err := find.space(c.ID)
+		s, err := r.space(c.ID)
 		if err == nil {
 			err = need(c.Space, "space")
 		}
 		if err != nil {
 			return bad(err)
 		}
-		to, err := find.space(c.Space)
+		to, err := r.space(c.Space)
 		if err != nil {
 			return bad(err)
 		}
@@ -774,16 +833,64 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 		if err := need(ref, "id"); err != nil {
 			return bad(err)
 		}
-		s, err := find.space(ref)
+		s, err := r.space(ref)
 		if err != nil {
 			return bad(err)
 		}
 		return domain.Op{Do: "remove-space", ID: s.ID}, "删除空间「" + s.Name + "」", nil
+	}
+	return badly("没有「%s」这种改法", c.Do)
+}
 
+// setBackground 换空间的背景。AI 没看到的不能整段换掉
+func (r reader) setBackground() (domain.Op, string, error) {
+	c := r.c
+	s, err := r.space(cmp.Or(c.ID, c.Space, r.spaceID))
+	if err != nil {
+		return bad(err)
+	}
+	op := domain.Op{Do: "set-background", ID: s.ID}
+	if c.clears("background") {
+		return op, "清空「" + s.Name + "」的背景", nil
+	}
+	op.Background = cmp.Or(c.Background, c.Text)
+	if err := need(op.Background, "background"); err != nil {
+		return bad(err)
+	}
+	if s.Background != "" && s.ID != r.spaceID {
+		return badly("「%s」已经写了背景，你在这里看不到，不能整段换掉。请用户到那个空间里说", s.Name)
+	}
+	if s.Background != "" && r.seen.Background != s.Background {
+		return badly("「%s」的背景刚被改过，整段换掉会丢内容。请再说一遍", s.Name)
+	}
+	return op, "「" + s.Name + "」的背景改为「" + flat(op.Background) + "」", nil
+}
+
+// noteState 改一个状态的说明
+func (r reader) noteState() (domain.Op, string, error) {
+	c := r.c
+	if err := need(string(c.Kind), "kind"); err != nil {
+		return bad(err)
+	}
+	s, err := whichState(c.Kind, c.State)
+	if err != nil {
+		return bad(err)
+	}
+	says := domain.Kinds[c.Kind] + "的「" + s.Name + "」换回原来的说明"
+	if c.Text != "" {
+		says = domain.Kinds[c.Kind] + "的「" + s.Name + "」改写为「" + c.Text + "」"
+	}
+	return domain.Op{Do: "note-state", Kind: c.Kind, State: s.ID, Text: c.Text}, says, nil
+}
+
+// onMemory 动记忆的几种
+func (r reader) onMemory() (domain.Op, string, error) {
+	c := r.c
+	switch c.Do {
 	case "remember":
-		return domain.Op{Do: "remember", SpaceID: spaceID, Text: c.Text}, "记住「" + c.Text + "」", need(c.Text, "text")
+		return domain.Op{Do: "remember", SpaceID: r.spaceID, Text: c.Text}, "记住「" + c.Text + "」", need(c.Text, "text")
 	case "edit_memory", "forget":
-		m, err := find.memory(c.ID)
+		m, err := r.memory(c.ID)
 		if err != nil {
 			return bad(err)
 		}
@@ -792,8 +899,7 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 		}
 		return domain.Op{Do: "edit-memory", ID: m.ID, Text: c.Text}, "记忆「" + m.Text + "」改为「" + c.Text + "」", need(c.Text, "text")
 	}
-	// rearrange 和 undo 不落到操作上，Try 里先接走了
-	return badly("只能单独用")
+	return badly("没有「%s」这种改法", c.Do)
 }
 
 func days(c Change) int {
@@ -995,8 +1101,7 @@ func parse(name string, args json.RawMessage) ([]Change, error) {
 	return out, nil
 }
 func unreadable(err error) error {
-	var t *json.UnmarshalTypeError
-	if errors.As(err, &t) {
+	if t, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
 		return fmt.Errorf("参数 %s 的类型不对", t.Field)
 	}
 	return errors.New("参数不是 JSON")

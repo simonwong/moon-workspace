@@ -71,7 +71,7 @@ func (v *view) tasks() {
 								return 0
 							}
 							return -90
-						}), ui.Animate(&ui.Transition{Pose: true, Animation: timing(pressMS, 0)})).Children(func() { pic(icDown, 14) })
+						}), ui.Animate(&ui.Transition{Pose: true, Animation: timing(pressFor, 0)})).Children(func() { pic(icDown, 14) })
 						pic(groupMarks[id], 16).Style(muted)
 						ui.Text(func() string { return group(id).Name })
 						ui.Text(func() string { return itoa(len(group(id).Tasks)) }).Style(muted, s.FontSize(textMD), s.FontWeight(400), nums)
@@ -87,9 +87,14 @@ func (v *view) tasks() {
 
 func (v *view) jobs(all []*domain.Task) []job {
 	wb, now := v.s.Bench.Get(), v.s.Now.Get()
+	if len(all) == 0 {
+		return nil
+	}
+	// 要把整个空间排一遍，一组只排一次
+	front := wb.Front(all[0].SpaceID, now)
 	var out []job
 	for _, t := range all {
-		j := job{id: t.ID, say: t.Say, priority: t.Priority, front: wb.IsFront(t, now)}
+		j := job{id: t.ID, say: t.Say, priority: t.Priority, front: t == front}
 		var facts []string
 		if t.State == domain.Waiting && t.Wait != nil {
 			facts = append(facts, "等"+t.Wait.On+"，"+domain.DayText(t.Wait.Until, now)+"回访")

@@ -50,7 +50,7 @@ func (v *view) background() {
 	}
 	busy := func() bool { return planner().Busy }
 	// 正在重新排，这份快要换掉了
-	old := s.Of(s.When(busy, s.Opacity(.5)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeMS, 0)}))
+	old := s.Of(s.When(busy, s.Opacity(.5)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeFor, 0)}))
 	key := func(a arranged) string { return a.id }
 
 	ui.ScrollView().Scrollbars(false).Role(ui.RoleGroup).Label("今天的安排").Style(grow, s.Gap(8), s.PaddingX(4), s.PaddingBottom(4), s.Align(s.Stretch)).Children(func() {

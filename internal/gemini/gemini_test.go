@@ -1,12 +1,12 @@
 package gemini
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,110 +23,97 @@ func (m *memory) Get() (string, error) {
 func (m *memory) Set(k string) error { m.key = k; return nil }
 func (m *memory) Delete() error      { m.key = ""; return nil }
 
-func setup(t *testing.T, key string, google http.HandlerFunc) (*Gemini, *memory, string) {
+func setup(t *testing.T, key string, google http.HandlerFunc) (*Gemini, *memory) {
 	t.Helper()
 	up := httptest.NewServer(google)
 	t.Cleanup(up.Close)
 	keys := &memory{key}
-	g := New(up.URL, keys, http.DefaultTransport)
-	down := httptest.NewServer(Relay(g))
-	t.Cleanup(down.Close)
-	return g, keys, down.URL
+	return New(up.URL, keys, http.DefaultTransport), keys
 }
 
-const talk = "/v1beta/models/gemini-x:streamGenerateContent?alt=sse"
-
-func post(t *testing.T, url string) (int, string) {
-	t.Helper()
-	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(`{"a":1}`))
-	req.Header.Set("x-goog-api-key", "来自网页")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	b, _ := io.ReadAll(res.Body)
-	return res.StatusCode, string(b)
+// ask 说一句，收齐回来的几段
+func ask(g *Gemini) (got []string, err error) {
+	err = g.Talk(context.Background(), "gemini-x", []byte(`{"a":1}`), func(b []byte) { got = append(got, string(b)) })
+	return got, err
 }
 
-func TestRelayAddsKey(t *testing.T) {
-	_, _, url := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {
+func TestTalkAddsKey(t *testing.T) {
+	g, _ := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		if got := r.Header.Values("x-goog-api-key"); len(got) != 1 || got[0] != "secret" {
 			t.Errorf("密钥 %v", got)
 		}
-		if r.URL.String() != talk || string(b) != `{"a":1}` {
-			t.Errorf("转发成了 %s %s", r.URL, b)
+		if r.Method != http.MethodPost || r.URL.String() != "/v1beta/models/gemini-x:streamGenerateContent?alt=sse" || string(b) != `{"a":1}` {
+			t.Errorf("发成了 %s %s %s", r.Method, r.URL, b)
 		}
-		io.WriteString(w, "data: {}\n\n")
+		io.WriteString(w, "data: {}\r\n\r\ndata: 2")
 	})
-	if code, body := post(t, url+talk); code != 200 || body != "data: {}\n\n" {
-		t.Fatalf("%d %s", code, body)
+	if got, err := ask(g); err != nil || !slices.Equal(got, []string{"{}", "2"}) {
+		t.Fatal(got, err)
 	}
 }
 
 // 第一段到了就给，不等整段说完
-func TestRelayStreams(t *testing.T) {
+func TestTalkStreams(t *testing.T) {
 	more := make(chan struct{})
-	_, _, url := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {
+	g, _ := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "data: 1\n\n")
 		w.(http.Flusher).Flush()
-		<-more
+		select {
+		case <-more:
+		case <-time.After(5 * time.Second):
+			t.Error("说完了才给")
+		}
 		io.WriteString(w, "data: 2\n\n")
 	})
-	res, err := http.Post(url+talk, "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	r := bufio.NewReader(res.Body)
-	if line, _ := r.ReadString('\n'); line != "data: 1\n" {
-		t.Fatalf("先到的是 %q", line)
-	}
-	close(more)
-	if rest, _ := io.ReadAll(r); !strings.Contains(string(rest), "data: 2") {
-		t.Fatalf("后到的是 %q", rest)
+	var got []string
+	err := g.Talk(context.Background(), "gemini-x", nil, func(b []byte) {
+		if got = append(got, string(b)); len(got) == 1 {
+			close(more)
+		}
+	})
+	if err != nil || !slices.Equal(got, []string{"1", "2"}) {
+		t.Fatal(got, err)
 	}
 }
 
-func TestRelayStopsWithThePage(t *testing.T) {
+// 不听了，Google 那边也要跟着停
+func TestTalkStops(t *testing.T) {
 	stopped := make(chan struct{})
-	_, _, url := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {
+	g, _ := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
+		io.WriteString(w, "data: 1\n\n")
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
 		close(stopped)
 	})
 	ctx, cancel := context.WithCancel(context.Background())
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url+talk, strings.NewReader("{}"))
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	if err := g.Talk(ctx, "gemini-x", nil, func([]byte) { cancel() }); !errors.Is(err, context.Canceled) {
+		t.Error(err)
 	}
-	defer res.Body.Close()
-	cancel()
 	select {
 	case <-stopped:
 	case <-time.After(5 * time.Second):
-		t.Fatal("网页停了，Google 那边还在跑")
+		t.Fatal("这边停了，Google 那边还在跑")
 	}
 }
 
-func TestRelayRefuses(t *testing.T) {
-	called := false
-	google := func(http.ResponseWriter, *http.Request) { called = true }
-	_, _, url := setup(t, "secret", google)
-	for _, path := range []string{"/v1beta/files", "/v1beta/models/x:generateContent", "/v1beta/models/../files/x:streamGenerateContent", "/"} {
-		if code, _ := post(t, url+path); code != 404 {
-			t.Errorf("%s 得到 %d", path, code)
-		}
+// 说到一半断了，和说完了要分得清
+func TestTalkBreaks(t *testing.T) {
+	g, _ := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "data: 1\n\n")
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	})
+	if got, err := ask(g); !errors.Is(err, ErrBroken) || len(got) != 1 {
+		t.Error(got, err)
 	}
-	_, _, url = setup(t, "", google)
-	if code, body := post(t, url+talk); code != 401 || !strings.Contains(body, "还没有填") {
-		t.Errorf("没有密钥时 %d %s", code, body)
-	}
-	if called {
-		t.Error("不该找到 Google 那里去")
+}
+
+func TestTalkWithoutKey(t *testing.T) {
+	g, _ := setup(t, "", func(http.ResponseWriter, *http.Request) { t.Error("不该找到 Google 那里去") })
+	if _, err := ask(g); !errors.Is(err, ErrNoKey) || !NeedsSettings(err.Error()) {
+		t.Error(err)
 	}
 }
 
@@ -134,29 +121,34 @@ func TestPlainErrors(t *testing.T) {
 	for _, c := range []struct {
 		status     int
 		body, want string
+		settings   bool
 	}{
-		{400, `{"error":{"message":"API key not valid. Please pass a valid API key."}}`, "密钥无效"},
-		{400, `{"error":{"message":"User location is not supported for the API use."}}`, "地区"},
-		{429, `{"error":{"message":"Quota exceeded"}}`, "额度"},
-		{503, `<html>`, "暂时不可用"},
-		{400, `{"error":{"message":"Unknown field"}}`, "没有接受这次请求（400）"},
-		{404, `{"error":{"message":"models/gemini-old is not found for API version v1beta"}}`, "换一个型号"},
-		{400, `{"error":{"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}}`, "压成摘要"},
-		{302, ``, "没有接受"},
+		{400, `{"error":{"message":"API key not valid. Please pass a valid API key."}}`, "密钥无效", true},
+		{400, `{"error":{"message":"User location is not supported for the API use."}}`, "地区", false},
+		{429, `{"error":{"message":"Quota exceeded"}}`, "额度", false},
+		{503, `<html>`, "暂时不可用", false},
+		{400, `{"error":{"message":"Unknown field"}}`, "没有接受这次请求（400）", false},
+		{404, `{"error":{"message":"models/gemini-old is not found for API version v1beta"}}`, "换一个型号", true},
+		{400, `{"error":{"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}}`, "压成摘要", false},
+		{302, ``, "没有接受", false},
 	} {
-		_, _, url := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {
+		g, _ := setup(t, "secret", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(c.status)
 			io.WriteString(w, c.body)
 		})
-		code, body := post(t, url+talk)
-		if code < 400 || !strings.Contains(body, c.want) || strings.Contains(body, "secret") {
-			t.Errorf("%d %s 说成了 %d %s", c.status, c.body, code, body)
+		_, err := ask(g)
+		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "secret") || NeedsSettings(err.Error()) != c.settings {
+			t.Errorf("%d %s 说成了 %v", c.status, c.body, err)
 		}
+	}
+	g := New("http://127.0.0.1:1", &memory{"secret"}, http.DefaultTransport)
+	if _, err := ask(g); err == nil || !strings.Contains(err.Error(), "连不上") {
+		t.Error(err)
 	}
 }
 
 func TestConnect(t *testing.T) {
-	g, keys, _ := setup(t, "", func(w http.ResponseWriter, r *http.Request) {
+	g, keys := setup(t, "", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-goog-api-key") != "good" {
 			w.WriteHeader(400)
 			io.WriteString(w, `{"error":{"message":"API key not valid."}}`)
@@ -183,7 +175,7 @@ func TestConnect(t *testing.T) {
 }
 
 func TestModels(t *testing.T) {
-	g, _, _ := setup(t, "good", func(w http.ResponseWriter, r *http.Request) {
+	g, _ := setup(t, "good", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1beta/models" || r.Header.Get("x-goog-api-key") != "good" {
 			w.WriteHeader(400)
 			return

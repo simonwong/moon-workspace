@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,6 +53,7 @@ func (m *mac) expect(keep, state, from string) {
 }
 
 func TestNewMacStartsFromCloud(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a := newMac(t, root, "A")
 	want(t, a.load())
@@ -102,6 +104,7 @@ func pair(t *testing.T) (a, b *mac) {
 }
 
 func TestBothChangedAsks(t *testing.T) {
+	t.Parallel()
 	for _, keep := range []string{"mine", "theirs"} {
 		t.Run(keep, func(t *testing.T) {
 			a, b := pair(t)
@@ -146,6 +149,7 @@ func inBackups(t *testing.T, s *Service, body string) bool {
 }
 
 func TestThreeMacsLoseNothing(t *testing.T) {
+	t.Parallel()
 	a, b := pair(t)
 	c := newMac(t, a.cloud.Root, "C")
 	c.load()
@@ -158,6 +162,7 @@ func TestThreeMacsLoseNothing(t *testing.T) {
 }
 
 func TestSwitchingSpaceIsNotAChange(t *testing.T) {
+	t.Parallel()
 	a, b := pair(t)
 	b.expect("theirs", "ok", "")
 	a.load()
@@ -173,6 +178,7 @@ func TestSwitchingSpaceIsNotAChange(t *testing.T) {
 }
 
 func TestReinstallGetsOwnDataBack(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a := newMac(t, root, "A")
 	a.load()
@@ -183,6 +189,7 @@ func TestReinstallGetsOwnDataBack(t *testing.T) {
 }
 
 func TestOldDatabaseDoesNotOverwriteNewerSnapshot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a := newMac(t, root, "A")
 	a.load()
@@ -202,6 +209,7 @@ func TestOldDatabaseDoesNotOverwriteNewerSnapshot(t *testing.T) {
 }
 
 func TestInterruptedWriteHeals(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a := newMac(t, root, "A")
 	a.load()
@@ -218,6 +226,7 @@ func TestInterruptedWriteHeals(t *testing.T) {
 }
 
 func TestBrokenSnapshots(t *testing.T) {
+	t.Parallel()
 	a, b := pair(t)
 	good, _ := os.ReadFile(a.cloud.own())
 	// 别人的读不出：停下说明，不当作没有
@@ -246,6 +255,7 @@ func TestBrokenSnapshots(t *testing.T) {
 }
 
 func TestOffAndMissing(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a := newMac(t, root, "A")
 	a.load()
@@ -268,6 +278,7 @@ func TestOffAndMissing(t *testing.T) {
 }
 
 func TestSavesReachCloudByThemselves(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a := newMac(t, root, "A")
 	told := make(chan Sync, 4)
@@ -292,6 +303,7 @@ func TestSavesReachCloudByThemselves(t *testing.T) {
 }
 
 func TestDailyBackupsAndRestore(t *testing.T) {
+	t.Parallel()
 	s, _ := newService(t)
 	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
 	s.now = func() time.Time { return day }
@@ -332,6 +344,7 @@ func TestDailyBackupsAndRestore(t *testing.T) {
 }
 
 func TestRestoreIsAChange(t *testing.T) {
+	t.Parallel()
 	a, b := pair(t)
 	b.expect("theirs", "ok", "")
 	all, _ := b.Backups()
@@ -347,6 +360,7 @@ func TestRestoreIsAChange(t *testing.T) {
 }
 
 func TestMovesOldDatabaseOnce(t *testing.T) {
+	t.Parallel()
 	old, path := newService(t)
 	mustSave(t, old, 0, []Row{{"tasks", "x1", "1"}}, nil)
 	// 故意不关：没合并的 WAL 也要带走
@@ -365,6 +379,7 @@ func TestMovesOldDatabaseOnce(t *testing.T) {
 }
 
 func TestModelStaysOnThisMac(t *testing.T) {
+	t.Parallel()
 	a, b := pair(t)
 	if err := a.SetModel("gemini-x"); err != nil {
 		t.Fatal(err)
@@ -376,5 +391,44 @@ func TestModelStaysOnThisMac(t *testing.T) {
 	}
 	if id, _ := b.Model(); id != "" {
 		t.Fatal(id)
+	}
+}
+
+// 两台各在什么进度、这台改没改过、人选了什么，合起来该怎么办。只看不动，所以能一条条列出来
+func TestJudge(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC)
+	rows := func(s string) []Row { return []Row{{"tasks", s, s}} }
+	from := func(device, body string, c clock) paper {
+		return paper{Device: device, Name: device, At: now, Clock: c, Sum: sum(rows(body)), Rows: rows(body)}
+	}
+	at := func(body, synced string, c clock) local {
+		return local{device: "a", rows: rows(body), sum: sum(rows(body)), memo: memo{Clock: c, Sum: sum(rows(synced))}}
+	}
+	for name, c := range map[string]struct {
+		mine  local
+		news  paper
+		keep  string
+		state string
+		take  bool
+		spare int
+		clock clock
+	}{
+		"那边新，只看":   {at("x", "x", clock{"a": 1}), from("b", "y", clock{"a": 1, "b": 1}), "", "newer", false, 0, clock{"a": 1}},
+		"那边新，换上":   {at("x", "x", clock{"a": 1}), from("b", "y", clock{"a": 1, "b": 1}), "newer", "ok", true, 1, clock{"a": 1, "b": 1}},
+		"都改过，不替人定": {at("z", "x", clock{"a": 1}), from("b", "y", clock{"a": 1, "b": 1}), "newer", "split", false, 0, clock{"a": 1}},
+		"都改过，用那边的": {at("z", "x", clock{"a": 1}), from("b", "y", clock{"a": 1, "b": 1}), "theirs", "ok", true, 1, clock{"a": 2, "b": 1}},
+		"都改过，留这台的": {at("z", "x", clock{"a": 1}), from("b", "y", clock{"a": 1, "b": 1}), "mine", "ok", false, 1, clock{"a": 2, "b": 1}},
+		"内容一样":     {at("y", "x", clock{"a": 1}), from("b", "y", clock{"b": 3}), "", "ok", false, 0, clock{"a": 1, "b": 3}},
+		"只有这台改过":   {at("z", "x", clock{"a": 1, "b": 1}), from("b", "y", clock{"b": 1}), "", "ok", false, 0, clock{"a": 2, "b": 1}},
+	} {
+		was := maps.Clone(c.mine.memo.Clock)
+		v := judge(c.mine, map[string]paper{"b": c.news}, c.keep, now)
+		if v.out.State != c.state || (v.take != nil) != c.take || len(v.spare) != c.spare || !maps.Equal(v.memo.Clock, c.clock) || v.asks != (c.state != "ok") {
+			t.Errorf("%s：%+v", name, v)
+		}
+		if !maps.Equal(c.mine.memo.Clock, was) {
+			t.Errorf("%s：动了给它看的进度", name)
+		}
 	}
 }

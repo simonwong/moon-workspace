@@ -2,7 +2,9 @@ package screen
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -111,7 +113,7 @@ func (v *view) menu(trigger func(m *ui.MenuParts), open *ui.Signal[bool], look m
 		panel.Style(
 			s.Padding(4), s.Radius(radiusCanvas), s.MaxHeight(320), s.Overflow(s.Scroll), s.Shadow(rim, shine, lift, float), corner,
 			s.Enter(s.Opacity(0), s.Scale(.96), s.Y(-4)), s.Exit(s.Opacity(0), s.Scale(.98)),
-			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(riseMS, 0), ExitDuration: 100 * time.Millisecond, Flip: true}),
+			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(riseFor, 0), ExitDuration: 100 * time.Millisecond, Flip: true}),
 		).Material(frost{})
 		if look.fit {
 			panel.Style(s.MinWidth(144), s.MaxWidth(320))
@@ -136,7 +138,7 @@ func (v *view) menu(trigger func(m *ui.MenuParts), open *ui.Signal[bool], look m
 			row.Label(it.label).OnClick(it.do).Style(
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Height(menuRow), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(radiusControl),
 				s.FontWeight(500), s.Focused(s.Background(bgHover)), s.When(it.risk, s.TextColor(risk)),
-				from(0, -8, fadeMS, 30*time.Millisecond+time.Duration(min(i, 4))*stagger),
+				from(0, -8, fadeFor, 30*time.Millisecond+time.Duration(min(i, 4))*stagger),
 			).Children(func() {
 				dim := s.When(!it.risk, muted)
 				if it.icon != nil {
@@ -274,7 +276,7 @@ const (
 // most 是最多多宽，nil 不限。
 func (v *view) segmented(label string, items func() []part, value func() string, do func(string), most func() float32) ui.Element {
 	type slot struct{ x, w float32 }
-	all := ui.NewMemoFunc(items, func(a, b []part) bool { return fmt.Sprint(a) == fmt.Sprint(b) })
+	all := ui.NewMemoFunc(items, slices.Equal[[]part])
 	slots := ui.NewMemoFunc(func() map[string]slot {
 		out, x := map[string]slot{}, float32(4)
 		for _, it := range all.Get() {
@@ -283,7 +285,7 @@ func (v *view) segmented(label string, items func() []part, value func() string,
 			x += w + 2
 		}
 		return out
-	}, func(a, b map[string]slot) bool { return fmt.Sprint(a) == fmt.Sprint(b) })
+	}, maps.Equal[map[string]slot, map[string]slot])
 	whole := func() float32 {
 		w := float32(4)
 		for _, p := range slots.Get() {
@@ -371,7 +373,7 @@ func (v *view) segmented(label string, items func() []part, value func() string,
 					here := func() bool { return value() == it.id }
 					ui.ButtonBase().AccessSelected(here).OnClick(func() { do(it.id) }).FocusRingOffset(-2).Style(
 						s.Width(func() float32 { return slots.Get()[it.id].w }), s.Height(control), s.Shrink(0), s.Radius(radiusFull), s.FontWeight(500), s.NoWrap(true),
-						muted, s.Hover(s.TextColor(fgPrimary)), s.When(here, s.TextColor(fgPrimary)), ui.Animate(&ui.Transition{Colors: true, Animation: timing(riseMS, 0)}),
+						muted, s.Hover(s.TextColor(fgPrimary)), s.When(here, s.TextColor(fgPrimary)), ui.Animate(&ui.Transition{Colors: true, Animation: timing(riseFor, 0)}),
 					).Children(func() {
 						ui.Text(it.name)
 						if it.busy {

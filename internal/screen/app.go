@@ -36,7 +36,7 @@ func View(r *session.Root) func() {
 		c.SetTooltipStyle(s.Of(
 			s.Background(s.LightDark(s.Hex("#2a2b31"), s.Hex("#e8e8ec"))), s.TextColor(s.LightDark(s.Hex("#f5f5f7"), s.Hex("#1c1d22"))),
 			s.FontSize(textSM), s.Radius(6), s.MaxWidth(320), s.Padding(5, 8),
-			s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(pressMS, 0)}),
+			s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(pressFor, 0)}),
 		))
 		r.Mount()
 		ui.Box().Style(s.Size(s.Fill), s.Background(bgCanvas), s.FontSize(textMD), s.LineHeight(1.4), s.TextColor(fgPrimary)).Children(func() {
@@ -203,7 +203,7 @@ func (v *view) pages(today *ui.Memo[domain.Day]) {
 		return where{r.Page, r.ID, r.Kind, space}
 	}, func(at where) {
 		// 换了空间，就顺着方向进来：往右切，从右边进
-		x, y, d := float32(0), float32(4), riseMS
+		x, y, d := float32(0), float32(4), riseFor
 		if all := v.s.Bench.Peek().SpaceList(); last != "" && last != at.space {
 			was, now := 0, 0
 			for i, sp := range all {
@@ -214,7 +214,7 @@ func (v *view) pages(today *ui.Memo[domain.Day]) {
 					now = i
 				}
 			}
-			x, y, d = 16, 0, moveMS
+			x, y, d = 16, 0, moveFor
 			if now < was {
 				x = -16
 			}
@@ -348,7 +348,7 @@ func (v *view) seek() {
 		return clamp(v.w()/2-24-28-v.switchWide()/2, 160, 240)
 	}
 	capsule().Role(ui.RoleSearch).Style(s.Position(s.Absolute), s.Right(20), s.Top((BarTall-control-8)/2)).Children(func() {
-		ui.Row().Style(s.Width(wide), s.Height(control), s.Overflow(s.Clip), s.Radius(radiusFull), ui.Animate(&ui.Transition{Width: true, Animation: timing(riseMS, 0)})).Children(func() {
+		ui.Row().Style(s.Width(wide), s.Height(control), s.Overflow(s.Clip), s.Radius(radiusFull), ui.Animate(&ui.Transition{Width: true, Animation: timing(riseFor, 0)})).Children(func() {
 			glass := v.iconButton("搜索", icSearch, func() { v.s.Command("search") }).KeepFocus().
 				TabStop(true).Style(s.Radius(radiusFull)).Tooltip(func() string {
 				if open() {
@@ -377,7 +377,7 @@ func (v *view) seek() {
 						v.s.Unseek()
 					}
 				})
-				in.Style(s.Width(200), s.Height(control), s.PaddingRight(8), s.PlaceholderColor(fgTertiary), s.CaretColor(accent), s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeMS, 0)})).FocusRing(false).
+				in.Style(s.Width(200), s.Height(control), s.PaddingRight(8), s.PlaceholderColor(fgTertiary), s.CaretColor(accent), s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeFor, 0)})).FocusRing(false).
 					AutoFocus(ui.FocusOptions{PreventScroll: true, NoRing: true})
 			})
 		})
@@ -413,7 +413,7 @@ func (v *view) sidebar() {
 		ui.Column().DragWindow().Role(ui.RoleNavigation).Label("去处").Style(
 			s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(v.side), s.Justify(s.SpaceBetween), s.Gap(24),
 			s.Padding(BarTall+8, 12, 16, 12), s.When(func() bool { return !wide() }, s.PaddingX(8)), s.Overflow(s.Clip),
-			s.Background(bgCanvas), from(-16, 0, riseMS, 0),
+			s.Background(bgCanvas), from(-16, 0, riseFor, 0),
 		).Children(func() {
 			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Insets(0), s.Background(bgHover))
 			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(1), s.Background(lineSubtle))

@@ -23,7 +23,6 @@ var (
 	fgTertiary  = s.Palette.Warning
 	accent      = s.Palette.Accent
 	accentSolid = s.Palette.AccentPressed
-	accentSoft  = s.Palette.Selection
 	onAccent    = s.Palette.AccentText
 	risk        = s.Palette.Danger
 	doneInk     = s.Palette.Success
@@ -101,12 +100,12 @@ const mono = "SF Mono, Menlo, monospace"
 
 // 时长按动的东西多大来选：按下、变色、小块出现、整页换内容
 const (
-	pressMS  = 120 * time.Millisecond
-	fadeMS   = 160 * time.Millisecond
-	riseMS   = 220 * time.Millisecond
-	moveMS   = 260 * time.Millisecond
-	settleMS = 280 * time.Millisecond
-	stagger  = 24 * time.Millisecond
+	pressFor  = 120 * time.Millisecond
+	fadeFor   = 160 * time.Millisecond
+	riseFor   = 220 * time.Millisecond
+	moveFor   = 260 * time.Millisecond
+	settleFor = 280 * time.Millisecond
+	stagger   = 24 * time.Millisecond
 )
 
 var (
@@ -118,7 +117,7 @@ var (
 	shine = s.BoxShadow{Y: 1, Color: glassShine, Inset: true}
 
 	// pressable 是能点的东西：变色快，按下小一点
-	pressable = s.Of(ui.Animate(&ui.Transition{Colors: true, Opacity: true, Pose: true, Animation: ui.Animation{Duration: pressMS, Ease: easeOut}}))
+	pressable = s.Of(ui.Animate(&ui.Transition{Colors: true, Opacity: true, Pose: true, Animation: ui.Animation{Duration: pressFor, Ease: easeOut}}))
 	sink      = s.Pressed(s.Scale(.97))
 )
 
@@ -131,7 +130,7 @@ func timing(d, delay time.Duration) ui.Animation {
 }
 
 // rise 是换了内容：从下面 4px 淡入
-func rise() s.Attr { return from(0, 4, riseMS, 0) }
+func rise() s.Attr { return from(0, 4, riseFor, 0) }
 
 // from 是从偏一点的地方淡入，没有就直接消失
 func from(x, y float32, d, delay time.Duration) s.Attr {

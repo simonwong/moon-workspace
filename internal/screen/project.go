@@ -167,7 +167,7 @@ func (v *view) projectHead(p func() *domain.Project, now *ui.Memo[stand], edit f
 			return nil
 		}
 		var out []choice
-		if st.next != nil && st.ask == nil && !wb.IsFront(st.next, v.s.Now.Get()) {
+		if st.next != nil && st.ask == nil && wb.Front(st.next.SpaceID, v.s.Now.Get()) != st.next {
 			out = append(out, choice{label: "先做这件", icon: icTop, do: func() { v.s.Run(domain.Op{Do: "lead", ID: st.next.ID}) }})
 		}
 		for _, sp := range wb.SpaceList() {
@@ -251,8 +251,7 @@ func (v *view) cols4(id string, p func() *domain.Project, now *ui.Memo[stand], n
 		s.GapX(32), s.GapY(32), s.MarginTop(32), s.When(narrow, s.GapX(24), s.GapY(20), s.MarginTop(8)), s.Align(s.Start),
 	)
 	body.Children(func() {
-		var base *field
-		base = v.dots(body, func() []orb {
+		base := v.dots(body, func() []orb {
 			var out []orb
 			for i, o := range at.Get() {
 				r, density := 12.0, []float64{1, 1, .5, .2}[i]

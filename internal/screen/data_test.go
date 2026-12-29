@@ -69,8 +69,6 @@ func (b *hand) next(project string) string {
 	panic("没有下一步")
 }
 
-func ptr[T any](v T) *T { return &v }
-
 func (b *hand) space(days int, name string) string {
 	return b.run(days, domain.Op{Do: "space", Name: name})
 }
@@ -206,7 +204,7 @@ func worst(at time.Time) *domain.Bench {
 	}
 	// 每种状态都有一个
 	app := b.run(800, domain.Op{Do: "project", SpaceID: space, AreaID: areas[0], Name: "Aleksandra Wiśniewska-Kowalczyk 的作品集官网第二次改版", Kind: domain.App, Text: "先看 " + url + "\n再决定要不要重做\n第三行：<b>别丢</b> &amp; **原样**", First: &domain.Draft{Say: "回复 bartholomew.fitzgerald@northwind-industries-holdings.example.com 关于授权的问题", Done: "对方书面确认，并把 Q3 Board Deck — FINAL (revised) v12 [approved by legal].pdf 存进资料夹"}})
-	b.run(799, domain.Op{Do: "edit-project", ID: app, Patch: &domain.Patch{Goal: ptr("让第一次来的人十秒内看懂我做过什么、能帮上什么忙，并且愿意留下邮箱 first.last+billing-notifications@example.com"), Stop: ptr("连续三个月每月新访客不到 100 个，或者每周要花超过 5 个小时维护")}})
+	b.run(799, domain.Op{Do: "edit-project", ID: app, Patch: &domain.Patch{Goal: new("让第一次来的人十秒内看懂我做过什么、能帮上什么忙，并且愿意留下邮箱 first.last+billing-notifications@example.com"), Stop: new("连续三个月每月新访客不到 100 个，或者每周要花超过 5 个小时维护")}})
 	b.run(400, domain.Op{Do: "note", On: app, Text: "一年多以前说的话"})
 	for i := range 26 {
 		text := fmt.Sprintf("第 %d 次进展", i+1)
@@ -250,7 +248,7 @@ func worst(at time.Time) *domain.Bench {
 	b.task(2, space, "", true, domain.Draft{Say: "想一想要不要继续做播客"})
 	b.run(1, domain.Op{Do: "lead", ID: app})
 	// 一个项目同时做好几件，优先级各不一样
-	b.run(1, domain.Op{Do: "edit-task", ID: b.next(app), Patch: &domain.Patch{Priority: ptr(domain.High)}})
+	b.run(1, domain.Op{Do: "edit-task", ID: b.next(app), Patch: &domain.Patch{Priority: new(domain.High)}})
 	b.task(1, space, app, false, domain.Draft{Say: "改"})
 	b.task(1, space, app, false, domain.Draft{Say: "给每一篇案例补上开始和结束的年月、合作方的全名、我具体负责的部分，以及上线三个月以后的数据", Priority: domain.Low})
 	b.task(1, space, app, true, domain.Draft{Say: "把首页第一屏的字数减到三十个以内，再问三个没看过的人看懂了什么", Priority: domain.High})
@@ -313,12 +311,12 @@ func rich(at time.Time) *domain.Bench {
 		add(4, true, domain.Draft{Say: say})
 	}
 	edit := func(id string, p domain.Patch) { b.run(3, domain.Op{Do: "edit-project", ID: id, Patch: &p}) }
-	edit(p, domain.Patch{Goal: ptr("让第一次看鸟的人，出门前五分钟就知道附近今天能看到什么、该去哪"), Stop: ptr("连续两个迁徙季都没有人用")})
+	edit(p, domain.Patch{Goal: new("让第一次看鸟的人，出门前五分钟就知道附近今天能看到什么、该去哪"), Stop: new("连续两个迁徙季都没有人用")})
 	edit(p, domain.Patch{Links: &[]domain.Link{{URL: "https://github.com/moonunder/bird-atlas"}, {URL: "https://birds.example.com", Name: "线上地址"}, {URL: "https://search.example.com/console", Name: "搜索后台"}, {URL: "https://data.example.org/routes", Name: "路线数据来源"}}})
-	edit(p, domain.Patch{Memo: ptr("**发布前要做的**\n1. 跑一遍路线数据的校验\n2. 在旧手机上打开一次地图\n3. 看一眼搜索后台有没有报错\n\n**别忘了**\n- 地图服务每月 5 万次以内免费，超了会停\n- 协会的联系人只在周二、周四回信\n- 旧版数据说明在 https://data.example.org/routes/v1\n\n照片一律先问授权再放上去，来源写在图下面。")})
-	edit(p, domain.Patch{Priority: ptr(domain.High)})
+	edit(p, domain.Patch{Memo: new("**发布前要做的**\n1. 跑一遍路线数据的校验\n2. 在旧手机上打开一次地图\n3. 看一眼搜索后台有没有报错\n\n**别忘了**\n- 地图服务每月 5 万次以内免费，超了会停\n- 协会的联系人只在周二、周四回信\n- 旧版数据说明在 https://data.example.org/routes/v1\n\n照片一律先问授权再放上去，来源写在图下面。")})
+	edit(p, domain.Patch{Priority: new(domain.High)})
 	pod := b.run(70, domain.Op{Do: "project", SpaceID: space, Name: "周末播客", Kind: domain.Ongoing, First: &domain.Draft{Say: "录第 11 期"}, Text: "两周一期，先做起来"})
-	edit(pod, domain.Patch{Goal: ptr("两周一期，先做满二十期")})
+	edit(pod, domain.Patch{Goal: new("两周一期，先做满二十期")})
 	b.project(1, space, area, "旧书架", domain.Tool, "")
 	b.task(2, space, "", false, domain.Draft{Say: "给自行车打气"})
 	return b.in(space)

@@ -309,7 +309,7 @@ func (v *view) taskMenu(t *domain.Task, p *domain.Project) []choice {
 		op.ID = t.ID
 		out = append(out, choice{label: label, icon: icon, do: func() { v.s.Run(op) }})
 	}
-	if t.State == domain.Open && !wb.IsFront(t, v.s.Now.Get()) {
+	if t.State == domain.Open && wb.Front(t.SpaceID, v.s.Now.Get()) != t {
 		add("先做这件", icTop, domain.Op{Do: "lead"})
 	}
 	var homes []*domain.Project

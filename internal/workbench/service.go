@@ -170,11 +170,13 @@ func (s *Service) Save(rev int64, put []Row, del []Key) (Saved, error) {
 		return Saved{}, err
 	}
 	// 开着过了夜，今天的第一次改动前也要留一份
-	was, rows, err := db.load()
-	if err != nil {
-		return Saved{}, s.explain("存不了", err)
+	if s.kept != s.todays() {
+		was, rows, err := db.load()
+		if err != nil {
+			return Saved{}, s.explain("存不了", err)
+		}
+		s.today(was, rows)
 	}
-	s.today(was, rows)
 	next, err := db.save(rev, put, del)
 	if errors.Is(err, errConflict) {
 		return Saved{Conflict: true}, nil
@@ -222,7 +224,8 @@ func (s *Service) Model() (id string, err error) {
 	if err != nil {
 		return "", err
 	}
-	return id, db.local(modelKey, &id)
+	err = db.local(modelKey, &id)
+	return id, err
 }
 
 // SetModel 记住选的模型。
@@ -246,7 +249,8 @@ func (s *Service) Talk() (body string, err error) {
 	if err != nil {
 		return "", err
 	}
-	return body, db.local(talkKey, &body)
+	err = db.local(talkKey, &body)
+	return body, err
 }
 
 // KeepTalk 记下没答完的那句，答完了换成空的。只记在这台 Mac：不同步，不进备份，也不算一次改动。

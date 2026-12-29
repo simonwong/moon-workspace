@@ -19,6 +19,7 @@ var (
 	errBlocked  = errors.New("Google 的内容审核没有放行这句话")
 	errTooLong  = errors.New("回答太长，后面的断了")
 	errBroken   = errors.New("连接断了，没有答完")
+	errSlow     = errors.New("Google 太久没有回答，稍后再试")
 	errMangled  = errors.New("没有改成，再试一次")
 	errOdd      = errors.New("没有答完，再试一次")
 )
@@ -146,7 +147,9 @@ func once(ctx context.Context, to Model, model, how, what string) (string, error
 		return "", err
 	}
 	var t turn
-	if err := to.Talk(ctx, model, body, t.take); err != nil {
+	if err := to.Talk(ctx, model, body, t.take); errors.Is(err, context.DeadlineExceeded) {
+		return "", errSlow
+	} else if err != nil {
 		return "", err
 	}
 	// 说了一半的不能当成说完了，后半段会从此不见

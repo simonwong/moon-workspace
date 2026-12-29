@@ -6,7 +6,7 @@ import { spacesOf } from "../domain/view";
 
 const TASKS = ["open", "candidate", "waiting", "proposed", "done", "dropped"];
 const PROJECTS = ["build", "iterate", "care", "paused", "completed", "dropped"];
-/** 照 docs/api.md 的“查”：list 列出来，get 看全文。现在给 MCP 用，参数的说明在 internal/outside/server.go，两处要一起改 */
+/** 照 docs/api.md 的“查”：list 列出来，get 看全文。现在给 MCP 用，参数的说明在 internal/assistant/look.go */
 const List = z.strictObject({
   type: z.enum(["space", "area", "project", "task", "memory"]),
   space_id: z.string().optional(),

@@ -3,6 +3,7 @@ package session
 import (
 	"encoding/json"
 	"log"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -132,9 +133,7 @@ func (p *planner) arrange(fresh bool) {
 
 func (p *planner) fail(id, why string) {
 	all := map[string]string{}
-	for k, v := range p.failed.Peek() {
-		all[k] = v
-	}
+	maps.Copy(all, p.failed.Peek())
 	delete(all, id)
 	if why != "" {
 		all[id] = why

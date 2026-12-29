@@ -30,15 +30,6 @@ func (g *stage) spill(w float32) []string {
 	return out
 }
 
-func (g *stage) moonAt() ui.Rect {
-	for _, a := range g.tt.AccessAll() {
-		if strings.HasPrefix(a.Name, "全部任务。") || strings.HasPrefix(a.Name, "回首页。") {
-			return a.Bounds
-		}
-	}
-	return ui.Rect{}
-}
-
 // TestHard：真会出现、但最难摆的内容，每页在几种窗口里都走一遍。
 func TestHard(t *testing.T) {
 	for _, set := range sets {

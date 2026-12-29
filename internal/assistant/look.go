@@ -14,7 +14,7 @@ import (
 	"moon-workspace/internal/domain"
 )
 
-// 照 docs/api.md 的“查”：list 列出来，get 看全文。现在给 MCP 用，参数的说明在 internal/outside/server.go，两处要一起改。
+// 照 docs/api.md 的“查”：list 列出来，get 看全文。现在给 MCP 用。
 
 var (
 	taskStates    = []string{"open", "candidate", "waiting", "proposed", "done", "dropped"}
@@ -22,6 +22,35 @@ var (
 )
 
 const listMost = 50
+
+// Looks 是外面的 AI 能怎么看，照它问 Look。Schema 是参数的说明，JSON Schema。
+var Looks = []struct{ Name, Title, What, Schema string }{
+	{"list", "列出", "列出空间、领域、项目、任务或记忆，能筛选。最多 50 件，按该先做的先后。长的说明不在里面，用 get 看", listSchema},
+	{"get", "看全文", "按编号看全文，一次最多 10 个", getSchema},
+}
+
+const listSchema = `{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type"],
+  "properties": {
+    "type": {"type": "string", "enum": ["space", "area", "project", "task", "memory"], "description": "space 空间；area 领域，项目的分组；project 项目；task 任务；memory 用户要长期记住的事"},
+    "space_id": {"type": "string", "description": "只看哪个空间里的。不写就看全部空间"},
+    "area_id": {"type": "string", "description": "只看哪个领域里的，用于 project 和 task"},
+    "project_id": {"type": "string", "description": "只看哪个项目里的，用于 task"},
+    "state": {"type": "array", "items": {"type": "string", "enum": ["open", "candidate", "waiting", "proposed", "done", "dropped", "build", "iterate", "care", "paused", "completed"]}, "description": "只看哪些状态，用于 project 和 task，不写就只列没结束的。任务：open 在做，candidate 候选，waiting 在等别人，proposed 应用提议的，done 做完，dropped 放弃。项目：build 开发，iterate 迭代，care 维护，paused 暂停，completed 完结，dropped 终止"},
+    "query": {"type": "string", "description": "名字里有的字"}
+  }
+}`
+
+const getSchema = `{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ids"],
+  "properties": {
+    "ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 10, "description": "list 给的编号，如 x5"}
+  }
+}`
 
 type (
 	listed struct {
@@ -84,14 +113,14 @@ func stateSeen(t *domain.Task) string {
 	return string(t.State)
 }
 func taskShort(t *domain.Task) taskSeen {
-	x := taskSeen{mark: mark{ID: t.ID}, Title: t.Say, State: stateSeen(t), ProjectID: t.ProjectID, SpaceID: t.SpaceID, Priority: string(t.Priority), Due: t.When}
+	x := taskSeen{ID: t.ID, Title: t.Say, State: stateSeen(t), ProjectID: t.ProjectID, SpaceID: t.SpaceID, Priority: string(t.Priority), Due: t.When}
 	if t.Wait != nil {
 		x.WaitFor, x.WaitUntil = t.Wait.On, t.Wait.Until
 	}
 	return x
 }
 func projectShort(p *domain.Project) projectSeen {
-	return projectSeen{mark: mark{ID: p.ID}, Name: p.Name, Kind: string(p.Kind), State: string(p.State), SpaceID: p.SpaceID, AreaID: p.AreaID, Priority: string(p.Priority)}
+	return projectSeen{ID: p.ID, Name: p.Name, Kind: string(p.Kind), State: string(p.State), SpaceID: p.SpaceID, AreaID: p.AreaID, Priority: string(p.Priority)}
 }
 
 // tasksIn：能动手的照应用排的先后，再是别的没结束的，要紧的在前，最后是结束了的，新的在前
@@ -214,18 +243,18 @@ func list(wb *domain.Bench, args string, now time.Time) (any, error) {
 		switch q.Type {
 		case "space":
 			if has(s.Name) {
-				add(otherSeen{mark: mark{ID: s.ID}, Name: s.Name})
+				add(otherSeen{ID: s.ID, Name: s.Name})
 			}
 		case "area":
 			for _, a := range wb.Areas.All() {
 				if a.SpaceID == s.ID && has(a.Name) {
-					add(otherSeen{mark: mark{ID: a.ID}, Name: a.Name, SpaceID: s.ID})
+					add(otherSeen{ID: a.ID, Name: a.Name, SpaceID: s.ID})
 				}
 			}
 		case "memory":
 			for _, m := range wb.MemoriesOf(s.ID) {
 				if has(m.Text) {
-					add(otherSeen{mark: mark{ID: m.ID}, Text: m.Text, SpaceID: s.ID})
+					add(otherSeen{ID: m.ID, Text: m.Text, SpaceID: s.ID})
 				}
 			}
 		case "project":
@@ -283,5 +312,5 @@ func full(wb *domain.Bench, id string) any {
 	if m := wb.Memories.Get(id); m != nil {
 		return otherSeen{mark: mark{"memory", id}, Text: m.Text, SpaceID: m.SpaceID}
 	}
-	return otherSeen{mark: mark{ID: id}, Why: "没有这个编号"}
+	return otherSeen{ID: id, Why: "没有这个编号"}
 }

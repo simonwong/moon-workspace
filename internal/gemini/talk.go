@@ -10,8 +10,8 @@ import (
 	"net/url"
 )
 
-// Broken 是说到一半断了。
-var Broken = errors.New("连接断了，没有答完")
+// ErrBroken 是说到一半断了。
+var ErrBroken = errors.New("连接断了，没有答完")
 
 // Talk 说一句，回来的内容到一段给一段，都是 JSON。密钥在这里加上。报错都换成了能看懂的话；ctx 取消时返回它的原因。
 func (g *Gemini) Talk(ctx context.Context, model string, body []byte, each func([]byte)) error {
@@ -30,7 +30,7 @@ func (g *Gemini) Talk(ctx context.Context, model string, body []byte, each func(
 		return ctx.Err()
 	}
 	if err != nil {
-		return errors.New(unreachable)
+		return offline(err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -49,7 +49,7 @@ func (g *Gemini) Talk(ctx context.Context, model string, body []byte, each func(
 			return nil
 		}
 		if err != nil {
-			return Broken
+			return ErrBroken
 		}
 	}
 }

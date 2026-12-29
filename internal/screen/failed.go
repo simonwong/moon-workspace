@@ -45,7 +45,7 @@ func (v *view) opening() {
 	ui.Column().Role(ui.RoleStatus).Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Box().Style(s.Size(holeCols*pitch, holeRows*pitch), s.Shrink(0)).Children(func() {
 			ui.Show(func() bool { return slow.Get() > 1 }, func() {
-				v.hole().Style(s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(settleMS, 0)}))
+				v.hole().Style(s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(settleFor, 0)}))
 			})
 		})
 		ui.Text(func() string {

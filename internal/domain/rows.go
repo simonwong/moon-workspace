@@ -40,9 +40,9 @@ func (c cell) stored() Stored {
 	}
 	return Stored{c.table, c.id, c.body}
 }
-func cells[T any](out []cell, name string, t *Table[T]) []cell {
+func cells[T any](out []cell, t *Table[T]) []cell {
 	for _, id := range t.ids {
-		out = append(out, cell{table: name, id: id, row: t.rows[id]})
+		out = append(out, cell{table: t.name, id: id, row: t.rows[id]})
 	}
 	return out
 }
@@ -50,11 +50,11 @@ func cells[T any](out []cell, name string, t *Table[T]) []cell {
 func (wb *Bench) cells() []cell {
 	meta := func(id string, v any) cell { return cell{table: "meta", id: id, body: Encode(v)} }
 	out := []cell{meta("version", 5), meta("activeSpaceId", wb.Active), meta("seq", wb.Seq), meta("digests", wb.Digests), meta("notes", wb.Notes)}
-	out = cells(out, "spaces", wb.Spaces)
-	out = cells(out, "areas", wb.Areas)
-	out = cells(out, "projects", wb.Projects)
-	out = cells(out, "tasks", wb.Tasks)
-	out = cells(out, "memories", wb.Memories)
+	out = cells(out, wb.Spaces)
+	out = cells(out, wb.Areas)
+	out = cells(out, wb.Projects)
+	out = cells(out, wb.Tasks)
+	out = cells(out, wb.Memories)
 	for _, e := range wb.Entries {
 		out = append(out, cell{table: "entries", id: e.ID, row: e})
 	}

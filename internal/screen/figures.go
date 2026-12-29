@@ -204,7 +204,7 @@ func figure(as func() string, of func(as string) shape) {
 			}
 			f := of(as)
 			all := f.specks()
-			ui.Box().Style(s.Size(float32(f.w), figureTall), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeMS, 0), ExitDuration: -1})).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Box().Style(s.Size(float32(f.w), figureTall), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeFor, 0), ExitDuration: -1})).Draw(func(p *ui.Painter, r ui.Rect) {
 				for _, c := range all {
 					if p.Theme().Dark && !c.dark || !p.Theme().Dark && !c.light {
 						continue

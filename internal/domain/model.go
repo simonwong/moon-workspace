@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"time"
 )
 
 // Space 是最外层的边界。
@@ -227,15 +226,17 @@ func (p *Plan) pick(t *Task) int {
 
 // Table 是一张表，记得写入的先后。
 type Table[T any] struct {
+	// name 是存进数据库时的表名
+	name string
 	ids  []string
 	rows map[string]*T
 	// 任务按项目分好的组。一页里每个项目都要问好几遍，用了几年有几千条任务，不能每问一次扫一遍
 	groups atomic.Pointer[map[string][]*Task]
 }
 
-func newTable[T any]() *Table[T] { return &Table[T]{rows: map[string]*T{}} }
+func newTable[T any](name string) *Table[T] { return &Table[T]{name: name, rows: map[string]*T{}} }
 func (t *Table[T]) clone() *Table[T] {
-	return &Table[T]{ids: slices.Clone(t.ids), rows: maps.Clone(t.rows)}
+	return &Table[T]{name: t.name, ids: slices.Clone(t.ids), rows: maps.Clone(t.rows)}
 }
 
 // Get 取一行，没有就是 nil。取到的不能改。
@@ -356,9 +357,17 @@ const (
 // Empty 是什么都没有的工作台。
 func Empty() *Bench {
 	return &Bench{
-		Spaces: newTable[Space](), Areas: newTable[Area](), Projects: newTable[Project](), Tasks: newTable[Task](), Memories: newTable[Memory](),
+		Spaces: newTable[Space]("spaces"), Areas: newTable[Area]("areas"), Projects: newTable[Project]("projects"), Tasks: newTable[Task]("tasks"), Memories: newTable[Memory]("memories"),
 		Digests: map[string]Digest{}, Notes: map[string]string{},
 	}
+}
+
+// fork 复制一份来改，原来的不动。各行共用，要改哪行就换上新的一行
+func (wb *Bench) fork() *Bench {
+	n := *wb
+	n.Spaces, n.Areas, n.Projects, n.Tasks, n.Memories = wb.Spaces.clone(), wb.Areas.clone(), wb.Projects.clone(), wb.Tasks.clone(), wb.Memories.clone()
+	n.Entries = slices.Clone(wb.Entries)
+	return &n
 }
 
 // Space 是现在看着的空间。
@@ -816,9 +825,6 @@ func (wb *Bench) Ordered(spaceID string) []string {
 	slices.SortStableFunc(ids, func(a, b string) int { return rank(a) - rank(b) })
 	return ids
 }
-
-// Today 是现在这一刻在本地的哪天。
-func Today() string { return ToDay(time.Now()) }
 
 // SpaceIn 是这一行属于哪个空间：看改以前的样子，原来没有的看现在的。
 func (b Before) SpaceIn(wb *Bench) string {

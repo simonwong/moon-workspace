@@ -123,6 +123,13 @@ type Op struct {
 	High       bool    `json:"high,omitempty"`
 }
 
+func (op Op) patch() *Patch {
+	if op.Patch == nil {
+		return &Patch{}
+	}
+	return op.Patch
+}
+
 // MarshalJSON 只写改到的，去掉的写 null。
 func (p Patch) MarshalJSON() ([]byte, error) {
 	m := map[string]any{}

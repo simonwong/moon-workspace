@@ -149,5 +149,6 @@ func ask(ctx context.Context, path string, q Ask) (r Reply, err error) {
 	if _, err := c.Write(b); err != nil {
 		return r, err
 	}
-	return r, json.NewDecoder(c).Decode(&r)
+	err = json.NewDecoder(c).Decode(&r)
+	return r, err
 }

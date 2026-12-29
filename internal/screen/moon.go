@@ -30,7 +30,7 @@ func (v *view) moonLight(today *ui.Memo[domain.Day]) {
 		page session.Page
 		p    float32
 	}
-	at := ui.NewAnimated(0, timing(riseMS, 0))
+	at := ui.NewAnimated(0, timing(riseFor, 0))
 	first := true
 	ui.Watch(func() spot {
 		if docked() {
@@ -58,7 +58,7 @@ func (v *view) moonLight(today *ui.Memo[domain.Day]) {
 		s.Y(func() float32 { return -far() * at.Get() }),
 		s.Scale(func() float32 { return 1 - (1-moonSmall/(v.moon()+2*moonPad))*at.Get() }),
 		// 搜索展开时占了它停的地方
-		s.When(v.s.Seeking.Get, s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeMS, 0)}),
+		s.When(v.s.Seeking.Get, s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeFor, 0)}),
 	).IgnoreInput(v.s.Seeking.Get).Children(func() {
 		// 平时只是一枚月亮，指着、键盘走到时才看得出是按钮
 		inner := ui.ButtonBase()

@@ -610,3 +610,31 @@ func TestAssistant(t *testing.T) {
 		t.Error(e)
 	}
 }
+
+// 清单还没点头就接着说：上一句已经说出来的，它要看得到
+func TestTalkOverList(t *testing.T) {
+	d := bench(t)
+	g, to := fake(t, turnOf(append(says("我打算改这两件"), use("change_many", two))...), turnOf(says("好")...))
+	s := open(t, d.wb, to, &drawer{})
+	s.ask(d, "排一下")
+	s.line.until(t, s.Waiting)
+	s.ask(d, "先别动，我再想想")
+	s.line.until(t, func() bool { return !s.Busy() })
+	g.Lock()
+	defer g.Unlock()
+	if got := domain.Encode(g.got[len(g.got)-1].Contents); !strings.Contains(got, "我打算改这两件") {
+		t.Error("上一句的回答没带上：", got)
+	}
+}
+
+// 换了一份数据以后，后台还在问的要断开，也不再回话
+func TestLeaveStopsAsking(t *testing.T) {
+	d := bench(t)
+	g, to := fake(t, reply{hang: true})
+	s := open(t, d.wb, to, &drawer{})
+	s.Arrange(d.mine, false, func(*domain.Plan, string) { t.Error("已经放手，不该再回话") })
+	s.line.until(t, func() bool { g.Lock(); defer g.Unlock(); return len(g.got) == 1 })
+	s.Leave()
+	s.Leave() // 退出时会再来一次
+	s.line.until(t, func() bool { g.Lock(); defer g.Unlock(); return g.gone == 1 })
+}

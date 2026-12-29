@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -297,10 +298,8 @@ func putLocal(to interface {
 
 // 表名会拼进 SQL，只认上面列出的。
 func known(table string) error {
-	for _, t := range tables {
-		if t == table {
-			return nil
-		}
+	if slices.Contains(tables, table) {
+		return nil
 	}
 	return fmt.Errorf("没有 %q 这张表", table)
 }

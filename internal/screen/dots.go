@@ -258,7 +258,7 @@ func pair(from, to []orb) [][2]orb {
 func (f *field) step(now ui.Frame) bool {
 	dt := frameTime(now)
 	if len(f.pairs) > 0 {
-		t := clamp01(float64(now.Now.Sub(f.at)) / float64(moveMS))
+		t := clamp01(float64(now.Now.Sub(f.at)) / float64(moveFor))
 		if t >= 1 {
 			f.pairs = nil
 			f.show(f.to)

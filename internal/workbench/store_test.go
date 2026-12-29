@@ -48,6 +48,7 @@ func want(t *testing.T, got []string, w ...string) {
 }
 
 func TestKeepsRowsAndOrderAcrossReopen(t *testing.T) {
+	t.Parallel()
 	s, path := newService(t)
 	want(t, bodies(t, s))
 	if _, err := os.Stat(path); err != nil {
@@ -76,6 +77,7 @@ func TestKeepsRowsAndOrderAcrossReopen(t *testing.T) {
 }
 
 func TestTalkSurvivesReopenAndIsNotAChange(t *testing.T) {
+	t.Parallel()
 	s, path := newService(t)
 	if got, err := s.Talk(); err != nil || got != "" {
 		t.Fatalf("刚开始应该是空的：%q %v", got, err)
@@ -97,6 +99,7 @@ func TestTalkSurvivesReopenAndIsNotAChange(t *testing.T) {
 }
 
 func TestSecondWriterDoesNotOverwrite(t *testing.T) {
+	t.Parallel()
 	a, path := newService(t)
 	b := NewService(path)
 	defer Shut(b)
@@ -112,6 +115,7 @@ func TestSecondWriterDoesNotOverwrite(t *testing.T) {
 }
 
 func TestBadRowWritesNothing(t *testing.T) {
+	t.Parallel()
 	s, _ := newService(t)
 	rev := mustSave(t, s, 0, []Row{{"tasks", "x1", "1"}}, nil)
 	for _, bad := range []Row{{"tasks", "x3", "{坏的"}, {"sqlite_master", "x", "1"}, {"tasks; DROP TABLE tasks", "x", "1"}} {
@@ -124,6 +128,7 @@ func TestBadRowWritesNothing(t *testing.T) {
 }
 
 func TestLeavesUnreadableFilesAlone(t *testing.T) {
+	t.Parallel()
 	s, path := newService(t)
 	os.MkdirAll(filepath.Dir(path), 0o700)
 	junk := strings.Repeat("这不是数据库", 100)
@@ -140,6 +145,7 @@ func TestLeavesUnreadableFilesAlone(t *testing.T) {
 }
 
 func TestRefusesNewerSchema(t *testing.T) {
+	t.Parallel()
 	s, path := newService(t)
 	want(t, bodies(t, s))
 	s.open.db.Exec("PRAGMA user_version = 99")
@@ -152,6 +158,7 @@ func TestRefusesNewerSchema(t *testing.T) {
 }
 
 func TestUpgradesOldFilesInPlace(t *testing.T) {
+	t.Parallel()
 	s, path := newService(t)
 	rev := mustSave(t, s, 0, []Row{{"tasks", "x1", `{"say":"旧的"}`}, {"meta", "seq", "1"}}, nil)
 	// 退回第 1 版的样子：那时没有 memories

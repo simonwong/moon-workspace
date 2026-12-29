@@ -19,9 +19,9 @@ const (
 )
 
 // says 是入口现在的样子，用话说一遍
-var says = map[string]string{
-	"rest": "对话", "think": "对话，正在想", "write": "对话，正在回答", "work": "对话，正在改", "ask": "对话，等你确认",
-	"news": "对话，有新的回答", "failed": "对话，没有答上", "dream": "对话，AI 正在整理", "off": "对话，没接 AI",
+var says = map[session.Mood]string{
+	session.MoodRest: "对话", session.MoodThink: "对话，正在想", session.MoodWrite: "对话，正在回答", session.MoodWork: "对话，正在改", session.MoodAsk: "对话，等你确认",
+	session.MoodNews: "对话，有新的回答", session.MoodFailed: "对话，没有答上", session.MoodDream: "对话，AI 正在整理", session.MoodOff: "对话，没接 AI",
 }
 
 var (
@@ -59,9 +59,9 @@ func (v *view) chat() {
 		}).Expanded(open).OnClick(func() { v.s.OpenChat(!v.s.Chat.Peek()) }).
 			Style(s.Size(64, controlXL), s.Radius(radiusControl), pressable, sink).
 			Children(func() {
-				v.eyes(b, func() string {
+				v.eyes(b, func() session.Mood {
 					if open() {
-						return "open"
+						return openMood
 					}
 					return v.s.Mood()
 				}, func() bool { n := v.s.Last.Get(); return n != nil && !n.Spoken })
@@ -84,7 +84,7 @@ func (v *view) chatPanel() {
 		s.Radius(radiusPanel), s.Background(bgRaised), s.Shadow(rim, shine, lift, float), s.Align(s.Stretch),
 		// 从眼睛那里长出来。多了一句，从眼前的高度长过去
 		s.Origin(.91, 1.08), s.Enter(s.Opacity(0), s.Scale(.9)), s.Exit(s.Opacity(0), s.Scale(.9)),
-		ui.Animate(&ui.Transition{Opacity: true, Pose: true, Height: true, Animation: timing(riseMS, 0), ExitDuration: fadeMS}),
+		ui.Animate(&ui.Transition{Opacity: true, Pose: true, Height: true, Animation: timing(riseFor, 0), ExitDuration: fadeFor}),
 	).Children(func() {
 		ui.DynamicOn(func() inside { return inside{v.s.Space().ID, v.s.Sheet.Get() && v.s.AI().Link == assistant.On} }, func(at inside) {
 			if at.sheet {
@@ -292,7 +292,7 @@ func (v *view) turn(t turn) {
 		ui.Text(t.text).Style(
 			s.AlignSelf(s.End), s.MaxWidth(s.Percent(85)), s.Padding(8, 12), s.Radius(radiusCard), s.Background(bgSelected), flow,
 			s.When(undone, s.Background(bgHover), faint), s.Origin(1, 1), s.Enter(s.Opacity(0), s.Scale(.96)),
-			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(settleMS, 0)}),
+			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(settleFor, 0)}),
 		)
 		v.response(entry, talk, undone)
 	})
@@ -354,7 +354,7 @@ func (v *view) response(entry func() *domain.Entry, talk func() *assistant.Talk,
 func (v *view) changes(all []string) {
 	ui.Column().Role(ui.RoleList).Style(s.Gap(8), s.Padding(12), s.Radius(radiusCard), s.Background(bgHover)).Children(func() {
 		for i, c := range all {
-			ui.Row().Role(ui.RoleListItem).Style(s.Align(s.Start), s.Gap(8), flow, from(0, 4, riseMS, time.Duration(min(i, 8))*stagger)).Children(func() {
+			ui.Row().Role(ui.RoleListItem).Style(s.Align(s.Start), s.Gap(8), flow, from(0, 4, riseFor, time.Duration(min(i, 8))*stagger)).Children(func() {
 				ui.Box().Style(s.Size(4), s.Shrink(0), s.MarginTop(8), s.Radius(radiusFull), s.Background(dotCore))
 				ui.Text(c).Style(fill)
 			})

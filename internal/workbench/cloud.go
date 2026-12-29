@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,8 +186,7 @@ func (c Cloud) read() (map[string]paper, error) {
 			if name == c.Device+".json" && !errors.Is(err, fs.ErrPermission) {
 				continue
 			}
-			var torn tornError
-			if errors.As(err, &torn) {
+			if torn, ok := errors.AsType[tornError](err); ok {
 				torn.device = strings.TrimSuffix(name, ".json")
 				if info, err := f.Info(); err == nil {
 					torn.at = info.ModTime()
@@ -227,8 +227,7 @@ func failed(err error) Sync {
 		return Sync{State: "failed", Why: "没有权限。到“系统设置 → 隐私与安全性 → 文件与文件夹”里允许 iCloud 云盘"}
 	}
 	out := Sync{State: "failed", Why: plain(err)}
-	var torn tornError
-	if errors.As(err, &torn) {
+	if torn, ok := errors.AsType[tornError](err); ok {
 		out.Bad = torn.device
 	}
 	return out
@@ -347,7 +346,7 @@ func (s *Service) pass(keep string, wait time.Duration) Sync {
 	return out
 }
 
-// settle 比较本机和各份快照，决定要不要换数据、要不要重写自己那份（own 不为空就写）。
+// settle 比较本机和各份快照，照 judge 说的做：先备份，再换数据、记进度。own 不为空就要重写自己那份，由外面写。
 func (s *Service) settle(all map[string]paper, keep string) (own *paper, out Sync, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -363,105 +362,147 @@ func (s *Service) settle(all map[string]paper, keep string) (own *paper, out Syn
 	if err := db.local(memoKey, &m); err != nil {
 		return nil, out, err
 	}
-	me, now, mine := s.cloud.Device, s.now().UTC(), sum(rows)
-	if m.Clock == nil {
-		m.Clock = clock{}
-	}
-	empty := rev == 0
-	// 自带的内容没人改过，不算这台的改动，也不用写出去
 	var seeded int64
 	if err := db.local(seededKey, &seeded); err != nil {
 		return nil, out, err
 	}
-	pristine := !empty && seeded == rev
+	me := s.cloud.Device
+	mine := local{device: me, rows: rows, sum: sum(rows), empty: rev == 0, pristine: rev != 0 && seeded == rev, memo: m}
+	v := judge(mine, all, keep, s.now().UTC())
+	if v.idle {
+		return nil, v.out, nil
+	}
+	for _, old := range v.spare {
+		if _, err := s.keepsake(v.prefix, old); err != nil {
+			return nil, out, err
+		}
+	}
+	if v.take != nil {
+		if err := db.replace(rev, v.take.Rows, v.memo); err != nil {
+			return nil, out, err
+		}
+		s.swapped = true
+		mine.rows, mine.sum = v.take.Rows, v.take.Sum
+	}
+	// 先记进度再写文件：写到一半断了，下次看自己那份旧了会补写
+	if err := db.setLocal(memoKey, v.memo); err != nil {
+		return nil, out, err
+	}
+	if v.asks {
+		return nil, v.out, nil
+	}
+	if p, ok := all[me]; !ok || !p.Clock.covers(v.memo.Clock) || p.Sum != mine.sum {
+		own = &paper{Format: paperFormat, Schema: schemaVersion, Device: me, Name: s.cloud.Name, At: v.memo.At, Clock: v.memo.Clock, Sum: mine.sum, Rows: mine.rows}
+	}
+	return own, v.out, nil
+}
 
+// local 是本机眼下的样子。
+type local struct {
+	device string
+	rows   []Row
+	sum    string
+	// empty 是还没有数据；pristine 是只有自带的内容，没人改过：不算这台的改动，也不用写出去
+	empty, pristine bool
+	memo            memo
+}
+
+// verdict 是比过以后该怎么办。
+type verdict struct {
+	out Sync
+	// memo 是新的进度
+	memo memo
+	// spare 是动手以前先留进备份的，名字前面加上 prefix
+	spare  [][]Row
+	prefix string
+	// take 是换成这份，nil 就是留着本机的
+	take *paper
+	// asks 是要先问人，没定下来以前只记进度：自己的改动还在本机，另一边的也没动
+	asks bool
+	// idle 是什么都不用做，进度也不用记
+	idle bool
+}
+
+// judge 只看不动：比较本机和各份快照，说该怎么办。
+func judge(mine local, all map[string]paper, keep string, now time.Time) verdict {
+	me, m := mine.device, mine.memo
+	if m.Clock = maps.Clone(m.Clock); m.Clock == nil {
+		m.Clock = clock{}
+	}
 	// 内容一样就只是进度没对上，合起来就行
 	var news []paper
 	for _, p := range all {
 		if m.Clock.covers(p.Clock) {
 			continue
 		}
-		if !empty && p.Sum == mine {
-			m.Clock, m.Sum = join(m.Clock, p.Clock), mine
+		if !mine.empty && p.Sum == mine.sum {
+			m.Clock, m.Sum = join(m.Clock, p.Clock), mine.sum
 			continue
 		}
 		news = append(news, p)
 	}
 	news = drop(news, m.Clock)
-	dirty := !empty && !pristine && mine != m.Sum
+	dirty := !mine.empty && !mine.pristine && mine.sum != m.Sum
+	ok := func(v verdict) verdict {
+		v.memo, v.out = m, Sync{State: "ok", At: m.At.Format(time.RFC3339)}
+		return v
+	}
 
-	if len(news) > 0 {
-		theirs := latest(news)
-		clocks := []clock{m.Clock}
-		for _, p := range news {
-			clocks = append(clocks, p.Clock)
+	if len(news) == 0 {
+		if mine.empty || mine.pristine && len(m.Clock) == 0 {
+			return verdict{idle: true, out: Sync{State: "ok"}}
 		}
-		fresh := !dirty && theirs.Clock.covers(join(clocks...))
-		seen := Sync{State: "split", From: theirs.Name, At: theirs.At.Format(time.RFC3339)}
-		if theirs.Device == me {
-			seen.From = "iCloud"
-		}
-		if fresh {
-			seen.State = "newer"
-		}
-		switch {
-		case keep == "theirs" || keep == "newer" && fresh:
-			// 自动换上的，内容另一台都有；人选的，没留的那份只剩备份里有
-			prefix := ""
-			if fresh {
-				prefix = "同步前 "
-			}
-			if !empty && !pristine {
-				if _, err := s.keepsake(prefix, rows); err != nil {
-					return nil, out, err
-				}
-			}
-			for _, p := range news {
-				if p.Sum != theirs.Sum {
-					if _, err := s.keepsake(prefix, p.Rows); err != nil {
-						return nil, out, err
-					}
-				}
-			}
-			m.Clock = join(clocks...)
-			if !fresh {
-				m.Clock[me]++
-			}
-			m.Sum, m.At = theirs.Sum, now
-			if err := db.replace(rev, theirs.Rows, m); err != nil {
-				return nil, out, err
-			}
-			s.swapped = true
-			rows, mine = theirs.Rows, theirs.Sum
-		case keep == "mine" && !empty:
-			for _, p := range news {
-				if _, err := s.keepsake("", p.Rows); err != nil {
-					return nil, out, err
-				}
-			}
-			m.Clock = join(clocks...)
+		if dirty {
 			m.Clock[me]++
-			m.Sum, m.At = mine, now
-		default:
-			// 没定下来以前什么都不写：自己的改动还在本机，另一边的也没动
-			return nil, seen, db.setLocal(memoKey, m)
+			m.Sum, m.At = mine.sum, now
 		}
-	} else if empty || pristine && len(m.Clock) == 0 {
-		return nil, Sync{State: "ok"}, nil
-	} else if dirty {
-		m.Clock[me]++
-		m.Sum, m.At = mine, now
+		return ok(verdict{})
 	}
 
-	// 先记进度再写文件：写到一半断了，下次看自己那份旧了会补写
-	if err := db.setLocal(memoKey, m); err != nil {
-		return nil, out, err
+	theirs, joined := latest(news), m.Clock
+	for _, p := range news {
+		joined = join(joined, p.Clock)
 	}
-	out = Sync{State: "ok", At: m.At.Format(time.RFC3339)}
-	if p, ok := all[me]; !ok || !p.Clock.covers(m.Clock) || p.Sum != mine {
-		own = &paper{Format: paperFormat, Schema: schemaVersion, Device: me, Name: s.cloud.Name, At: m.At, Clock: m.Clock, Sum: mine, Rows: rows}
+	fresh := !dirty && theirs.Clock.covers(joined)
+	switch {
+	case keep == "theirs" || keep == "newer" && fresh:
+		v := verdict{take: &theirs}
+		// 自动换上的，内容另一台都有；人选的，没留的那份只剩备份里有
+		if fresh {
+			v.prefix = "同步前 "
+		}
+		if !mine.empty && !mine.pristine {
+			v.spare = append(v.spare, mine.rows)
+		}
+		for _, p := range news {
+			if p.Sum != theirs.Sum {
+				v.spare = append(v.spare, p.Rows)
+			}
+		}
+		m.Clock = joined
+		if !fresh {
+			m.Clock[me]++
+		}
+		m.Sum, m.At = theirs.Sum, now
+		return ok(v)
+	case keep == "mine" && !mine.empty:
+		var v verdict
+		for _, p := range news {
+			v.spare = append(v.spare, p.Rows)
+		}
+		m.Clock = joined
+		m.Clock[me]++
+		m.Sum, m.At = mine.sum, now
+		return ok(v)
 	}
-	return own, out, nil
+	out := Sync{State: "split", From: theirs.Name, At: theirs.At.Format(time.RFC3339)}
+	if theirs.Device == me {
+		out.From = "iCloud"
+	}
+	if fresh {
+		out.State = "newer"
+	}
+	return verdict{memo: m, out: out, asks: true}
 }
 
 // drop 去掉已经有了的。
@@ -493,7 +534,8 @@ func (s *Service) memo() (m memo, err error) {
 	if err != nil {
 		return m, err
 	}
-	return m, db.local(memoKey, &m)
+	err = db.local(memoKey, &m)
+	return m, err
 }
 
 // later 等一会儿再写进 iCloud，连着改只写一次。调用时要拿着 s.mu。

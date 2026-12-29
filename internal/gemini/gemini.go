@@ -131,7 +131,7 @@ func (g *Gemini) get(ctx context.Context, key, path string, into any) error {
 	req.Header.Set("x-goog-api-key", key)
 	res, err := g.client.Do(req)
 	if err != nil {
-		return errors.New(unreachable)
+		return offline(err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -154,74 +154,10 @@ func (g *Gemini) Disconnect() error {
 	return nil
 }
 
-// 只转发对话这一种请求
-var allowed = regexp.MustCompile(`^/v1beta/models/[a-z0-9.-]+:streamGenerateContent$`)
-
-// Relay 只有以前的网页版用，跟 src/ 一起删。它把网页的请求加上密钥转给 Google，回来的内容到一段给一段。
-// 网页停下，请求的 Context 就取消，Google 那边也跟着停。
-func Relay(g *Gemini) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || !allowed.MatchString(r.URL.Path) {
-			fail(w, http.StatusNotFound, "不支持的请求")
-			return
-		}
-		key, err := g.keys.Get()
-		if err != nil {
-			fail(w, http.StatusUnauthorized, err.Error())
-			return
-		}
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, g.base+r.URL.Path+"?alt=sse", http.MaxBytesReader(w, r.Body, maxBody))
-		if err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("x-goog-api-key", key)
-		res, err := g.client.Do(req)
-		if err != nil {
-			fail(w, http.StatusBadGateway, unreachable)
-			return
-		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			status := res.StatusCode
-			if status < 400 {
-				status = http.StatusBadGateway
-			}
-			fail(w, status, plain(res.StatusCode, read(res.Body)))
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		stream(w, res.Body)
-	})
-}
-
-func stream(w http.ResponseWriter, from io.Reader) {
-	flush := http.NewResponseController(w)
-	_ = flush.Flush() // 还没开始说，先让网页知道接通了
-	buf := make([]byte, 16<<10)
-	for {
-		n, err := from.Read(buf)
-		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				return
-			}
-			_ = flush.Flush()
-		}
-		if err != nil {
-			return
-		}
-	}
-}
-
-const unreachable = "连不上 Google，请检查网络或代理"
-
-func fail(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": status, "message": message}})
+// offline 是没连上。给人看的只说怎么办，原因写进日志。
+func offline(err error) error {
+	log.Printf("连不上 Google：%v", err)
+	return errors.New("连不上 Google，请检查网络或代理")
 }
 
 // read 取出 Google 给的说明，取不出就是空的。
@@ -234,6 +170,12 @@ func read(body io.Reader) string {
 	_ = json.NewDecoder(io.LimitReader(body, 64<<10)).Decode(&e)
 	return e.Error.Message
 }
+
+// 下面这几句里提到的，都要去设置里改
+var fixable = regexp.MustCompile("密钥|型号")
+
+// NeedsSettings 说明这个没答成的原因，要去设置里换密钥或型号才行。原因存在工作台里，只剩这句话可认。
+func NeedsSettings(why string) bool { return fixable.MatchString(why) }
 
 // plain 把 Google 的报错换成能照着办的话，认不出的给个编号，原文写进日志。
 func plain(status int, message string) string {

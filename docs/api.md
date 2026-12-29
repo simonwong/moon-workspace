@@ -172,7 +172,7 @@ AI 只说改成什么样。后面接哪件、提议什么、能不能撤销，�
 
 ## 查
 
-写在 `internal/assistant/look.go`，给 MCP 看的参数说明在 `internal/outside/server.go`，两处一起改。
+写在 `internal/assistant/look.go`，给 MCP 看的参数说明也在里面。
 
 `list` 列出来：
 

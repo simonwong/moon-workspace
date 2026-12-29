@@ -108,14 +108,13 @@ var pill = s.Of(
 	s.Align(s.Center), s.Gap(4), s.MinHeight(controlLG), s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Padding(4, 4, 4, 16), s.Radius(controlLG/2), s.Background(bgRaised),
 	s.Shadow(rim, shine, lift, s.BoxShadow{Y: 4, Blur: 12, Color: shadowSoft}), flow, s.Origin(1.1, .5),
 	s.Enter(s.Opacity(0), s.Scale(.96)), s.Exit(s.Opacity(0), s.Scale(.96)),
-	ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(riseMS, 0), ExitDuration: fadeMS}),
+	ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(riseFor, 0), ExitDuration: fadeFor}),
 )
 
 func (v *view) notice(n *session.Notice) {
 	acts := n.Undo || n.AsTask != nil || n.Lead != ""
 	hovered := false
-	var el ui.Element
-	el = ui.Row().Role(ui.RoleStatus).Style(pill, muted).Selectable().OnHover(func(in bool) { hovered = in }).Children(func() {
+	el := ui.Row().Role(ui.RoleStatus).Style(pill, muted).Selectable().OnHover(func(in bool) { hovered = in }).Children(func() {
 		if n.Refused {
 			pic(icInfo, 16).Style(s.MarginRight(4), s.MarginLeft(-4))
 		}

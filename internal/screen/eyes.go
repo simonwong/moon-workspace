@@ -6,6 +6,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"moon-workspace/internal/session"
 )
 
 // 对话入口：一双点阵的眼睛，和点阵的圆同一种点。
@@ -28,7 +29,10 @@ const (
 )
 
 // alert 不是状态，是平时有人靠近，或者旁边正说着一句
-const alertMood = "alert"
+const alertMood session.Mood = "alert"
+
+// openMood 是面板开着，眼睛成了收起的箭头
+const openMood session.Mood = "open"
 
 var (
 	// 眼睛每行多宽，和两只各从哪一列开始
@@ -42,16 +46,16 @@ var (
 	// 转圈的外圈，从正上方起顺时针
 	eyeRing = [][2]float64{{3, 0}, {4, 0}, {5, 1}, {6, 2}, {6, 3}, {6, 4}, {5, 5}, {4, 6}, {3, 6}, {2, 6}, {1, 5}, {0, 4}, {0, 3}, {0, 2}, {1, 1}, {2, 0}}
 	// 眼睛弯成记号的：从哪一行起，每行怎么画
-	eyeGlyphs = map[string]struct {
+	eyeGlyphs = map[session.Mood]struct {
 		top  float64
 		rows []string
 		ink  s.Color
 	}{
-		"news":   {5, []string{"..###..", ".##.##.", "##...##"}, dotCore},
-		"failed": {4, []string{"#...#", ".#.#.", "..#..", ".#.#.", "#...#"}, dotCore},
-		"dream":  {8, []string{"#.....#", ".#####."}, dotCore},
-		"off":    {7, []string{"#.....#", ".#####."}, fgTertiary},
-		"open":   {5, []string{"#.....#", ".#...#.", "..#.#..", "...#..."}, dotCore},
+		session.MoodNews:   {5, []string{"..###..", ".##.##.", "##...##"}, dotCore},
+		session.MoodFailed: {4, []string{"#...#", ".#.#.", "..#..", ".#.#.", "#...#"}, dotCore},
+		session.MoodDream:  {8, []string{"#.....#", ".#####."}, dotCore},
+		session.MoodOff:    {7, []string{"#.....#", ".#####."}, fgTertiary},
+		openMood:           {5, []string{"#.....#", ".#...#.", "..#.#..", "...#..."}, dotCore},
 	}
 )
 
@@ -60,12 +64,12 @@ type eyeCell struct {
 	ink        s.Color
 }
 
-func easeLid(t float64) float64 { return 1 - math.Pow(1-clamp01(t), 3) }
-func calmMood(p string) bool    { return p == "rest" || p == alertMood }
+func easeLid(t float64) float64    { return 1 - math.Pow(1-clamp01(t), 3) }
+func calmMood(p session.Mood) bool { return p == session.MoodRest || p == alertMood }
 
 // eyePose 是停在一个状态里的样子。t 是在这个状态里多少毫秒了；look 是视线，单位是格；wake 是眼皮抬到哪，0 半睁，1 全睁。
 // next 是多少毫秒后画面才会变，无穷大就是不用再画。
-func eyePose(p string, look point, t, wake float64) (cells []eyeCell, next float64) {
+func eyePose(p session.Mood, look point, t, wake float64) (cells []eyeCell, next float64) {
 	next = math.Inf(1)
 	put := func(x, y, size float64, ink s.Color) {
 		if size > .02 && y >= 0 && y < eyeRows {
@@ -90,9 +94,9 @@ func eyePose(p string, look point, t, wake float64) (cells []eyeCell, next float
 		}
 	}
 	switch p {
-	case "rest", alertMood:
+	case session.MoodRest, alertMood:
 		eyes(eyeRowsOf, 2, 5-3*wake, look.x*wake, 1-wake+look.y*wake, dotHalo)
-	case "think":
+	case session.MoodThink:
 		// 抬眼看着头顶轮流亮的三个点
 		at := []int{0, 1, 2, 1}[int(t/thinkMS)%4]
 		next = thinkMS - math.Mod(t, thinkMS)
@@ -106,7 +110,7 @@ func eyePose(p string, look point, t, wake float64) (cells []eyeCell, next float
 			}
 		}
 		eyes(eyeRowsOf, 4, 0, float64(at-1), -2, dotHalo)
-	case "write":
+	case session.MoodWrite:
 		// 垂眼看着正在写的那一行，写满了往上推
 		n := int(t / writeMS)
 		at, row := n%eyeCols, n/eyeCols
@@ -127,7 +131,7 @@ func eyePose(p string, look point, t, wake float64) (cells []eyeCell, next float
 			side = 1
 		}
 		eyes(eyeRowsOf, 0, 3, side, 1, dotHalo)
-	case "work":
+	case session.MoodWork:
 		// 盯住不动，外圈在转
 		n := int(t/workMS) % len(eyeRing)
 		next = workMS - math.Mod(t, workMS)
@@ -143,7 +147,7 @@ func eyePose(p string, look point, t, wake float64) (cells []eyeCell, next float
 				put(left+2+float64(i%3), 4+float64(i/3), 1, dotCore)
 			}
 		}
-	case "ask":
+	case session.MoodAsk:
 		// 睁到最大，整只变蓝，看着你
 		eyes(eyeWide, 1, 0, look.x/2, look.y/2, accent)
 	default:
@@ -157,7 +161,7 @@ func eyePose(p string, look point, t, wake float64) (cells []eyeCell, next float
 				}
 			}
 		}
-		if p == "dream" {
+		if p == session.MoodDream {
 			// 闭着眼，头顶上在排先后
 			for r, w := range eyeSorts[int(t/sortMS)%len(eyeSorts)] {
 				ink := dotHalo
@@ -170,7 +174,7 @@ func eyePose(p string, look point, t, wake float64) (cells []eyeCell, next float
 			}
 			next = sortMS - math.Mod(t, sortMS)
 		}
-		if p == "news" {
+		if p == session.MoodNews {
 			for _, q := range [][2]float64{{14, 1}, {15, 1}, {14, 2}, {15, 2}} {
 				put(q[0], q[1], 1, accent)
 			}
@@ -179,7 +183,7 @@ func eyePose(p string, look point, t, wake float64) (cells []eyeCell, next float
 	return cells, next
 }
 
-func fullWake(p string) float64 {
+func fullWake(p session.Mood) float64 {
 	if p == alertMood {
 		return 1
 	}
@@ -187,7 +191,7 @@ func fullWake(p string) float64 {
 }
 
 // blinkTo 是从 from 换到 to 已经过了 since 毫秒。was 是换的时候 from 播到哪了
-func blinkTo(from, to string, since, was float64, look point) ([]eyeCell, float64) {
+func blinkTo(from, to session.Mood, since, was float64, look point) ([]eyeCell, float64) {
 	if calmMood(from) && calmMood(to) && since < lidLift {
 		k := easeLid(since / lidLift)
 		if to != alertMood {
@@ -215,7 +219,7 @@ func blinkTo(from, to string, since, was float64, look point) ([]eyeCell, float6
 	}
 	if shut > .6 {
 		ink := dotCore
-		if to == "ask" {
+		if to == session.MoodAsk {
 			ink = accent
 		}
 		for _, left := range eyeLeft {
@@ -230,26 +234,26 @@ func blinkTo(from, to string, since, was float64, look point) ([]eyeCell, float6
 type eyes struct {
 	v    *view
 	el   ui.Element
-	base string
+	base session.Mood
 	// near 是指针靠近了，tell 是左边正说着一句，focus 是键盘走到了按钮上
 	near, tell, focus bool
-	from, to          string
+	from, to          session.Mood
 	at, last          time.Time
 	was               float64
 	look, speed, aim  point
 }
 
 // eyes 画在按钮里。指针和键盘焦点都从那个按钮上看。
-func (v *view) eyes(button ui.Element, mood func() string, telling func() bool) *eyes {
-	e := &eyes{v: v, base: "rest", from: "rest", to: "rest"}
+func (v *view) eyes(button ui.Element, mood func() session.Mood, telling func() bool) *eyes {
+	e := &eyes{v: v, base: session.MoodRest, from: session.MoodRest, to: session.MoodRest}
 	e.el = ui.Box().Style(s.Size(eyesWide, eyesTall), s.Shrink(0)).AccessHidden(true).Draw(e.paint)
 	type state struct {
-		mood          string
+		mood          session.Mood
 		telling, keys bool
 	}
 	ui.Watch(func() state { return state{mood(), telling(), button.FocusVisible()} }, func(now, _ state) {
 		e.base, e.tell, e.focus = now.mood, now.telling, now.keys
-		if !e.near || e.base != "rest" && e.base != "ask" {
+		if !e.near || e.base != session.MoodRest && e.base != session.MoodAsk {
 			e.rest()
 		}
 		e.change()
@@ -260,7 +264,7 @@ func (v *view) eyes(button ui.Element, mood func() string, telling func() bool) 
 
 func (e *eyes) change() {
 	want := e.base
-	if want == "rest" && (e.near || e.focus || e.tell) {
+	if want == session.MoodRest && (e.near || e.focus || e.tell) {
 		want = alertMood
 	}
 	if want == e.to {
@@ -295,7 +299,7 @@ func (e *eyes) turn(x, y float64) {
 
 // rest 是没人靠近时看哪：说着一句就看着它，不然看正前方
 func (e *eyes) rest() {
-	if e.tell && e.base == "rest" {
+	if e.tell && e.base == session.MoodRest {
 		e.turn(-2, 0)
 	} else {
 		e.turn(0, 0)
@@ -314,7 +318,7 @@ func (e *eyes) point(b ui.Rect, x, y float64, in bool) {
 	}
 	e.near = gap < reach
 	// 忙着的时候不理指针；平时和等你点头时才看过来
-	if e.near && (e.base == "rest" || e.base == "ask") {
+	if e.near && (e.base == session.MoodRest || e.base == session.MoodAsk) {
 		dx, dy := x-l-w/2, y-t-h/2
 		// 视线停在整格上，指针小幅移动时不用重画；横竖合计两格，瞳孔不会被眼眶切掉
 		far := 0.0

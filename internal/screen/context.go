@@ -76,7 +76,7 @@ func (v *view) dotField(meter *ui.Memo[assistant.Meter], hot *ui.Signal[int]) ui
 				return .24
 			}
 			return 1
-		}, ui.Animation{Duration: riseMS, Ease: easeOut, NonMotion: true})
+		}, ui.Animation{Duration: riseFor, Ease: easeOut, NonMotion: true})
 	}
 	el := ui.Box().Style(s.Size(fieldCols*fieldPitch-2, fieldRows*fieldPitch-2), s.Shrink(0)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 		first, last := -1, 0
@@ -93,7 +93,7 @@ func (v *view) dotField(meter *ui.Memo[assistant.Meter], hot *ui.Signal[int]) ui
 			show, size := float32(1), float32(1)
 			if k != was[i] {
 				late := time.Duration(float64(ripple) * float64(i-first) / float64(max(1, last-first)))
-				t := clamp01(float64(gone-late) / float64(fadeMS))
+				t := clamp01(float64(gone-late) / float64(fadeFor))
 				if moving = moving || t < 1; t < 1 {
 					show = float32(1 - math.Pow(1-t, 3))
 					if !p.ReduceMotion() {
@@ -158,7 +158,7 @@ func (v *view) context(space string) {
 	try := func(no string) bool { why.Set(no); return no == "" }
 
 	ui.ScrollView().Scrollbars(false).Role(ui.RoleGroup).Label("上下文").Style(
-		grow, s.Gap(16), s.PaddingX(8), s.PaddingBottom(8), s.Align(s.Stretch), s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeMS, 0)}),
+		grow, s.Gap(16), s.PaddingX(8), s.PaddingBottom(8), s.Align(s.Stretch), s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(fadeFor, 0)}),
 	).Children(func() {
 		ui.Row().Style(s.Shrink(0), s.Align(s.Center), s.Gap(4), s.MarginLeft(-4)).Children(func() {
 			v.iconButton("回到对话", icBack, v.s.CloseSheet)
@@ -195,7 +195,7 @@ func (v *view) context(space string) {
 			number := s.Of(s.MinWidth(64), nums, s.TextColor(fgPrimary), s.FontSize(textTitle), s.FontWeight(600), s.FixedLineHeight(28))
 			// 用量变了才滚；指着看各类占多少，来回划很快，直接换
 			ui.Show(func() bool { return hot.Get() == vacant }, func() {
-				ui.Text(used).Style(number).ContentTransition(ui.ContentTransition{Numeric: true, Animation: timing(riseMS, 0)})
+				ui.Text(used).Style(number).ContentTransition(ui.ContentTransition{Numeric: true, Animation: timing(riseFor, 0)})
 			}, func() {
 				ui.Text(func() string {
 					if h := hot.Get(); h != vacant {
@@ -357,7 +357,7 @@ func (v *view) ring() {
 		return 0
 	}
 	name := func() string { return fmt.Sprintf("上下文，已用 %.0f%%", part()*100) }
-	at := ui.AnimateTo(part, timing(settleMS, 0))
+	at := ui.AnimateTo(part, timing(settleFor, 0))
 	b := ui.ButtonBase()
 	b.Label(name).Tooltip(name).OnClick(v.s.ShowSheet).Style(iconStyle).Children(func() {
 		el := ui.Box().Style(s.Size(16), s.Shrink(0)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
