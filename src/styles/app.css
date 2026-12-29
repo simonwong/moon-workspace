@@ -10,6 +10,8 @@ html {
   background: var(--bg-canvas);
   /* 用键盘走到的东西，不停在顶栏底下 */
   scroll-padding: 72px 0 24px;
+  /* 滚过头时 WebKit 会把整个窗口拉开再弹回，顶栏和侧边栏跟着错位、被切掉。到头就停 */
+  overscroll-behavior: none;
 }
 
 body {

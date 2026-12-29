@@ -1,6 +1,6 @@
 # Moon Workspace
 
-自己用的工作台：Mac 桌面应用，Go（[MyGo](https://mygo.run)）加 React。数据在本机的 SQLite，可以经 iCloud 云盘在几台 Mac 之间同步，对话接 Gemini。
+自己用的工作台：Mac 桌面应用，全用 Go 写，界面也是 Go 画的（[MyGo](https://mygo.run) 的 `mygo/ui`）。数据在本机的 SQLite，可以经 iCloud 云盘在几台 Mac 之间同步，对话接 Gemini。
 
 ## 平时用的命令
 
@@ -25,3 +25,5 @@
 - [GLOSSARY.md](GLOSSARY.md)：项目、任务、空间这些词各指什么。
 - [docs/design-system.md](docs/design-system.md)：界面怎么设计，代码里从哪改。
 - [docs/adr](docs/adr)：几个不容易回头的决定和原因。
+
+`src/` 是以前的网页版，不打包，只用来核对 Go 搬得对不对，见 [adr/0014](docs/adr/0014-go-draws-everything.md)。

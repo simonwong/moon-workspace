@@ -5,41 +5,57 @@ import (
 	"errors"
 	"io"
 	"log"
-	"os"
-	"strconv"
+	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
+	"moon-workspace/internal/assistant"
 	"moon-workspace/internal/edition"
 	"moon-workspace/internal/outside"
+	"moon-workspace/internal/session"
 )
 
-// Question 是外面的 AI 问的一句，等页面回答。
-type Question struct {
-	ID string `json:"id"`
-	// Tool 是 list 或 get，Args 是参数的 JSON
-	Tool string `json:"tool"`
-	Args string `json:"args"`
-}
-
-// Asked 在外面的 AI 问了一句时发出，页面用 Door.Answer 回答。
-var Asked = mygo.NewEvent[Question]("asked")
-
-// Door 让外面的 AI 经 MCP 看工作台，由页面回答。
+// Door 让外面的 AI 经 MCP 看工作台，照现在的样子回答。
 type Door struct {
 	path string
+	// look 看一眼工作台。ok 为 false 是还没打开，或者正在换数据，过会儿再问
+	look func(outside.Ask) (r outside.Reply, ok bool)
 	mu   sync.Mutex
-	// waiting 是还没答的
-	waiting map[string]chan outside.Reply
-	last    int
-	open    io.Closer
+	open io.Closer
 	// shut 说明应用要退出了
 	shut bool
 }
 
-func newDoor(e edition.Edition) *Door {
-	return &Door{path: outside.Socket(e.Database), waiting: map[string]chan outside.Reply{}}
+func newDoor(e edition.Edition, look func(outside.Ask) (outside.Reply, bool)) *Door {
+	return &Door{path: outside.Socket(e.Database), look: look}
+}
+
+// look 在主线上看开着的工作台。只能看，不能改。
+func look(root *session.Root) func(outside.Ask) (outside.Reply, bool) {
+	return func(q outside.Ask) (r outside.Reply, ok bool) {
+		mygo.RunOnMain(func() {
+			now := root.Session.Peek()
+			if now == nil || root.Still.Peek() {
+				return
+			}
+			ok = true
+			// 看不成不能连累整个应用。原因写进日志，不告诉外面：里面可能有这台 Mac 上的位置
+			defer func() {
+				if e := recover(); e != nil {
+					log.Printf("MCP 出错：%v\n%s", e, debug.Stack())
+					r = outside.Reply{Body: "工作台出错了，这次没有看成"}
+				}
+			}()
+			body, err := assistant.Look(now.Bench.Peek(), q.Tool, q.Args, root.Now())
+			if err != nil {
+				r = outside.Reply{Body: err.Error()}
+				return
+			}
+			r = outside.Reply{OK: true, Body: body}
+		})
+		return r, ok
+	}
 }
 
 // listen 开始等外面来问。开不成只是外面看不了，别的照常。
@@ -78,46 +94,18 @@ func (d *Door) close() {
 	}
 }
 
-// pass 把问题交给页面，等它回答。应用刚打开、或者正在换数据时，页面还没在听，所以隔一秒再问一遍；
-// 答两遍也只算第一遍。现在只有看的，问几遍都一样，以后能改了，页面要认编号，不能改两遍。
+// pass 回答一个问题。应用刚打开、或者正在换数据时，隔一秒再看。
 func (d *Door) pass(ctx context.Context, q outside.Ask) outside.Reply {
-	got := make(chan outside.Reply, 1)
-	d.mu.Lock()
-	d.last++
-	id := strconv.Itoa(d.last)
-	d.waiting[id] = got
-	d.mu.Unlock()
-	defer func() {
-		d.mu.Lock()
-		delete(d.waiting, id)
-		d.mu.Unlock()
-	}()
 	again := time.NewTicker(time.Second)
 	defer again.Stop()
 	for {
-		_ = Asked.Broadcast(Question{ID: id, Tool: q.Tool, Args: q.Args})
-		select {
-		case r := <-got:
+		if r, ok := d.look(q); ok {
 			return r
+		}
+		select {
 		case <-again.C:
 		case <-ctx.Done():
 			return outside.Reply{Body: "工作台没有回答，请用户看一眼它是不是正常开着"}
 		}
 	}
 }
-
-// Answer 由页面回答一个问题。
-func (d *Door) Answer(id string, ok bool, body string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if got := d.waiting[id]; got != nil {
-		delete(d.waiting, id)
-		got <- outside.Reply{OK: ok, Body: body}
-	}
-}
-
-// Command 是别的 AI 要启动的程序，后面带参数 mcp。
-func (d *Door) Command() (string, error) { return os.Executable() }
-
-// Copy 把一段字放进剪贴板。
-func (d *Door) Copy(text string) { mygo.Clipboard.WriteText(text) }

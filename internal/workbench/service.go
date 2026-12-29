@@ -1,4 +1,4 @@
-// Package workbench 把工作台的数据存进本机的 SQLite。规则都在前端的 src/domain，这里只管存取。
+// Package workbench 把工作台的数据存进本机的 SQLite。规则都在 internal/domain，这里只管存取。
 package workbench
 
 import (
@@ -28,7 +28,7 @@ type Saved struct {
 	Conflict bool `json:"conflict"`
 }
 
-// Service 绑定给前端。
+// Service 是 internal/session 用的那一套。
 type Service struct {
 	path string
 	old  string
@@ -238,7 +238,7 @@ func (s *Service) SetModel(id string) error {
 
 const talkKey = "talk"
 
-// Talk 是上次没答完的那句，内容由前端定，没有就是空的。
+// Talk 是上次没答完的那句，内容由 internal/assistant 定，没有就是空的。
 func (s *Service) Talk() (body string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -260,7 +260,7 @@ func (s *Service) KeepTalk(body string) error {
 	return db.setLocal(talkKey, body)
 }
 
-// Shut 退出前关掉数据库。前端用不到，所以不是 Service 的方法。
+// Shut 退出前关掉数据库。界面用不到，所以不是 Service 的方法。
 // 还没写进 iCloud 的先写完，最多等三秒；没写成也不丢，下次打开会补。
 func Shut(s *Service) error {
 	s.mu.Lock()

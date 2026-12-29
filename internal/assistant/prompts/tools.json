@@ -1,0 +1,447 @@
+[
+  {
+    "functionDeclarations": [
+      {
+        "name": "change",
+        "description": "改工作台里的一处，马上生效，用户可以撤销。",
+        "parametersJsonSchema": {
+          "type": "object",
+          "properties": {
+            "do": {
+              "type": "string",
+              "enum": [
+                "add_task",
+                "edit_task",
+                "finish",
+                "start",
+                "decline",
+                "defer",
+                "drop_task",
+                "wait",
+                "arrived",
+                "assign",
+                "add_project",
+                "edit_project",
+                "add_link",
+                "drop_link",
+                "add_memo",
+                "set_state",
+                "keep",
+                "reopen",
+                "move_space",
+                "lead",
+                "add_area",
+                "rename_area",
+                "drop_area",
+                "note",
+                "remember",
+                "edit_memory",
+                "forget",
+                "set_background",
+                "note_state",
+                "add_space",
+                "rename_space",
+                "space_up",
+                "merge_space",
+                "remove_space",
+                "rearrange",
+                "undo"
+              ]
+            },
+            "id": {
+              "description": "改哪个项目、任务或记忆：方括号里的编号；同一批里刚新建的，写它的名字。rename_area、drop_area 写领域现在的名字；set_background、rename_space、space_up、merge_space、remove_space 写空间现在的名字，前三个不填就是当前空间",
+              "type": "string"
+            },
+            "project": {
+              "description": "add_task、assign：放进哪个项目。不填就是独立任务",
+              "type": "string"
+            },
+            "say": {
+              "description": "add_task、edit_task：任务，一件能做完的事，动词开头，不带句号，也不写“明天”这类日子",
+              "type": "string"
+            },
+            "done": {
+              "description": "add_task、edit_task：完成标准，看得见的结果",
+              "type": "string"
+            },
+            "later": {
+              "description": "add_task：true 放进候选；false 马上开始，手上别的照样进行，项目暂停着也会恢复。用户说了先放着或现在就做才填；不填就照规则：项目暂停着的放候选，手上没有在做的、优先级是 high 或 urgent 的、三天内到日子的直接开始。reopen 任务：true 恢复到候选",
+              "type": "boolean"
+            },
+            "priority": {
+              "description": "add_task、edit_task、edit_project、lead：优先级。urgent 是急事，比如线上出了故障，马上开始，排在 high 前面。用户说了多要紧才填；none 去掉已有的",
+              "type": "string",
+              "enum": [
+                "urgent",
+                "high",
+                "normal",
+                "low",
+                "none"
+              ]
+            },
+            "then": {
+              "description": "add_task、edit_task：做完它以后接着做的那一件，写法和 say 一样。做完时会自己变成任务",
+              "type": "string"
+            },
+            "when": {
+              "description": "add_task、edit_task：用户说了时间才填。text 照抄用户说的，from 和 to 自己算成日期",
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "用户原话里的时间，如 周五前"
+                },
+                "from": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "to": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                }
+              },
+              "required": [
+                "text",
+                "from",
+                "to"
+              ]
+            },
+            "owner": {
+              "description": "add_task、edit_task：执行者。用户说了交给 AI 做才填 ai，只是记一笔",
+              "type": "string",
+              "enum": [
+                "me",
+                "ai"
+              ]
+            },
+            "undated": {
+              "description": "edit_task：true 去掉原来的日期",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "add_project、edit_project、add_area、add_space：名字；rename_area、rename_space：新名字；add_link：链接显示的名字，可以不填",
+              "type": "string"
+            },
+            "kind": {
+              "description": "add_project、edit_project、note_state：项目的类型。APP、网站、自用工具、一直做下去没有终点的（ongoing）；都不是就用 other",
+              "type": "string",
+              "enum": [
+                "app",
+                "site",
+                "tool",
+                "ongoing",
+                "other"
+              ]
+            },
+            "area": {
+              "description": "add_project、edit_project：领域的名字，要已经有",
+              "type": "string"
+            },
+            "goal": {
+              "description": "edit_project：目标",
+              "type": "string"
+            },
+            "stop": {
+              "description": "edit_project：出现什么情况就停",
+              "type": "string"
+            },
+            "memo": {
+              "description": "项目的说明，写给用户自己看的背景、约定、别忘了的事。edit_project 是整段换掉，要把该留的原样写进来；add_memo 是加在后面。可以分行，行首“- ”成列表",
+              "type": "string"
+            },
+            "url": {
+              "description": "add_link、drop_link：网址，一次一个",
+              "type": "string"
+            },
+            "background": {
+              "description": "set_background：空间的背景，整段换掉，要把该留的原样写进来。最多 1000 字",
+              "type": "string"
+            },
+            "clear": {
+              "description": "edit_project、edit_task、set_background：用户要去掉、清空哪几栏",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "goal",
+                  "stop",
+                  "area",
+                  "memo",
+                  "done",
+                  "then",
+                  "background"
+                ]
+              }
+            },
+            "state": {
+              "description": "set_state、note_state、add_project：项目的状态。build 开发，第一版还没出来；iterate 迭代，已经在用，还在加东西；care 维护，差不多了，没什么新功能；paused 暂停；completed 完结；dropped 终止。add_project 不填就从头开始",
+              "type": "string",
+              "enum": [
+                "build",
+                "iterate",
+                "care",
+                "paused",
+                "completed",
+                "dropped"
+              ]
+            },
+            "on": {
+              "description": "wait：在等谁或等什么。add_task 也能填：这件已经做了，只等结果",
+              "type": "string"
+            },
+            "days": {
+              "description": "wait、add_task 填了 on 时：几天后回访，默认 7",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365
+            },
+            "space": {
+              "description": "move_space：移到哪个空间；merge_space：并进哪个空间。写名字",
+              "type": "string"
+            },
+            "from": {
+              "description": "lead：从哪天起先做它，如“明天先做”就填明天的日期；现在就先做，不填",
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "text": {
+              "description": "remember、edit_memory：要记的一句话，单独看也看得懂；note_state：这个状态是什么样子，不填就换回原来的",
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "do"
+          ]
+        }
+      },
+      {
+        "name": "change_many",
+        "description": "一次改两处以上。先给用户看清单，用户点头才生效；要么都改，要么都不改。按先后写，后面的可以用名字指前面刚新建的。",
+        "parametersJsonSchema": {
+          "type": "object",
+          "properties": {
+            "changes": {
+              "minItems": 1,
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "do": {
+                    "type": "string",
+                    "enum": [
+                      "add_task",
+                      "edit_task",
+                      "finish",
+                      "start",
+                      "decline",
+                      "defer",
+                      "drop_task",
+                      "wait",
+                      "arrived",
+                      "assign",
+                      "add_project",
+                      "edit_project",
+                      "add_link",
+                      "drop_link",
+                      "add_memo",
+                      "set_state",
+                      "keep",
+                      "reopen",
+                      "move_space",
+                      "lead",
+                      "add_area",
+                      "rename_area",
+                      "drop_area",
+                      "note",
+                      "remember",
+                      "edit_memory",
+                      "forget",
+                      "set_background",
+                      "note_state",
+                      "add_space",
+                      "rename_space",
+                      "space_up",
+                      "merge_space",
+                      "remove_space",
+                      "rearrange",
+                      "undo"
+                    ]
+                  },
+                  "id": {
+                    "description": "改哪个项目、任务或记忆：方括号里的编号；同一批里刚新建的，写它的名字。rename_area、drop_area 写领域现在的名字；set_background、rename_space、space_up、merge_space、remove_space 写空间现在的名字，前三个不填就是当前空间",
+                    "type": "string"
+                  },
+                  "project": {
+                    "description": "add_task、assign：放进哪个项目。不填就是独立任务",
+                    "type": "string"
+                  },
+                  "say": {
+                    "description": "add_task、edit_task：任务，一件能做完的事，动词开头，不带句号，也不写“明天”这类日子",
+                    "type": "string"
+                  },
+                  "done": {
+                    "description": "add_task、edit_task：完成标准，看得见的结果",
+                    "type": "string"
+                  },
+                  "later": {
+                    "description": "add_task：true 放进候选；false 马上开始，手上别的照样进行，项目暂停着也会恢复。用户说了先放着或现在就做才填；不填就照规则：项目暂停着的放候选，手上没有在做的、优先级是 high 或 urgent 的、三天内到日子的直接开始。reopen 任务：true 恢复到候选",
+                    "type": "boolean"
+                  },
+                  "priority": {
+                    "description": "add_task、edit_task、edit_project、lead：优先级。urgent 是急事，比如线上出了故障，马上开始，排在 high 前面。用户说了多要紧才填；none 去掉已有的",
+                    "type": "string",
+                    "enum": [
+                      "urgent",
+                      "high",
+                      "normal",
+                      "low",
+                      "none"
+                    ]
+                  },
+                  "then": {
+                    "description": "add_task、edit_task：做完它以后接着做的那一件，写法和 say 一样。做完时会自己变成任务",
+                    "type": "string"
+                  },
+                  "when": {
+                    "description": "add_task、edit_task：用户说了时间才填。text 照抄用户说的，from 和 to 自己算成日期",
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "description": "用户原话里的时间，如 周五前"
+                      },
+                      "from": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "to": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "from",
+                      "to"
+                    ]
+                  },
+                  "owner": {
+                    "description": "add_task、edit_task：执行者。用户说了交给 AI 做才填 ai，只是记一笔",
+                    "type": "string",
+                    "enum": [
+                      "me",
+                      "ai"
+                    ]
+                  },
+                  "undated": {
+                    "description": "edit_task：true 去掉原来的日期",
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "description": "add_project、edit_project、add_area、add_space：名字；rename_area、rename_space：新名字；add_link：链接显示的名字，可以不填",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "description": "add_project、edit_project、note_state：项目的类型。APP、网站、自用工具、一直做下去没有终点的（ongoing）；都不是就用 other",
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "site",
+                      "tool",
+                      "ongoing",
+                      "other"
+                    ]
+                  },
+                  "area": {
+                    "description": "add_project、edit_project：领域的名字，要已经有",
+                    "type": "string"
+                  },
+                  "goal": {
+                    "description": "edit_project：目标",
+                    "type": "string"
+                  },
+                  "stop": {
+                    "description": "edit_project：出现什么情况就停",
+                    "type": "string"
+                  },
+                  "memo": {
+                    "description": "项目的说明，写给用户自己看的背景、约定、别忘了的事。edit_project 是整段换掉，要把该留的原样写进来；add_memo 是加在后面。可以分行，行首“- ”成列表",
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "add_link、drop_link：网址，一次一个",
+                    "type": "string"
+                  },
+                  "background": {
+                    "description": "set_background：空间的背景，整段换掉，要把该留的原样写进来。最多 1000 字",
+                    "type": "string"
+                  },
+                  "clear": {
+                    "description": "edit_project、edit_task、set_background：用户要去掉、清空哪几栏",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "goal",
+                        "stop",
+                        "area",
+                        "memo",
+                        "done",
+                        "then",
+                        "background"
+                      ]
+                    }
+                  },
+                  "state": {
+                    "description": "set_state、note_state、add_project：项目的状态。build 开发，第一版还没出来；iterate 迭代，已经在用，还在加东西；care 维护，差不多了，没什么新功能；paused 暂停；completed 完结；dropped 终止。add_project 不填就从头开始",
+                    "type": "string",
+                    "enum": [
+                      "build",
+                      "iterate",
+                      "care",
+                      "paused",
+                      "completed",
+                      "dropped"
+                    ]
+                  },
+                  "on": {
+                    "description": "wait：在等谁或等什么。add_task 也能填：这件已经做了，只等结果",
+                    "type": "string"
+                  },
+                  "days": {
+                    "description": "wait、add_task 填了 on 时：几天后回访，默认 7",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365
+                  },
+                  "space": {
+                    "description": "move_space：移到哪个空间；merge_space：并进哪个空间。写名字",
+                    "type": "string"
+                  },
+                  "from": {
+                    "description": "lead：从哪天起先做它，如“明天先做”就填明天的日期；现在就先做，不填",
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "text": {
+                    "description": "remember、edit_memory：要记的一句话，单独看也看得懂；note_state：这个状态是什么样子，不填就换回原来的",
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "do"
+                ]
+              }
+            }
+          },
+          "required": [
+            "changes"
+          ]
+        }
+      }
+    ]
+  }
+]

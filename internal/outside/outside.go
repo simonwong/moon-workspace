@@ -1,7 +1,7 @@
 // Package outside 让别的 AI（Claude Code、agy、Codex）经 MCP 看工作台。
 //
 // 它们各自启动一个本应用的进程（带参数 mcp，见 Serve），那个进程不碰数据库，
-// 只把问题经本机的 socket 转给开着的应用（见 Listen）。能看什么、怎么答，都由应用的页面定，和界面同一套规则。
+// 只把问题经本机的 socket 转给开着的应用（见 Listen）。能看什么、怎么答，都由 internal/assistant 定，和界面同一套规则。
 package outside
 
 import (
@@ -115,7 +115,7 @@ func serve(c net.Conn, answer func(context.Context, Ask) Reply) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait-time.Second)
 	defer cancel()
-	// 问的那头走了，就不用再等页面
+	// 问的那头走了，就不用再等回答
 	go func() {
 		_, _ = io.Copy(io.Discard, c)
 		cancel()

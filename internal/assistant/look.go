@@ -1,0 +1,287 @@
+package assistant
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"moon-workspace/internal/domain"
+)
+
+// 照 docs/api.md 的“查”：list 列出来，get 看全文。现在给 MCP 用，参数的说明在 internal/outside/server.go，两处要一起改。
+
+var (
+	taskStates    = []string{"open", "candidate", "waiting", "proposed", "done", "dropped"}
+	projectStates = []string{"build", "iterate", "care", "paused", "completed", "dropped"}
+)
+
+const listMost = 50
+
+type (
+	listed struct {
+		Total int   `json:"total"`
+		Items []any `json:"items"`
+	}
+	got struct {
+		Items []any `json:"items"`
+	}
+	mark struct {
+		Type string `json:"type,omitempty"`
+		ID   string `json:"id"`
+	}
+	taskSeen struct {
+		mark
+		Title     string       `json:"title"`
+		State     string       `json:"state"`
+		ProjectID string       `json:"project_id,omitempty"`
+		SpaceID   string       `json:"space_id"`
+		Priority  string       `json:"priority,omitempty"`
+		Due       *domain.When `json:"due,omitempty"`
+		WaitFor   string       `json:"wait_for,omitempty"`
+		WaitUntil string       `json:"wait_until,omitempty"`
+		DoneWhen  string       `json:"done_when,omitempty"`
+		Then      string       `json:"then,omitempty"`
+		FirstFrom string       `json:"first_from,omitempty"`
+		Owner     string       `json:"owner,omitempty"`
+	}
+	link struct {
+		URL  string `json:"url"`
+		Name string `json:"name"`
+	}
+	projectSeen struct {
+		mark
+		Name     string `json:"name"`
+		Kind     string `json:"kind"`
+		State    string `json:"state"`
+		SpaceID  string `json:"space_id"`
+		AreaID   string `json:"area_id,omitempty"`
+		Priority string `json:"priority,omitempty"`
+		Goal     string `json:"goal,omitempty"`
+		StopWhen string `json:"stop_when,omitempty"`
+		Memo     string `json:"memo,omitempty"`
+		Links    []link `json:"links,omitempty"`
+	}
+	otherSeen struct {
+		mark
+		Name       string `json:"name,omitempty"`
+		Text       string `json:"text,omitempty"`
+		Background string `json:"background,omitempty"`
+		SpaceID    string `json:"space_id,omitempty"`
+		Why        string `json:"why,omitempty"`
+	}
+)
+
+func stateSeen(t *domain.Task) string {
+	if t.State == domain.Declined {
+		return "dropped"
+	}
+	return string(t.State)
+}
+func taskShort(t *domain.Task) taskSeen {
+	x := taskSeen{mark: mark{ID: t.ID}, Title: t.Say, State: stateSeen(t), ProjectID: t.ProjectID, SpaceID: t.SpaceID, Priority: string(t.Priority), Due: t.When}
+	if t.Wait != nil {
+		x.WaitFor, x.WaitUntil = t.Wait.On, t.Wait.Until
+	}
+	return x
+}
+func projectShort(p *domain.Project) projectSeen {
+	return projectSeen{mark: mark{ID: p.ID}, Name: p.Name, Kind: string(p.Kind), State: string(p.State), SpaceID: p.SpaceID, AreaID: p.AreaID, Priority: string(p.Priority)}
+}
+
+// tasksIn：能动手的照应用排的先后，再是别的没结束的，要紧的在前，最后是结束了的，新的在前
+func tasksIn(wb *domain.Bench, spaceID string, now time.Time) []*domain.Task {
+	today := domain.ToDay(now)
+	turn := wb.Turn(spaceID, today)
+	rest := in(wb.Tasks.All(), func(t *domain.Task) bool { return t.SpaceID == spaceID && !slices.Contains(turn, t) })
+	live := in(rest, domain.IsLive)
+	over := in(rest, func(t *domain.Task) bool { return !domain.IsLive(t) })
+	slices.SortStableFunc(live, domain.ByPlan(today))
+	slices.SortStableFunc(over, func(a, b *domain.Task) int { return cmp.Compare(b.ClosedAt, a.ClosedAt) })
+	return slices.Concat(turn, live, over)
+}
+func projectsIn(wb *domain.Bench, spaceID string) (out []*domain.Project) {
+	for _, id := range wb.Ordered(spaceID) {
+		if p := wb.Projects.Get(id); p != nil {
+			out = append(out, p)
+		}
+	}
+	over := in(wb.Projects.All(), func(p *domain.Project) bool { return p.SpaceID == spaceID && domain.IsEnded(p) })
+	slices.SortStableFunc(over, func(a, b *domain.Project) int { return cmp.Compare(b.Since, a.Since) })
+	return append(out, over...)
+}
+
+// strict 只收认得的参数
+func strict(args string, into any) error {
+	d := json.NewDecoder(bytes.NewBufferString(args))
+	d.DisallowUnknownFields()
+	err := d.Decode(into)
+	if err == nil && d.More() {
+		err = io.ErrUnexpectedEOF
+	}
+	if err == nil {
+		return nil
+	}
+	if name, found := strings.CutPrefix(err.Error(), "json: unknown field "); found {
+		return fmt.Errorf("没有 %s 这个参数", strings.Trim(name, `"`))
+	}
+	return unreadable(err)
+}
+
+// Look 替外面的 AI 看工作台，返回 JSON。看不成时 err 说给它听。
+func Look(wb *domain.Bench, tool, args string, now time.Time) (string, error) {
+	var body any
+	var err error
+	switch tool {
+	case "get":
+		body, err = lookAt(wb, args)
+	case "list":
+		body, err = list(wb, args, now)
+	default:
+		err = fmt.Errorf("没有 %s 这个工具", tool)
+	}
+	if err != nil {
+		return "", err
+	}
+	return domain.Encode(body), nil
+}
+
+func lookAt(wb *domain.Bench, args string) (any, error) {
+	var q struct {
+		IDs []string `json:"ids"`
+	}
+	if err := strict(args, &q); err != nil {
+		return nil, err
+	}
+	if len(q.IDs) < 1 || len(q.IDs) > 10 {
+		return nil, errors.New("ids 要有 1 到 10 个")
+	}
+	out := got{Items: []any{}}
+	for _, id := range q.IDs {
+		out.Items = append(out.Items, full(wb, id))
+	}
+	return out, nil
+}
+
+func list(wb *domain.Bench, args string, now time.Time) (any, error) {
+	var q struct {
+		Type      string   `json:"type"`
+		SpaceID   string   `json:"space_id"`
+		AreaID    string   `json:"area_id"`
+		ProjectID string   `json:"project_id"`
+		State     []string `json:"state"`
+		Query     string   `json:"query"`
+	}
+	if err := strict(args, &q); err != nil {
+		return nil, err
+	}
+	kinds := []string{"space", "area", "project", "task", "memory"}
+	if !slices.Contains(kinds, q.Type) {
+		return nil, fmt.Errorf("type 只能是 %s", strings.Join(kinds, "、"))
+	}
+	var known []string
+	switch q.Type {
+	case "task":
+		known = taskStates
+	case "project":
+		known = projectStates
+	}
+	// 用不上的条件不能悄悄不管，不然 AI 会把全部当成筛过的
+	if idle := join("、", when(len(q.State) > 0 && known == nil, "state"), when(q.AreaID != "" && known == nil, "area_id"), when(q.ProjectID != "" && q.Type != "task", "project_id")); idle != "" {
+		return nil, fmt.Errorf("列 %s 时不能写 %s", q.Type, idle)
+	}
+	if odd := slices.DeleteFunc(slices.Clone(q.State), func(s string) bool { return slices.Contains(known, s) }); len(odd) > 0 {
+		return nil, fmt.Errorf("%s 没有 %s 这个状态，有的是：%s", q.Type, strings.Join(odd, "、"), strings.Join(known, "、"))
+	}
+	from := in(wb.SpaceList(), func(s *domain.Space) bool { return q.SpaceID == "" || s.ID == q.SpaceID })
+	if len(from) == 0 {
+		return nil, fmt.Errorf("没有 %s 这个空间", q.SpaceID)
+	}
+	word := strings.ToLower(domain.Trim(q.Query))
+	has := func(name string) bool { return strings.Contains(strings.ToLower(name), word) }
+	out := listed{Items: []any{}}
+	add := func(x any) {
+		if out.Total++; len(out.Items) < listMost {
+			out.Items = append(out.Items, x)
+		}
+	}
+	for _, s := range from {
+		switch q.Type {
+		case "space":
+			if has(s.Name) {
+				add(otherSeen{mark: mark{ID: s.ID}, Name: s.Name})
+			}
+		case "area":
+			for _, a := range wb.Areas.All() {
+				if a.SpaceID == s.ID && has(a.Name) {
+					add(otherSeen{mark: mark{ID: a.ID}, Name: a.Name, SpaceID: s.ID})
+				}
+			}
+		case "memory":
+			for _, m := range wb.MemoriesOf(s.ID) {
+				if has(m.Text) {
+					add(otherSeen{mark: mark{ID: m.ID}, Text: m.Text, SpaceID: s.ID})
+				}
+			}
+		case "project":
+			for _, p := range projectsIn(wb, s.ID) {
+				fits := !domain.IsEnded(p)
+				if len(q.State) > 0 {
+					fits = slices.Contains(q.State, string(p.State))
+				}
+				if fits && (q.AreaID == "" || p.AreaID == q.AreaID) && has(p.Name) {
+					add(projectShort(p))
+				}
+			}
+		case "task":
+			for _, t := range tasksIn(wb, s.ID, now) {
+				fits := domain.IsLive(t)
+				if len(q.State) > 0 {
+					fits = slices.Contains(q.State, stateSeen(t))
+				}
+				area := ""
+				if p := wb.Projects.Get(t.ProjectID); p != nil {
+					area = p.AreaID
+				}
+				if fits && (q.ProjectID == "" || t.ProjectID == q.ProjectID) && (q.AreaID == "" || area == q.AreaID) && has(t.Say) {
+					add(taskShort(t))
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func full(wb *domain.Bench, id string) any {
+	if s := wb.Spaces.Get(id); s != nil {
+		return otherSeen{mark: mark{"space", id}, Name: s.Name, Background: s.Background}
+	}
+	if p := wb.Projects.Get(id); p != nil {
+		x := projectShort(p)
+		x.Type, x.Goal, x.StopWhen, x.Memo = "project", p.Goal, p.Stop, p.Memo
+		for _, l := range p.Links {
+			x.Links = append(x.Links, link{l.URL, l.Label()})
+		}
+		return x
+	}
+	if t := wb.Tasks.Get(id); t != nil {
+		x := taskShort(t)
+		x.Type, x.DoneWhen, x.Then, x.Owner = "task", t.Done, t.Then, t.Owner
+		if t.First != "" {
+			x.FirstFrom = domain.DayOf(t.First)
+		}
+		return x
+	}
+	if a := wb.Areas.Get(id); a != nil {
+		return otherSeen{mark: mark{"area", id}, Name: a.Name, SpaceID: a.SpaceID}
+	}
+	if m := wb.Memories.Get(id); m != nil {
+		return otherSeen{mark: mark{"memory", id}, Text: m.Text, SpaceID: m.SpaceID}
+	}
+	return otherSeen{mark: mark{ID: id}, Why: "没有这个编号"}
+}

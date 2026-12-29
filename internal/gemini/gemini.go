@@ -1,5 +1,5 @@
-// Package gemini 替网页去找 Gemini：密钥从钥匙串取，在这里加上，网页拿不到。
-// 说什么、给什么工具都在前端的 src/ai，这里只管转发。
+// Package gemini 去找 Gemini：密钥从钥匙串取，在这里加上，别的包拿不到。
+// 说什么、给什么工具都在 internal/assistant，这里只管发出去、把回答读回来。
 package gemini
 
 import (
@@ -32,7 +32,7 @@ type Keys interface {
 	Delete() error
 }
 
-// Gemini 绑定给前端。密钥只进不出。
+// Gemini 管着密钥。密钥只进不出。
 type Gemini struct {
 	base   string
 	keys   Keys
@@ -157,7 +157,7 @@ func (g *Gemini) Disconnect() error {
 // 只转发对话这一种请求
 var allowed = regexp.MustCompile(`^/v1beta/models/[a-z0-9.-]+:streamGenerateContent$`)
 
-// Relay 把网页的请求加上密钥转给 Google，回来的内容到一段给一段。
+// Relay 只有以前的网页版用，跟 src/ 一起删。它把网页的请求加上密钥转给 Google，回来的内容到一段给一段。
 // 网页停下，请求的 Context 就取消，Google 那边也跟着停。
 func Relay(g *Gemini) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

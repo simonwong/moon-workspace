@@ -18,9 +18,13 @@ import (
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/netproxy"
+	"github.com/egoist/mygo/ui"
+	"moon-workspace/internal/domain"
 	"moon-workspace/internal/edition"
 	"moon-workspace/internal/gemini"
 	"moon-workspace/internal/outside"
+	"moon-workspace/internal/screen"
+	"moon-workspace/internal/session"
 	"moon-workspace/internal/workbench"
 	"moon-workspace/modules/cloudkey"
 )
@@ -60,27 +64,32 @@ func main() {
 	here := where()
 	svc := workbench.NewService(here.Database)
 	workbench.MoveFrom(svc, here.Old)
-	workbench.Connect(svc, cloud(here))
-	mygo.Bind(svc)
 	mygo.App.OnQuit(func() { workbench.Shut(svc) })
 
-	ai := gemini.New(google, keys(here), transport())
-	mygo.Bind(ai)
-	// 要在开窗口之前登记，网页才能请求 ai://
-	if err := mygo.Protocol.Handle("ai", gemini.Relay(ai)); err != nil {
-		log.Fatal(err)
-	}
+	desk := &Desk{data: filepath.Dir(here.Database)}
+	root := session.NewRoot(session.World{
+		Data:        svc,
+		Keys:        gemini.New(google, keys(here), transport()),
+		Fresh:       fresh(here),
+		Test:        !here.Production,
+		Who:         who,
+		Plans:       filepath.Join(desk.data, "plans.json"),
+		Command:     os.Executable, // 别的 AI 要启动的就是这个程序，后面带参数 mcp
+		Tell:        desk.notices.tell,
+		Allow:       func() { go desk.notices.allowed() },
+		Badge:       badge,
+		Unsaved:     desk.failed,
+		Leave:       desk.leave,
+		ShowBackups: desk.showBackups,
+	})
+	desk.command = root.Command
+	desk.saving = func() bool { return workbench.Saving(svc) || root.Saving() }
+	// 在后台和 iCloud 对过以后，告诉界面
+	workbench.Connect(svc, cloud(here, func(s workbench.Sync) { mygo.RunOnMain(func() { root.Synced(s) }) }))
 
-	door := newDoor(here)
-	mygo.Bind(door)
+	door := newDoor(here, look(root))
 	mygo.App.OnQuit(door.close)
 
-	url := "/"
-	if !here.Production {
-		url = "/?edition=test"
-	}
-	desk := &Desk{data: filepath.Dir(here.Database), saving: func() bool { return workbench.Saving(svc) }}
-	mygo.Bind(desk)
 	// 点 Dock 图标，或者点通知。要在 Run 以前登记
 	mygo.App.OnActivate(func(visible bool) {
 		if !visible {
@@ -90,7 +99,7 @@ func main() {
 	mygo.App.OnBeforeQuit(desk.quitting)
 	mygo.App.OnNotificationClick(func(string) {
 		desk.show()
-		Command.Broadcast("chat")
+		root.Command("chat")
 	})
 	mygo.App.OnDidBecomeActive(func() {
 		// 人已经来了，通知中心里不用再留着，还没发的也不用发了
@@ -114,17 +123,16 @@ func main() {
 			BackgroundColor: "light-dark(#FAFAFB, #17181B)",
 			StateKey:        "main",
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
-			TitleBarHeight:  56, // 与 .bar 同高，红绿灯才居中
-			URL:             url,
+			TitleBarHeight:  screen.BarTall, // 与顶栏同高，红绿灯才居中
+			Content:         ui.View(screen.View(root)),
 		})
-		// 关窗只是收起来：页面还在，AI 接着答完。退出应用时才真的关
+		// 关窗只是收起来：界面还在，AI 接着答完。退出应用时才真的关
 		desk.win.OnClose(func(e *mygo.CloseEvent) {
 			if !e.Quitting {
 				e.PreventDefault()
 				desk.hide()
 			}
 		})
-		desk.win.Page().OnRenderProcessGone(desk.revive)
 		desk.win.OnLeaveFullScreen(func() {
 			if desk.leaving {
 				desk.leaving = false
@@ -136,6 +144,14 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// fresh 是数据库还空着时放进去的内容。测试版的都是编的。
+func fresh(e edition.Edition) func(time.Time) *domain.Bench {
+	if e.Production {
+		return session.Seed
+	}
+	return domain.Sample
 }
 
 // where 定下这个版本的数据、iCloud 和密钥放在哪，见 internal/edition。
@@ -157,12 +173,9 @@ func where() edition.Edition {
 	return e
 }
 
-// Synced 在后台和 iCloud 对过以后发出。
-var Synced = mygo.NewEvent[workbench.Sync]("synced")
-
-// cloud 是 iCloud 云盘里的 Moon Workspace 文件夹。测试版默认不同步；WORKBENCH_DEVICE 让它假装是另一台 Mac。
-func cloud(e edition.Edition) workbench.Cloud {
-	c := workbench.Cloud{Root: e.CloudRoot, Folder: e.CloudFolder, Wait: 3 * time.Second, Notify: func(s workbench.Sync) { _ = Synced.Broadcast(s) }}
+// cloud 是 iCloud 云盘里的 Moon Workspace 文件夹，对过一次就告诉 synced。测试版默认不同步；WORKBENCH_DEVICE 让它假装是另一台 Mac。
+func cloud(e edition.Edition, synced func(workbench.Sync)) workbench.Cloud {
+	c := workbench.Cloud{Root: e.CloudRoot, Folder: e.CloudFolder, Wait: 3 * time.Second, Notify: synced}
 	c.Device, c.Name = device()
 	if d := os.Getenv("WORKBENCH_DEVICE"); d != "" && !e.Production {
 		c.Device, c.Name = d, d

@@ -13,10 +13,10 @@ func each(m []*mygo.MenuItem, f func(*mygo.MenuItem)) {
 	}
 }
 
-// ⌘R 会丢没发出去的字，开发者工具不该露给平时用的版本
+// 开发者工具不该露给平时用的版本，重新载入对画出来的界面没有意义
 func TestProductionMenuHasNoDeveloperItems(t *testing.T) {
 	developer := map[mygo.MenuRole]bool{mygo.RoleReload: true, mygo.RoleForceReload: true, mygo.RoleToggleDevTools: true}
-	for making, want := range map[bool]int{false: 0, true: 2} {
+	for making, want := range map[bool]int{false: 0, true: 1} {
 		got := 0
 		keys := map[string]string{}
 		each(menu(&Desk{}, making).Items(), func(it *mygo.MenuItem) {

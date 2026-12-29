@@ -319,7 +319,7 @@ func (s *Service) pass(keep string, wait time.Duration) Sync {
 	if _, err := os.Stat(c.Root); errors.Is(err, fs.ErrNotExist) {
 		return Sync{State: "none"}
 	}
-	// 刚看过就要换上：页面这时不能动，越快越好，用刚读到的，自己那份等会儿再写
+	// 刚看过就要换上：界面这时不能动，越快越好，用刚读到的，自己那份等会儿再写
 	quick := keep == "newer" && s.seen != nil && time.Since(s.seenAt) < 5*time.Second
 	all := s.seen
 	s.seen = nil

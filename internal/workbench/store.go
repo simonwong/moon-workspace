@@ -13,12 +13,12 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// 每张表的一行存一个对象，内容是前端写的 JSON：以后对象加字段，这里不用改表。
+// 每张表的一行存一个对象，内容是 internal/domain 写的 JSON：以后对象加字段，这里不用改表。
 // n 是写入的先后，原话和改动记录靠它排序。
 var tables = []string{"meta", "spaces", "areas", "projects", "tasks", "memories", "entries", "changes"}
 
 // schemaVersion 在表变了，或者行里的写法变了、旧程序会看错时加一：2 加了 memories，3 加了 local，
-// 4 的项目只剩一栏 state（行由前端换写，见 upgrade.ts；这里负责换以前整个另存一份，和让旧程序不打开）。
+// 4 的项目只剩一栏 state（行由 internal/domain/upgrade.go 换写；这里负责换以前整个另存一份，和让旧程序不打开）。
 const schemaVersion = 4
 
 // Row 是一行。Body 是 JSON。

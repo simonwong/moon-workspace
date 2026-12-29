@@ -11,40 +11,27 @@ import (
 	"moon-workspace/internal/outside"
 )
 
-func testDoor(t *testing.T, dir string) *Door {
+func testDoor(t *testing.T, dir string, look func(outside.Ask) (outside.Reply, bool)) *Door {
 	t.Helper()
-	return newDoor(edition.Edition{Database: filepath.Join(dir, "workbench.db")})
+	return newDoor(edition.Edition{Database: filepath.Join(dir, "workbench.db")}, look)
 }
 
-func TestDoorAnswersOnce(t *testing.T) {
-	d := testDoor(t, t.TempDir())
-	got := make(chan outside.Reply)
-	go func() { got <- d.pass(t.Context(), outside.Ask{Tool: "list"}) }()
-	for start := time.Now(); ; time.Sleep(time.Millisecond) {
-		d.mu.Lock()
-		n := len(d.waiting)
-		d.mu.Unlock()
-		if n == 1 {
-			break
-		}
-		if time.Since(start) > 3*time.Second {
-			t.Fatal("没有在等")
-		}
-	}
-	d.Answer("99", true, "别的")
-	d.Answer("1", true, "第一遍")
-	d.Answer("1", true, "第二遍")
-	if r := <-got; r.Body != "第一遍" {
-		t.Fatal(r)
+// 刚打开、还没读到数据时来问，等到读到了再答；问的人不等了就说一声
+func TestDoorWaitsForTheWorkbench(t *testing.T) {
+	asked := 0
+	d := testDoor(t, t.TempDir(), func(q outside.Ask) (outside.Reply, bool) {
+		asked++
+		return outside.Reply{OK: true, Body: q.Tool}, asked > 1
+	})
+	if r := d.pass(t.Context(), outside.Ask{Tool: "list"}); !r.OK || r.Body != "list" || asked != 2 {
+		t.Fatal(r, asked)
 	}
 
+	d.look = func(outside.Ask) (outside.Reply, bool) { return outside.Reply{}, false }
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if r := d.pass(ctx, outside.Ask{}); r.OK || r.Body == "" {
-		t.Fatalf("页面没答，却得到 %+v", r)
-	}
-	if len(d.waiting) > 0 {
-		t.Fatal("不等了还留着")
+		t.Fatalf("工作台没答，却得到 %+v", r)
 	}
 }
 
@@ -56,7 +43,7 @@ func TestDoorTakesOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	a, b := testDoor(t, dir), testDoor(t, dir)
+	a, b := testDoor(t, dir, nil), testDoor(t, dir, nil)
 	a.listen()
 	done := make(chan bool)
 	go func() { b.listen(); close(done) }()
