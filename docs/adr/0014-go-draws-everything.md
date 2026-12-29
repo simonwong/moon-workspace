@@ -4,16 +4,23 @@
 
 现在一个进程里全是 Go：
 
-- `internal/domain`：数据结构和规则，照 `src/domain` 搬的。
+- `internal/domain`：数据结构和规则，照网页版的 `src/domain` 搬的。
 - `internal/assistant`：对话、清单、压缩、排今天，直接找 Gemini，不再用 TanStack AI。
 - `internal/session`：开着时的状态：读写、撤销、同步、人在哪页。
 - `internal/screen`：全部页面，用 MyGo 的 `mygo/ui` 画。
 
-数据库的格式一点没变，换回网页版也照样能开。
+数据库的格式一点没变，搬的时候网页版也照样能开。
 
 ## 怎么知道搬对了
 
-拿 TypeScript 版当标准。`tests/parity` 随机操作几万步，把每一步的结果记下来，Go 照着重做，要逐字一样；发给 Gemini 的内容和对它回答的处理也这样对。所以 **`src/` 先留着，只当对照，不打包**。对照的检查在，就两边一起改；哪天决定不要对照了，`src/` 和 `tests/` 里网页的那部分一起删。
+拿 TypeScript 版当标准：随机操作几万步，把每一步的结果记下来，Go 照着重做，要逐字一样；发给 Gemini 的内容和对它回答的处理也这样对。
+
+2026-12-29 你说 `src/` 可以删了。删之前又对了 8 万多步，规则全部一样；对话只差过一处几个领域的先后，存下的数据是一样的。网页版连同它的检查都删了，要看去提交 `2dc50f8` 里找。标准答案留了一份录像：
+
+- `internal/domain/testdata/rules.jsonl.gz`：规则，8487 步。
+- `internal/assistant/testdata/talks.jsonl.gz`：对话，335 步。
+
+每次检查，`TestRecorded` 都照着重做一遍，差一个字就不过。有意改了规则，先看清不一样的地方都是想要的，再重录：`go test ./internal/domain -run Recorded -update`，对话同理。重录只改答案，不出新题，所以新加的规则要另写测试。
 
 ## 没有选的
 
@@ -24,6 +31,6 @@
 
 - `mygo/ui` 还是测试版（beta.14），升级可能要跟着改。
 - 选字、输入法、读屏由它自己实现，不再是 WebKit 那套，出了问题只能等它修或者自己绕。
-- 在 `src/` 删掉以前，改一条规则要改两边。
+- 重录以后，标准就是 Go 自己，不再有另一份实现来对。重录前没看清，错的也会被当成对的。
 
 取代了 [0004](0004-chat-in-page-key-in-go.md) 的“对话在网页里跑”、[0003](0003-sqlite-json-rows.md) 的“规则留在 TypeScript”、[0008](0008-resume-by-asking-again.md) 的“没有搬到 Go”。那几篇里别的决定照旧。

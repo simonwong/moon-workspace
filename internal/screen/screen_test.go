@@ -247,7 +247,7 @@ var looks = []struct {
 	o    setup
 }{{"", setup{}}, {"深", setup{dark: true}}, {"小", setup{w: 760, h: 560}}}
 
-// TestPages 把每页都画一遍，图存下来和网页版对照。
+// TestPages 把每页都画一遍，图存下来给人看。
 func TestPages(t *testing.T) {
 	pages := []struct {
 		name string

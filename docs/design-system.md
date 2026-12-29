@@ -226,7 +226,7 @@
 - `internal/session/sync.go` 和 `internal/workbench/cloud.go`：和 iCloud 同步，原因见 [adr/0006](adr/0006-icloud-snapshots.md)。测试版不同步；要试就用 `WORKBENCH_ICLOUD=某个文件夹`，再用 `WORKBENCH_DEVICE=名字` 假装是另一台 Mac。一个小时了还没同步成，每页的小猫旁边都会说（`SyncLine`）；是哪台的文件读不出，可以不再等它，那份挪到 iCloud 的 `Moon Workspace/不再同步/`，不删。
 - 装到这台电脑：`bun run install:mac`。有 `signing/moon.provisionprofile` 时密钥才会同步，用 `scripts/profile.sh` 取得。
 - 试对话时不用真密钥：`internal/assistant/talk_test.go` 里有一个假的 Gemini；真窗口用 `bun run dev:quiet`，再用 `WORKBENCH_GEMINI` 指到假的服务，密钥只留在内存里。
-- 改完跑 `bun run check`，全在后台，两分多钟。界面不开窗口就能查：`go test ./internal/screen` 把每页画在内存里，点、打字、量位置，用示例、空的、名字很长、用了几年几套数据，大小两种窗口、深浅两色。规则和对话另外拿 `src/` 的网页版逐步核对（`tests/parity`），网页版自己的检查也还在跑。数据都是编的。
+- 改完跑 `bun run check`，全在后台。界面不开窗口就能查：`go test ./internal/screen` 把每页画在内存里，点、打字、量位置，用示例、空的、名字很长、用了几年几套数据，大小两种窗口、深浅两色。规则和对话照着录像逐步核对（`TestRecorded`），有意改了要重录，见 [adr/0014](adr/0014-go-draws-everything.md)。数据都是编的。
 - 要用真窗口试，也一律在后台静默：`bun run dev:quiet` 开的窗口看不见、不进 Dock、不抢焦点，页面照常动、照常能截图（用 `MYGO_AUTOMATION` 连上去操作）。系统通知只写进日志，关窗用 `kill -USR1`。要亲眼看再加 `WORKBENCH_SHOW=1`。
 - 背景模糊和阴影由系统合成，页面自己的截图里看不出对错。加 `WORKBENCH_FAR=1`，窗口放到屏幕外的角上，再用 `screencapture -l<窗口号>` 截真实的样子；锁屏时截不了。
 

@@ -1,5 +1,4 @@
 node_modules/
-/dist/
 /build/
 /.mygo/
 mygo_windows_*.syso
@@ -18,4 +17,3 @@ mygo_windows_*.syso
 
 # 描述文件，里面有设备编号
 *.provisionprofile
-/tests/ui/shots/

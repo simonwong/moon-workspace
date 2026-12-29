@@ -1,19 +1,19 @@
 package domain
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"moon-workspace/internal/recorded"
 )
 
-// 规则是从 src/domain 搬过来的。bun tests/parity/make.ts 写下那边一步一步怎么改、首页怎么说，这里照做一遍，每一步都得一样。
-// 运行：PARITY=那个文件 go test ./internal/domain -run Parity
+// 录像里是随机做的八千多步：每一步怎么改、说什么、首页成了什么样。这里照做一遍，每一步都得一样。
+// 规则有意改了，加 -update 重录，见 internal/recorded。
 
 type question struct {
 	Start []Stored
@@ -58,7 +58,12 @@ type question struct {
 	}
 }
 
-// bare 去掉空的：null、""、false、空表。那边没写的，这边可能是空的
+// asked 说这一步做的是什么
+func (q question) asked() string {
+	return Encode(map[string]any{"now": q.Now, "hear": q.Hear, "about": q.About, "op": q.Op, "ops": q.Ops, "ask": q.Ask, "plan": q.Plan, "parse": q.Parse, "web": q.Web, "memo": q.Memo})
+}
+
+// bare 去掉空的：null、""、false、空表。录的没写的，现在可能是空的
 func bare(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
@@ -141,7 +146,7 @@ func apart(at string, got, want any) (out []string) {
 		}
 		return out
 	}
-	return []string{fmt.Sprintf("%s：这边 %s，那边 %s", at, Encode(got), Encode(want))}
+	return []string{fmt.Sprintf("%s：现在 %s，录的 %s", at, Encode(got), Encode(want))}
 }
 
 func seen(l *Line, now time.Time) any {
@@ -232,7 +237,7 @@ func look(wb *Bench, now time.Time) []any {
 	return out
 }
 
-// rows 不比改动记录的编号：两边各数各的
+// rows 不比改动记录的编号：各数各的
 func rows(all []Stored) map[string]any {
 	out := map[string]any{}
 	for i, r := range all {
@@ -298,100 +303,111 @@ func fresh(s *shelf, all []Stored) []Stored {
 	})
 }
 
-func TestParity(t *testing.T) {
-	path := os.Getenv("PARITY")
-	if path == "" {
-		t.Skip("没给 PARITY")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	in := bufio.NewReaderSize(f, 1<<20)
+func TestRecorded(t *testing.T) {
 	var wb *Bench
-	bad := 0
 	var mine, theirs *shelf
-	for n := 1; ; n++ {
-		raw, err := in.ReadBytes('\n')
-		if len(raw) == 0 {
-			t.Logf("比了 %d 步", n-1)
-			break
-		}
-		var q question
-		if e := json.Unmarshal(raw, &q); e != nil {
-			t.Fatalf("第 %d 行：%v %v", n, e, err)
-		}
-		same := func(what string, got, want any) {
+	bad := 0
+	recorded.Each(t, "testdata/rules.jsonl.gz", func(n int, q question, s recorded.Step) {
+		// must 不管录没录都得一样
+		must := func(what string, got, want any) {
 			t.Helper()
 			if !reflect.DeepEqual(got, want) {
 				bad++
-				head := string(raw)
-				if i := strings.Index(head, `"put"`); i > 0 {
-					head = head[:i]
-				}
-				t.Errorf("第 %d 行 %s\n题：%s\n%s", n, what, head, strings.Join(apart("", loose(got), loose(want)), "\n"))
+				t.Errorf("第 %d 步 %s\n题：%s\n%s", n, what, q.asked(), strings.Join(apart("", loose(got), loose(want)), "\n"))
+			}
+			if bad > 12 {
+				t.Fatal("差得太多，先停")
+			}
+		}
+		same := func(what string, got, want any) {
+			t.Helper()
+			if !recorded.Updating() {
+				must(what, got, want)
 			}
 		}
 		now := At(q.Now)
 		switch {
 		case q.Start != nil:
+			var err error
 			if wb, err = FromRows(q.Start); err != nil {
 				t.Fatal(err)
 			}
 			mine, theirs = &shelf{body: map[cellKey]string{}}, &shelf{body: map[cellKey]string{}}
 			mine.put(Diff{Put: q.Start})
 			theirs.put(Diff{Put: q.Start})
-			continue
+			return
 		case q.Stored != nil:
 			got, err := FromRows(q.Stored)
-			if same("打不开", err != nil, q.Cells == nil); err != nil || q.Cells == nil {
-				continue
+			same("打不开", err != nil, q.Cells == nil)
+			if err != nil {
+				s.Set("cells", nil)
+				s.Set("look", nil)
+				return
 			}
-			same("打开以后", rows(DiffOf(nil, got).Put), rows(q.Cells))
+			cells := DiffOf(nil, got).Put
+			s.Set("cells", cells)
+			s.Set("look", look(got, now))
+			same("打开以后", rows(cells), rows(q.Cells))
 			same("打开以后的样子", loose(look(got, now)), loose(q.Look))
-			continue
+			return
 		case q.Parse != nil:
 			w, rest := ParseWhen(*q.Parse, now)
-			if w == nil || q.When == nil {
-				same("认日子", w != nil, q.When != nil)
+			var got []string
+			if w != nil {
+				got = []string{w.Text, w.From, w.To, rest}
+				s.Set("when", map[string]string{"text": w.Text, "from": w.From, "to": w.To, "rest": rest})
 			} else {
-				same("认日子", []string{w.Text, w.From, w.To, rest}, []string{q.When.Text, q.When.From, q.When.To, q.When.Rest})
+				s.Set("when", nil)
 			}
-			at := At(q.Day[4])
-			same("写日子", []string{DayText(ToDay(now), At("2027-01-01T04:00:00.000Z")), DateLine(now), Greet(now), Clock(q.Now, at)}, q.Day[:4])
-			continue
+			var want []string
+			if q.When != nil {
+				want = []string{q.When.Text, q.When.From, q.When.To, q.When.Rest}
+			}
+			same("认日子", got, want)
+			day := []string{DayText(ToDay(now), At("2027-01-01T04:00:00.000Z")), DateLine(now), Greet(now), Clock(q.Now, At(q.Day[4]))}
+			s.Set("day", append(slices.Clone(day), q.Day[4]))
+			same("写日子", day, q.Day[:4])
+			return
 		case q.Web != nil:
 			url := WebURL(*q.Web)
 			repo, label := "", ""
 			if url != "" {
 				repo, label = Link{URL: url}.Repo(), Link{URL: url}.Label()
 			}
+			s.Set("url", url)
+			s.Set("repo", repo)
+			s.Set("label", label)
 			same("网址", []string{url, repo, label}, []string{q.URL, q.Repo, q.Label})
-			continue
+			return
 		case q.Memo != nil:
 			var want []Block
 			for _, b := range q.Blocks {
-				if b.List == "" {
+				if b.List == "" && b.Items == nil {
 					b.Items = [][]Span{b.Line}
 				}
 				want = append(want, Block{b.List, b.Items})
 			}
-			same("说明", ParseMemo(*q.Memo), want)
-			continue
+			got := ParseMemo(*q.Memo)
+			s.Set("blocks", got)
+			same("说明", got, want)
+			return
 		}
-		var heard Heard
 		if q.Heard != nil {
-			on := wb
-			heard = Listen(on, q.Hear, now, q.About)
-			same("听成", opOf(json.RawMessage(Encode(heard.Op))), opOf(q.Heard.Op))
+			heard := Listen(wb, q.Hear, now, q.About)
+			op := json.RawMessage(Encode(heard.Op))
 			var as json.RawMessage
 			if heard.AsTask != nil {
 				as = json.RawMessage(Encode(heard.AsTask))
 			}
+			same("听成", opOf(op), opOf(q.Heard.Op))
 			same("改成任务", opOf(as), opOf(q.Heard.AsTask))
+			s.Set("heard", map[string]any{"op": op, "asTask": as})
 			if q.Tell == nil {
-				continue
+				return
+			}
+			if recorded.Updating() {
+				q.Op = op
+				s.Set("op", op)
 			}
 		}
 		was, r := wb, Result{Bench: wb}
@@ -408,6 +424,7 @@ func TestParity(t *testing.T) {
 			asked, id := wb, q.Entry
 			if q.Ask != nil {
 				asked, id = Ask(wb, wb.Active, *q.Ask, q.Now, q.About)
+				s.Set("entry", id)
 			}
 			same("编号", id, q.Entry)
 			r = ApplyFor(asked, id, q.Ops, q.Now, q.Summary)
@@ -420,11 +437,18 @@ func TestParity(t *testing.T) {
 			r = Apply(wb, op, q.Now)
 		}
 		if q.Tell != nil {
+			s.Set("tell", r.Tell)
+			s.Set("refused", r.Refused)
 			same("说法", []any{r.Tell, r.Refused}, []any{*q.Tell, q.Refused})
 		}
 		wb = r.Bench
 		d := DiffOf(was, wb)
-		// 那边换了一份一样的也重写一遍，这边不写
+		s.Set("put", d.Put)
+		s.Set("del", d.Del)
+		if recorded.Updating() {
+			q.Put, q.Del = d.Put, d.Del
+		}
+		// 录的换了一份一样的也重写一遍，现在不写
 		same("写", rows(fresh(mine, d.Put)), rows(fresh(theirs, q.Put)))
 		same("删", rows(d.Del), rows(q.Del))
 		mine.put(d)
@@ -435,27 +459,22 @@ func TestParity(t *testing.T) {
 				t.Fatal(err)
 			}
 			if c := CatchUp(mine.list(), wb); len(fresh(mine, c.Put))+len(c.Del) > 0 {
-				same("存下的和手上的", c, nil)
+				must("存下的和手上的", c, nil)
 			}
 			if c := CatchUp(mine.list(), again); len(fresh(mine, c.Put))+len(c.Del) > 0 {
-				same("读回来再存", c, nil)
+				must("读回来再存", c, nil)
 			}
-			same("改动记录", mine.count("changes"), theirs.count("changes"))
+			must("改动记录", mine.count("changes"), theirs.count("changes"))
 			again.Plans = wb.Plans
 			wb = again
 		}
-		if q.Look != nil {
-			same("看", loose(look(wb, now)), bare(q.Look))
-		}
+		s.Set("look", look(wb, now))
+		same("看", loose(look(wb, now)), loose(q.Look))
 		found := [][]string{}
 		for _, r := range wb.FindText(q.Find) {
 			found = append(found, []string{r.ID, r.Name, r.Note})
 		}
-		if q.Found != nil {
-			same("找", found, q.Found)
-		}
-		if bad > 12 {
-			t.Fatal("差得太多，先停")
-		}
-	}
+		s.Set("found", found)
+		same("找", found, q.Found)
+	})
 }
