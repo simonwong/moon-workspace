@@ -25,7 +25,11 @@ scripts/check.sh
 mkdir -p build
 rm -rf build/release
 scripts/licenses.sh build/THIRD_PARTY_LICENSES.txt
-[[ $state != true ]] || gh release delete $tag --repo $repo --cleanup-tag --yes
+if [[ $state == true ]]; then
+  gh release delete $tag --repo $repo --yes
+  # 草稿还没有标签，预发布的有
+  [[ -z $(git ls-remote origin refs/tags/$tag) ]] || git push -q origin ":refs/tags/$tag"
+fi
 gh release create $tag --repo $repo --draft --target "$(git rev-parse HEAD)" --title "Moon Workspace $version" --notes "$notes"
 # 签名和公证在打包中间做，见 scripts/notarize.sh
 MOON_RELEASE=1 GOFLAGS=-tags=moon_production ./node_modules/.bin/mygo build -platform darwin/universal -sign - -upload
@@ -33,7 +37,8 @@ MOON_RELEASE=1 GOFLAGS=-tags=moon_production ./node_modules/.bin/mygo build -pla
 app="build/release/darwin-universal/Moon Workspace.app"
 [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == $version ]] || stop "打出来的不是 $version。"
 [[ $(go version -m "$app/Contents/MacOS/Moon Workspace") == *moon_production* ]] || stop "打出来的不是生产版。"
-lipo "$app/Contents/MacOS/Moon Workspace" -verify_arch arm64 x86_64 || stop "少了一种芯片。"
+archs=$(lipo -archs "$app/Contents/MacOS/Moon Workspace")
+[[ $archs == *arm64* && $archs == *x86_64* ]] || stop "少了一种芯片。"
 codesign --verify --deep --strict "$app"
 spctl --assess --type execute "$app"
 
