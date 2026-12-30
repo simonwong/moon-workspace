@@ -65,6 +65,8 @@ type World struct {
 	Leave   func()
 	// ShowBackups 在访达里打开备份
 	ShowBackups func() error
+	// Renewal 是更新应用自己，更新不了的版本是 nil
+	Renewal *Renewal
 
 	// 下面几样由窗口给，见 Root.Mount
 	post   func(func())
@@ -72,6 +74,21 @@ type World struct {
 	now    func() time.Time
 	hidden func() bool
 	active func() bool
+}
+
+// Renewal 是更新应用自己。问和装都在它自己的窗口里，这里只有设置要用的。
+type Renewal struct {
+	// Version 是现在的版本
+	Version string
+	// Look 去查一次，开一个窗口说结果；有新的就在那里装
+	Look func()
+	// Newer 是查到的新版本，没有是空的
+	Newer func() string
+	// Auto 是不是每天在后台查一次
+	Auto    func() bool
+	SetAuto func(on bool)
+	// Changed 在上面两样变了以后，在主线上调 f；返回的函数用来停
+	Changed func(f func()) (off func())
 }
 
 // away 在后台做 work，回到主线上做 then。

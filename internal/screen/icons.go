@@ -52,6 +52,7 @@ var (
 	icWarn     = icon("triangle-alert")
 	icBook     = icon("book-open")
 	icFinish   = icon("circle-stop")
+	icRenew    = icon("repeat")
 	icHome     = thin("house", 1.75)
 	icTasks    = thin("list-tree", 1.75)
 	icAll      = thin("layout-grid", 1.75)

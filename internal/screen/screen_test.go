@@ -156,6 +156,8 @@ type setup struct {
 	moons int
 	// real 是生产版的样子，顶栏没有“测试”
 	real bool
+	// renew 是能更新自己
+	renew *session.Renewal
 }
 
 func open(t testing.TB, o setup) *stage {
@@ -186,7 +188,7 @@ func open(t testing.TB, o setup) *stage {
 	for i := range 12 {
 		g.data.kept = append(g.data.kept, workbench.Backup{Name: fmt.Sprint("b", i), At: domain.Stamp(noon.AddDate(0, 0, -i)), Kind: "daily"})
 	}
-	g.root = session.NewRoot(session.World{Data: g.data, Command: func() (string, error) { return "/Applications/Moon Workspace.app/Contents/MacOS/moon-workspace", nil }, Keys: g.mind, Fresh: o.fresh, Test: !o.real, Who: func() string { return o.name }})
+	g.root = session.NewRoot(session.World{Data: g.data, Command: func() (string, error) { return "/Applications/Moon Workspace.app/Contents/MacOS/moon-workspace", nil }, Keys: g.mind, Fresh: o.fresh, Test: !o.real, Renewal: o.renew, Who: func() string { return o.name }})
 	g.tt = ui.NewTesterWith(View(g.root), o.w, o.h, ui.TesterOptions{Now: noon, Dark: o.dark, ReduceMotion: o.still})
 	t.Cleanup(g.tt.Close)
 	g.tt.SetTitleBar(ui.TitleBar{Height: 56, Left: 72, Bottom: 36, ControlsLeft: 20})

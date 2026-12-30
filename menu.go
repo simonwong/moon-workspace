@@ -1,10 +1,13 @@
 package main
 
-import "github.com/egoist/mygo"
+import (
+	"github.com/egoist/mygo"
+	"moon-workspace/internal/session"
+)
 
 // menu 是菜单栏。界面上的命令这里都有一份，快捷键也从这里看得到。
-// making 时多出开发者工具，生产版没有。
-func menu(desk *Desk, making bool) *mygo.Menu {
+// making 时多出开发者工具，生产版没有。renewal 是 nil 就没有“检查更新…”。
+func menu(desk *Desk, making bool, renewal *session.Renewal) *mygo.Menu {
 	do := func(label, key string, click func()) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: label, Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) { click() }}
 	}
@@ -24,20 +27,24 @@ func menu(desk *Desk, making bool) *mygo.Menu {
 	if making {
 		view = append(view, mygo.Separator(), &mygo.MenuItem{Role: mygo.RoleToggleDevTools})
 	}
+	app := []*mygo.MenuItem{do("关于 "+mygo.App.Name(), "", about)}
+	if renewal != nil {
+		app = append(app, do("检查更新…", "", renewal.Look))
+	}
+	app = append(app,
+		mygo.Separator(),
+		item("设置…", "CmdOrCtrl+,", "settings"),
+		mygo.Separator(),
+		&mygo.MenuItem{Role: mygo.RoleServices},
+		mygo.Separator(),
+		&mygo.MenuItem{Role: mygo.RoleHide},
+		&mygo.MenuItem{Role: mygo.RoleHideOthers},
+		&mygo.MenuItem{Role: mygo.RoleUnhide},
+		mygo.Separator(),
+		&mygo.MenuItem{Role: mygo.RoleQuit},
+	)
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
-			do("关于 "+mygo.App.Name(), "", about),
-			mygo.Separator(),
-			item("设置…", "CmdOrCtrl+,", "settings"),
-			mygo.Separator(),
-			{Role: mygo.RoleServices},
-			mygo.Separator(),
-			{Role: mygo.RoleHide},
-			{Role: mygo.RoleHideOthers},
-			{Role: mygo.RoleUnhide},
-			mygo.Separator(),
-			{Role: mygo.RoleQuit},
-		}},
+		{Role: mygo.RoleAppMenu, Submenu: app},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
 			item("对话", "CmdOrCtrl+N", "chat"),
 			item("番茄钟", "", "pomo"),

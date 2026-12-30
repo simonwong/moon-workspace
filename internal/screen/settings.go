@@ -10,6 +10,7 @@ import (
 	"moon-workspace/internal/assistant"
 	"moon-workspace/internal/domain"
 	"moon-workspace/internal/gemini"
+	"moon-workspace/internal/session"
 	"moon-workspace/internal/workbench"
 )
 
@@ -48,7 +49,7 @@ func (d *doing) start(then func(ok bool)) func(error) {
 }
 
 // settings 是怎么称呼你、接哪个 AI、要不要同步、恢复到哪天、外面的 AI 怎么接。
-// 和任务页一个排法：左边叫什么，右边是什么。上面两项说你和 AI，下面三项说数据。
+// 和任务页一个排法：左边叫什么，右边是什么。上面两项说你和 AI，中间三项说数据，能更新的版本底下还有一项更新。
 func (v *view) settings() {
 	v.scene(func() {
 		v.pageHead("设置", nil)
@@ -63,6 +64,9 @@ func (v *view) settings() {
 				v.backupPart()
 				v.mcpPart()
 			})
+			if r := v.root.World.Renewal; r != nil {
+				ui.Column().Style(group).Children(func() { v.renewPart(r) })
+			}
 		})
 	})
 }
@@ -566,5 +570,42 @@ func (v *view) mcpPart() {
 		setNote(act.why.Get)
 		ui.Text(func() string { return "贴进 " + at().user + "，只能看，不能改。" }).Style(sayLook).
 			Tooltip(func() string { return "只给一个项目用，就贴进它的 " + at().project })
+	})
+}
+
+// renewPart 是现在哪一版、有没有新的。查和装在更新自己的窗口里。
+func (v *view) renewPart(r *session.Renewal) {
+	newer, auto := ui.NewSignal(r.Newer()), ui.NewSignal(r.Auto())
+	ui.OnCleanup(r.Changed(func() { newer.Set(r.Newer()); auto.Set(r.Auto()) }))
+	v.setPart("更新", func() {
+		setLine(func() {
+			setState(func() string {
+				switch {
+				case newer.Get() != "":
+					return "有新版 " + newer.Get()
+				case !auto.Get():
+					return r.Version + "，不自动检查"
+				}
+				return r.Version
+			})
+			ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+				v.buttonOf(ghost, r.Look, func() {
+					ui.Text(func() string {
+						if newer.Get() != "" {
+							return "安装…"
+						}
+						return "检查更新"
+					})
+				})
+				v.moreMenu("更新的更多操作", func() []choice {
+					on := auto.Peek()
+					label := "每天自动检查"
+					if on {
+						label = "不再自动检查"
+					}
+					return []choice{{label: label, icon: icRenew, do: func() { r.SetAuto(!on) }}}
+				})
+			})
+		})
 	})
 }

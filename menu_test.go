@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"moon-workspace/internal/session"
 )
 
 func each(m []*mygo.MenuItem, f func(*mygo.MenuItem)) {
@@ -19,7 +20,7 @@ func TestProductionMenuHasNoDeveloperItems(t *testing.T) {
 	for making, want := range map[bool]int{false: 0, true: 1} {
 		got := 0
 		keys := map[string]string{}
-		each(menu(&Desk{}, making).Items(), func(it *mygo.MenuItem) {
+		each(menu(&Desk{}, making, nil).Items(), func(it *mygo.MenuItem) {
 			if developer[it.Role] {
 				got++
 			}
@@ -37,6 +38,17 @@ func TestProductionMenuHasNoDeveloperItems(t *testing.T) {
 		})
 		if got != want {
 			t.Errorf("making=%v 时有 %d 个开发用的项，应该是 %d", making, got, want)
+		}
+	}
+}
+
+// 更新不了的版本，菜单里不该有一项点了没用的
+func TestMenuChecksForUpdatesOnlyWhenItCan(t *testing.T) {
+	for _, r := range []*session.Renewal{nil, {Look: func() {}}} {
+		got := false
+		each(menu(&Desk{}, false, r).Items(), func(it *mygo.MenuItem) { got = got || it.Label == "检查更新…" })
+		if got != (r != nil) {
+			t.Errorf("能更新是 %v，菜单里有没有是 %v", r != nil, got)
 		}
 	}
 }

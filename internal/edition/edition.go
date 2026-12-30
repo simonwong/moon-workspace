@@ -1,6 +1,6 @@
 // Package edition 分生产和测试两个版本，决定各自的数据、iCloud 和密钥放在哪。
 //
-// 只有带 moon_production 标签编译的才是生产版，由 scripts/install.sh 打包。
+// 只有带 moon_production 标签编译的才是生产版，由 scripts/install.sh 和 scripts/release.sh 打包。
 // 其余的都是测试版：mygo dev、直接 mygo build、go run。忘了设什么，也只会落到测试数据上。
 package edition
 

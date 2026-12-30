@@ -32,6 +32,8 @@ import (
 // 试东西时换成假的，见 e2e.go
 var (
 	google = gemini.Google
+	// renews 说明要不要更新自己
+	renews = production
 	keys   = func(e edition.Edition) gemini.Keys {
 		return &gemini.Synced{Cloud: cloudKeychain{e.Service}, Local: keychain{}}
 	}
@@ -69,6 +71,7 @@ func main() {
 	mygo.App.OnQuit(func() { workbench.Shut(svc) })
 
 	desk := &Desk{data: filepath.Dir(here.Database)}
+	renewal := renew(renews)
 	root := session.NewRoot(session.World{
 		Data:        svc,
 		Keys:        gemini.New(google, keys(here), transport()),
@@ -85,6 +88,7 @@ func main() {
 		Unsaved:     desk.failed,
 		Leave:       desk.leave,
 		ShowBackups: desk.showBackups,
+		Renewal:     renewal,
 	})
 	desk.command = root.Command
 	desk.saving = func() bool { return workbench.Saving(svc) || root.Saving() }
@@ -119,7 +123,7 @@ func main() {
 	mygo.App.SetLanguages("zh-Hans")
 	mygo.App.WhenReady(func() {
 		go door.listen()
-		mygo.App.SetMenu(menu(desk, !here.Production))
+		mygo.App.SetMenu(menu(desk, !here.Production, renewal))
 		desk.win = open(mygo.WindowOptions{
 			Title:           "Moon Workspace",
 			Width:           1280,
