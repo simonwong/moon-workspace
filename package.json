@@ -4,8 +4,6 @@
   "type": "module",
   "scripts": {
     "dev": "mygo dev",
-    "dev:ios": "mygo dev -platform ios",
-    "dev:android": "mygo dev -platform android",
     "build": "mygo build",
     "install:mac": "scripts/install.sh production",
     "install:test": "scripts/install.sh test",

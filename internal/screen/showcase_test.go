@@ -118,7 +118,6 @@ func TestShowcase(t *testing.T) {
 		}
 		each("home", setup{moons: 3}, func(g *stage) { g.s().OpenChat(false) })
 		each("plan", setup{}, func(*stage) {})
-		each("tasks", setup{}, func(g *stage) { g.s().OpenChat(false); g.go_(session.Tasks) })
 		each("project", setup{}, func(g *stage) {
 			g.s().OpenChat(false)
 			g.s().Go(session.Route{Page: session.Project, ID: g.find("观星手册")})

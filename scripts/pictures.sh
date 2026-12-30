@@ -11,7 +11,7 @@ SHOWCASE="$raw" go test -count=1 ./internal/screen -run '^TestShowcase$' &
 SHOWCASE="$raw" go test -count=1 ./internal/screen -run '^TestShowcaseFilm$'
 wait $!
 
-for name in home plan tasks project chat; do
+for name in home plan project chat; do
 	for tint in light dark; do
 		cwebp -quiet -q 88 -alpha_q 90 -m 6 -resize 1600 0 "$raw/$name-$tint.png" -o "docs/images/$name-$tint.webp"
 	done

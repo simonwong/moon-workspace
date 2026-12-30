@@ -98,8 +98,6 @@ const (
 	radiusFull    = 999
 )
 
-const mono = "SF Mono, Menlo, monospace"
-
 // 时长按动的东西多大来选：小东西走掉、按下、变色、小块出现、整页换内容
 const (
 	pressFor  = 120 * time.Millisecond

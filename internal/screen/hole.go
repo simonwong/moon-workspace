@@ -33,16 +33,6 @@ func hash(x, y, z float64) float64 {
 	return v - math.Floor(v)
 }
 
-// noise 是连续的随机数，0 到 1。盘上一缕一缕的就是它
-func noise(x, y, z float64) float64 {
-	i, j, k := math.Floor(x), math.Floor(y), math.Floor(z)
-	u, v := smooth(0, 1, x-i), smooth(0, 1, y-j)
-	layer := func(d float64) float64 {
-		return mix(mix(hash(i, j, d), hash(i+1, j, d), u), mix(hash(i, j+1, d), hash(i+1, j+1, d), u), v)
-	}
-	return mix(layer(k), layer(k+1), smooth(0, 1, z-k))
-}
-
 // swirl 是盘上一格，和转到哪没有关系的都先算好。
 type swirl struct {
 	// most 是最亮能有多亮，turns 是盘边转一圈它转几圈，cos、sin 是它的角度
