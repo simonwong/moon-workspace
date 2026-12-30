@@ -17,7 +17,7 @@ echo '{"automaticDownloads":true}' > "$home/Library/Application Support/Moon Wor
 # 装好会自己退出，见 e2e.go。启动 10 秒后才查，再加上下载
 HOME=$home CFFIXED_USER_HOME=$home WORKBENCH_DB=$home/w.db WORKBENCH_RENEW=1 "$app/Contents/MacOS/Moon Workspace" > "$root/log" 2>&1 &
 old=$!
-( sleep 180; kill $old 2> /dev/null ) &
+( sleep 180; kill $old ) > /dev/null 2>&1 &
 timer=$!
 wait $old || true
 kill $timer 2> /dev/null || true

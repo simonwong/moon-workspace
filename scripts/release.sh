@@ -33,7 +33,7 @@ MOON_RELEASE=1 GOFLAGS=-tags=moon_production ./node_modules/.bin/mygo build -pla
 app="build/release/darwin-universal/Moon Workspace.app"
 [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == $version ]] || stop "打出来的不是 $version。"
 [[ $(go version -m "$app/Contents/MacOS/Moon Workspace") == *moon_production* ]] || stop "打出来的不是生产版。"
-[[ $(lipo -archs "$app/Contents/MacOS/Moon Workspace") == *x86_64*arm64* ]] || stop "少了一种芯片。"
+lipo "$app/Contents/MacOS/Moon Workspace" -verify_arch arm64 x86_64 || stop "少了一种芯片。"
 codesign --verify --deep --strict "$app"
 spctl --assess --type execute "$app"
 

@@ -37,16 +37,16 @@ plutil -insert ApplicationProperties.CFBundleVersion -string "$version" "$info"
 plutil -insert ApplicationProperties.SigningIdentity -string "Apple Development" "$info"
 plutil -insert ApplicationProperties.Team -string "$team" "$info"
 
-options=$work/options.plist
-plutil -create xml1 "$options"
-plutil -insert method -string developer-id "$options"
-plutil -insert destination -string upload "$options"
-plutil -insert signingStyle -string automatic "$options"
-plutil -insert teamID -string "$team" "$options"
+plan=$work/options.plist
+plutil -create xml1 "$plan"
+plutil -insert method -string developer-id "$plan"
+plutil -insert destination -string upload "$plan"
+plutil -insert signingStyle -string automatic "$plan"
+plutil -insert teamID -string "$team" "$plan"
 
 echo "签名并送去公证…"
 if ! xcodebuild -exportArchive -archivePath "$archive" -exportPath "$work/up" \
-  -exportOptionsPlist "$options" -allowProvisioningUpdates > "$work/log" 2>&1; then
+  -exportOptionsPlist "$plan" -allowProvisioningUpdates > "$work/log" 2>&1; then
   grep "error:" "$work/log" >&2 || tail -20 "$work/log" >&2
   echo "没有签成。写着 No Accounts 的话，先在 Xcode 的“设置 → Accounts”里登录。" >&2
   exit 1
