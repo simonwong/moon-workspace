@@ -11,6 +11,14 @@ app="$root/build/darwin-universal/Moon Workspace.app"
 unset MOON_PROFILE MOON_RELEASE
 GOFLAGS=-tags=moon_production,e2e ./node_modules/.bin/mygo build -skip-dmg -platform darwin/universal -version 0.0.1 -o "$root/build" -sign - > "$root/log" 2>&1 || { cat "$root/log" >&2; exit 1 }
 
+# 旧版只在启动后查一次，GitHub 的公开接口要一分钟才刷新，看得到这一版了再开
+list="https://api.github.com/repos/simonwong/moon-workspace/releases?per_page=100&page=1"
+for i in {1..12}; do
+  curl -fsSL "$list" 2> /dev/null | grep -q "\"tag_name\": *\"v$want\"" && break
+  (( i < 12 )) || { echo "GitHub 上还看不到 v$want。" >&2; exit 1 }
+  sleep 10
+done
+
 home=$root/home
 mkdir -p "$home/Library/Application Support/Moon Workspace"
 echo '{"automaticDownloads":true}' > "$home/Library/Application Support/Moon Workspace/updater.json"
