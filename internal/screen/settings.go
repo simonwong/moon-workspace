@@ -50,12 +50,29 @@ func (d *doing) start(then func(ok bool)) func(error) {
 // settings 是接哪个 AI、要不要同步、恢复到哪天、外面的 AI 怎么接。每项的图标说明现在怎样。
 func (v *view) settings() {
 	v.scene(func() {
-		v.pageHead("设置", nil)
+		v.pageHead("设置", v.callPart)
 		ui.Box().Style(s.Columns(v.cardCols), s.GapY(56), s.GapX(func() float32 { return v.room() * .08 }), s.Align(s.Start)).Children(func() {
 			v.geminiPart()
 			v.syncPart()
 			v.backupPart()
 			v.mcpPart()
+		})
+	})
+}
+
+// callPart 是首页怎么称呼你。空着就用这台 Mac 的账户名。
+func (v *view) callPart() {
+	act := newDoing()
+	ui.Column().Style(s.Align(s.End), s.MinWidth(0)).Children(func() {
+		ui.Row().Style(s.Align(s.Start), s.Gap(16), s.MinWidth(0), s.FixedLineHeight(24)).Children(func() {
+			ui.Text("怎么称呼你").Style(s.Shrink(0), muted)
+			v.editable(blank{
+				label: "怎么称呼你", hint: "写个称呼", max: 14, wide: 216, value: v.s.Called, shown: v.s.Name,
+				save: func(t string) { v.s.Call(t, act.start(nil)) },
+			})
+		})
+		ui.Show(func() bool { return act.why.Get() != "" }, func() {
+			ui.Text(act.why.Get).Role(ui.RoleAlert).Style(s.FontSize(textSM), s.TextColor(risk))
 		})
 	})
 }

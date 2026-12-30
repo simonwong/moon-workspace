@@ -206,8 +206,29 @@ func (s *Session) Test() bool { return s.w.Test }
 // World 是窗口外面的事。
 func (s *Session) World() *World { return s.w }
 
-// Name 是怎么称呼你。
-func (s *Session) Name() string { return s.root.name }
+// Name 是怎么称呼你：填了用填的，没填用账户名。
+func (s *Session) Name() string {
+	if name := s.Called(); name != "" {
+		return name
+	}
+	return s.root.account
+}
+
+// Called 是你自己填的称呼，没填是空的。
+func (s *Session) Called() string { return s.root.name.Get() }
+
+// Call 改称呼，马上换上。没存上就换回来，done 说原因。
+func (s *Session) Call(name string, done func(error)) {
+	r := s.root
+	was := r.name.Peek()
+	r.name.Set(name)
+	away(r.World, func() error { return r.World.Data.SetName(name) }, func(err error) {
+		if err != nil && r.name.Peek() == name {
+			r.name.Set(was)
+		}
+		done(err)
+	})
+}
 
 // Restored 是刚恢复过哪份备份。
 func (s *Session) Restored() *Restored { return s.place.Restored }

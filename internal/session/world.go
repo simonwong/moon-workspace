@@ -28,6 +28,8 @@ type Data interface {
 	Rescue() ([]workbench.Backup, error)
 	Pomo() (pomo.Running, []pomo.Done, error)
 	KeepPomo(run pomo.Running, more []pomo.Done) error
+	Name() (string, error)
+	SetName(name string) error
 }
 
 // Keys 是接 AI 的那头，见 gemini.Gemini。
@@ -44,7 +46,7 @@ type World struct {
 	Fresh func(now time.Time) *domain.Bench
 	// Test 说明是测试版
 	Test bool
-	// Who 问怎么称呼你，在后台调
+	// Who 问这台 Mac 的账户名，没填称呼时用它，在后台调
 	Who func() string
 	// Plans 是记今天安排的文件，空的就不记
 	Plans string

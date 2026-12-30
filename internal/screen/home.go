@@ -374,11 +374,14 @@ func (v *view) home(today *ui.Memo[domain.Day]) {
 	v.scene(func() {
 		ui.Column().Style(s.MaxWidth(800), s.Align(s.Stretch)).Children(func() {
 			ui.RichText(func() {
-				ui.Text(func() string { return domain.Greet(v.s.Now.Get()) })
-				if name := v.s.Name(); name != "" {
-					ui.Text("，")
-					ui.Text(name).Style(s.TextColor(fgPrimary), s.FontWeight(600))
-				}
+				ui.Text(func() string {
+					if hi := domain.Greet(v.s.Now.Get()); v.s.Name() == "" {
+						return hi
+					} else {
+						return hi + "，"
+					}
+				})
+				ui.Text(v.s.Name).Style(s.TextColor(fgPrimary), s.FontWeight(600))
 				ui.Text("。")
 			}).Role(ui.RoleHeading).Style(s.Dynamic(v.sayStyle), s.MarginRight(func() float32 { return v.moon() + 40 }))
 			type said struct {

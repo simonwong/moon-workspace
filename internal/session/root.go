@@ -27,7 +27,10 @@ type Root struct {
 	Pomo  *Pomo
 	place *Place
 	turn  int
-	name  string
+	// name 是你填的称呼，account 是没填时用的账户名。known 是已经问到了
+	name    *ui.Signal[string]
+	account string
+	known   bool
 	// quick 让接下来的变化直接到位
 	quick func()
 	// before 是工作台还没打开时来的命令，打开了再做
@@ -37,7 +40,7 @@ type Root struct {
 // NewRoot 准备好，等窗口出来再打开数据。
 func NewRoot(w World) *Root {
 	return &Root{
-		Pomo: newPomo(&w), World: &w, Session: ui.NewSignal[*Session](nil), Failure: ui.NewSignal[*Failure](nil), Still: ui.NewSignal(false),
+		Pomo: newPomo(&w), World: &w, Session: ui.NewSignal[*Session](nil), Failure: ui.NewSignal[*Failure](nil), Still: ui.NewSignal(false), name: ui.NewSignal(""),
 		place: &Place{Stack: []Route{{Page: Home}}, Drafts: map[string]string{}},
 	}
 }
@@ -71,12 +74,12 @@ func (r *Root) Wake() {
 // Start 打开数据。anyway 是不等 iCloud 里的那份，直接开始。
 func (r *Root) Start(anyway bool) {
 	r.turn++
-	mine, now, name := r.turn, r.World.now(), r.name
+	mine, now, known := r.turn, r.World.now(), r.known
 	type result struct {
-		s    *keeper
-		name string
-		err  error
-		pomo kept
+		s             *keeper
+		name, account string
+		err, unnamed  error
+		pomo          kept
 	}
 	away(r.World, func() (v result) {
 		wb, rev, err := open(r.World, anyway, now)
@@ -84,8 +87,11 @@ func (r *Root) Start(anyway bool) {
 			v.pomo = readPomo(r.World.Data)
 		}
 		v.s, v.err = &keeper{w: r.World, rev: rev, saved: wb, want: wb}, err
-		if v.name = name; v.name == "" && r.World.Who != nil {
-			v.name = r.World.Who()
+		if err == nil && !known {
+			v.name, v.unnamed = r.World.Data.Name()
+			if r.World.Who != nil {
+				v.account = r.World.Who()
+			}
 		}
 		return v
 	}, func(v result) {
@@ -97,7 +103,6 @@ func (r *Root) Start(anyway bool) {
 		if old := r.Session.Peek(); old != nil {
 			old.leave()
 		}
-		r.name = v.name
 		if v.err != nil {
 			var w waiting
 			isWaiting := errors.As(v.err, &w)
@@ -109,6 +114,13 @@ func (r *Root) Start(anyway bool) {
 			return
 		}
 		r.unsaved(false)
+		if !known {
+			r.name.Set(v.name)
+			r.account, r.known = v.account, v.unnamed == nil
+		}
+		if v.unnamed != nil {
+			log.Printf("称呼没有读出来：%v", v.unnamed)
+		}
 		s := newSession(r, v.s)
 		r.Failure.Set(nil)
 		r.Session.Set(s)

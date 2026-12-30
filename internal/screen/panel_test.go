@@ -134,6 +134,32 @@ func TestContext(t *testing.T) {
 	g.clean()
 }
 
+// 称呼没填时用账户名，填了首页马上换上，删空又回到账户名。
+func TestCallName(t *testing.T) {
+	g := open(t, setup{name: "Simon", w: 760, h: 560})
+	g.go_(session.Settings)
+	g.tap("怎么称呼你：Simon，点按修改")
+	g.write("一二三四五六七八九十一二三四五六")
+	for _, a := range g.tt.AccessAll() {
+		if a.Focused {
+			g.ok(fmt.Sprint("写满也是一行，不挤下去：", a.Name, a.Bounds), a.Name == "怎么称呼你" && a.Bounds.H > 0 && a.Bounds.H < 40 && a.Bounds.W > 200 && a.Bounds.Y < 140)
+		}
+	}
+	g.shot("操作-改称呼")
+	g.over("小满")
+	g.enter()
+	g.ok("设置里换上", g.has("小满"))
+	g.shot("操作-称呼")
+	g.go_(session.Home)
+	g.ok("首页换上", g.has("小满") && !g.has("Simon"))
+	g.go_(session.Settings)
+	g.tap("怎么称呼你：小满，点按修改")
+	g.over("")
+	g.enter()
+	g.go_(session.Home)
+	g.ok("删空用账户名", g.has("Simon"))
+}
+
 func TestSettings(t *testing.T) {
 	g := open(t, setup{h: 900, w: 1280})
 	g.go_(session.Settings)
@@ -248,7 +274,7 @@ func (slow) Load() (workbench.Snapshot, error) { select {} }
 // 别的 Mac 更新了：换上那边的，写了一半的话还在，人还在原来那页
 func TestNewer(t *testing.T) {
 	g := open(t, setup{})
-	g.s().Open(session.Project, g.find("番茄钟"))
+	g.s().Open(session.Project, g.find("观星手册"))
 	g.rest()
 	g.cmd(ui.KeyN)
 	g.write("写了一半的话")

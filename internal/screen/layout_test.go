@@ -194,7 +194,7 @@ func TestMotion(t *testing.T) {
 	same("Esc 收起搜索", key(0, ui.KeyEscape))
 	same("⌘N 打开对话", key(ui.Super, ui.KeyN))
 	same("Esc 收起对话", key(0, ui.KeyEscape))
-	g.s().Open(session.Task, g.find("加上结束时的提示音"))
+	g.s().Open(session.Task, g.find("加上流星雨提醒"))
 	same("S 打开菜单", key(0, ui.KeyS))
 	same("Esc 收起菜单", key(0, ui.KeyEscape))
 	same("Esc 回首页", key(0, ui.KeyEscape))
@@ -202,7 +202,7 @@ func TestMotion(t *testing.T) {
 	for _, still := range []bool{false, true} {
 		g := open(t, setup{ai: true, still: still})
 		g.wait(3 * time.Second)
-		for _, name := range []string{"对话", "关闭对话", "搜索", "番茄钟", "状态：开发"} {
+		for _, name := range []string{"对话", "关闭对话", "搜索", "观星手册", "状态：开发"} {
 			g.rest()
 			if err := g.tt.Click(name); err != nil {
 				t.Fatal(err)

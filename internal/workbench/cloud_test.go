@@ -378,6 +378,22 @@ func TestMovesOldDatabaseOnce(t *testing.T) {
 	want(t, bodies(t, old), "tasks/x1=1")
 }
 
+func TestNameStaysOnThisMac(t *testing.T) {
+	t.Parallel()
+	a, b := pair(t)
+	if err := a.SetName("小满"); err != nil {
+		t.Fatal(err)
+	}
+	a.expect("", "ok", "")
+	b.expect("theirs", "ok", "")
+	if name, _ := a.Name(); name != "小满" {
+		t.Fatal(name)
+	}
+	if name, _ := b.Name(); name != "" {
+		t.Fatal("称呼跟着同步了：" + name)
+	}
+}
+
 func TestModelStaysOnThisMac(t *testing.T) {
 	t.Parallel()
 	a, b := pair(t)

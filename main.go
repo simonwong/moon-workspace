@@ -72,7 +72,7 @@ func main() {
 	root := session.NewRoot(session.World{
 		Data:        svc,
 		Keys:        gemini.New(google, keys(here), transport()),
-		Fresh:       fresh(here),
+		Fresh:       domain.Sample,
 		Test:        !here.Production,
 		Who:         who,
 		Plans:       filepath.Join(desk.data, "plans.json"),
@@ -158,14 +158,6 @@ func clicked(id string) string {
 		return "rang"
 	}
 	return "chat"
-}
-
-// fresh 是数据库还空着时放进去的内容。测试版的都是编的。
-func fresh(e edition.Edition) func(time.Time) *domain.Bench {
-	if e.Production {
-		return session.Seed
-	}
-	return domain.Sample
 }
 
 // where 定下这个版本的数据、iCloud 和密钥放在哪，见 internal/edition。

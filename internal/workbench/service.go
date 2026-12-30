@@ -241,6 +241,31 @@ func (s *Service) SetModel(id string) error {
 	return db.setLocal(modelKey, id)
 }
 
+const nameKey = "name"
+
+// Name 是你自己填的称呼，没填是空的。只记在这台 Mac。
+func (s *Service) Name() (name string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, err := s.store()
+	if err != nil {
+		return "", err
+	}
+	err = db.local(nameKey, &name)
+	return name, err
+}
+
+// SetName 记住怎么称呼你，空的是照旧用账户名。
+func (s *Service) SetName(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, err := s.store()
+	if err != nil {
+		return err
+	}
+	return db.setLocal(nameKey, name)
+}
+
 const talkKey = "talk"
 
 // Talk 是上次没答完的那句，内容由 internal/assistant 定，没有就是空的。

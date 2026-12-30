@@ -29,6 +29,8 @@ type blank struct {
 	// shown 是平时显示的和改的时候不一样，写在这里
 	shown func() string
 	max   int
+	// wide 是只有一行的，改的时候这么宽；不写就随字换行
+	wide float32
 	// start 是一出现就在改
 	start bool
 	// check 不行就返回原因，留在这里接着改
@@ -47,7 +49,7 @@ func (v *view) editable(o blank) ui.Element {
 	// 用键盘改完的，焦点还给这句话；点到别处的，焦点已经在别处了
 	back := false
 	// 比字宽出两边的内边距，字正好在原来的位置
-	return ui.Column().Style(s.MinWidth(0), s.MarginX(-8), s.Align(s.Start)).Children(func() {
+	return ui.Column().Style(s.MinWidth(0), s.MarginX(-8), s.Align(s.Start), s.When(func() bool { return o.wide > 0 && editing.Get() }, s.Width(o.wide))).Children(func() {
 		ui.DynamicOn(editing.Get, func(on bool) {
 			if !on {
 				b := v.link(func() { editing.Set(true) }, func() {
@@ -93,7 +95,11 @@ func (v *view) editable(o blank) ui.Element {
 				end()
 				o.save(t)
 			}
-			in := ui.TextAreaBase(text).Lines(1, 0).MaxLength(o.max).Placeholder(o.hint)
+			most := 0
+			if o.wide > 0 {
+				most = 1
+			}
+			in := ui.TextAreaBase(text).Lines(1, most).MaxLength(o.max).Placeholder(o.hint)
 			in.OnChange(func() { why.Set("") })
 			in.OnTextKey(func(k ui.TextKey) bool {
 				switch k.Key {

@@ -1,8 +1,6 @@
 package session
 
 import (
-	_ "embed"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -20,26 +18,6 @@ type Trouble struct {
 type waiting struct{ why string }
 
 func (w waiting) Error() string { return w.why }
-
-//go:embed seed.json
-var seed []byte
-
-// Seed 是正式版第一次打开时的内容。
-func Seed(time.Time) *domain.Bench {
-	var rows []struct{ Table, ID, Body string }
-	if err := json.Unmarshal(seed, &rows); err != nil {
-		panic(err)
-	}
-	all := make([]domain.Stored, len(rows))
-	for i, r := range rows {
-		all[i] = domain.Stored(r)
-	}
-	wb, err := domain.FromRows(all)
-	if err != nil {
-		panic(err)
-	}
-	return wb
-}
 
 func write(d Data, rev int64, diff domain.Diff) (workbench.Saved, error) {
 	put, del := make([]workbench.Row, len(diff.Put)), make([]workbench.Key, len(diff.Del))

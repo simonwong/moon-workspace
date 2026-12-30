@@ -148,6 +148,8 @@ type setup struct {
 	// gone 不为零，就是专注走了这么久；moons 是今天已经有几枚小月亮
 	gone  time.Duration
 	moons int
+	// real 是生产版的样子，顶栏没有“测试”
+	real bool
 }
 
 func open(t testing.TB, o setup) *stage {
@@ -178,7 +180,7 @@ func open(t testing.TB, o setup) *stage {
 	for i := range 12 {
 		g.data.kept = append(g.data.kept, workbench.Backup{Name: fmt.Sprint("b", i), At: domain.Stamp(noon.AddDate(0, 0, -i)), Kind: "daily"})
 	}
-	g.root = session.NewRoot(session.World{Data: g.data, Command: func() (string, error) { return "/Applications/Moon Workspace.app/Contents/MacOS/moon-workspace", nil }, Keys: g.mind, Fresh: o.fresh, Test: true, Who: func() string { return o.name }})
+	g.root = session.NewRoot(session.World{Data: g.data, Command: func() (string, error) { return "/Applications/Moon Workspace.app/Contents/MacOS/moon-workspace", nil }, Keys: g.mind, Fresh: o.fresh, Test: !o.real, Who: func() string { return o.name }})
 	g.tt = ui.NewTesterWith(View(g.root), o.w, o.h, ui.TesterOptions{Now: noon, Dark: o.dark, ReduceMotion: o.still})
 	t.Cleanup(g.tt.Close)
 	g.tt.SetTitleBar(ui.TitleBar{Height: 56, Left: 72, Bottom: 36, ControlsLeft: 20})
@@ -270,7 +272,7 @@ func TestPages(t *testing.T) {
 		{"首页", session.Route{Page: session.Home}}, {"全部任务", session.Route{Page: session.Tasks}}, {"全部项目", session.Route{Page: session.All}},
 		{"Mindset", session.Route{Page: session.Mindset}}, {"已结束", session.Route{Page: session.Ended}}, {"管理空间", session.Route{Page: session.Spaces}},
 		{"设置", session.Route{Page: session.Settings}},
-		{"项目", session.Route{Page: session.Project, ID: "番茄钟"}}, {"任务", session.Route{Page: session.Task, ID: "加上结束时的提示音"}},
+		{"项目", session.Route{Page: session.Project, ID: "观星手册"}}, {"任务", session.Route{Page: session.Task, ID: "加上流星雨提醒"}},
 	}
 	for _, p := range pages {
 		for _, l := range looks {

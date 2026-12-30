@@ -37,7 +37,7 @@ type Key struct {
 
 type store struct{ db *sql.DB }
 
-// local 只记这台 Mac 自己的事：同步到哪了、用哪个模型。不进快照和备份。
+// local 只记这台 Mac 自己的事：同步到哪了、用哪个模型、怎么称呼你。不进快照和备份。
 const localTable = "CREATE TABLE IF NOT EXISTS local (id TEXT PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body))) STRICT"
 
 func openStore(path string) (*store, error) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -59,6 +58,14 @@ func (d *drawer) Save(rev int64, put []workbench.Row, del []workbench.Key) (work
 		return workbench.Saved{Conflict: true}, nil
 	}
 	return d.Service.Save(rev, put, del)
+}
+func (d *drawer) SetName(name string) error {
+	d.Lock()
+	defer d.Unlock()
+	if d.broken != nil {
+		return d.broken
+	}
+	return d.Service.SetName(name)
 }
 func (d *drawer) set(f func(*drawer)) { d.Lock(); defer d.Unlock(); f(d) }
 func (d *drawer) Sync(string) workbench.Sync {
@@ -164,6 +171,51 @@ func TestKeeps(t *testing.T) {
 	}
 	if n := g.s().Last.Peek(); n == nil || n.Undo || n.Spoken {
 		t.Errorf("撤销以后说的不对：%+v", n)
+	}
+}
+
+func TestCall(t *testing.T) {
+	g := start(t, nil)
+	call := func(name string) (err error) {
+		done := false
+		g.s().Call(name, func(e error) { done, err = true, e })
+		if g.s().Name() == "" || name != "" && g.s().Name() != name {
+			t.Errorf("改了没有马上换上：%q", g.s().Name())
+		}
+		g.until("存上", func() bool { return done })
+		return err
+	}
+	if err := call("小满"); err != nil {
+		t.Fatal(err)
+	}
+	if name, _ := g.data.Name(); name != "小满" {
+		t.Errorf("存的是 %q", name)
+	}
+	old := g.s()
+	g.s().Reload()
+	g.until("重新打开", func() bool { return g.s() != old })
+	if g.s().Name() != "小满" {
+		t.Error("换了一份数据，称呼没了")
+	}
+	g.data.set(func(d *drawer) { d.broken = errors.New("磁盘满了") })
+	if err := call("小雪"); err == nil || g.s().Name() != "小满" {
+		t.Errorf("没存上该换回来：%v，%q", err, g.s().Name())
+	}
+	g.data.set(func(d *drawer) { d.broken = nil })
+	if err := call(""); err != nil || g.s().Name() != "Simon" {
+		t.Errorf("空着该用账户名：%v，%q", err, g.s().Name())
+	}
+}
+
+// 填过称呼的，下次打开就用它
+func TestCalled(t *testing.T) {
+	g := start(t, func(g *stage) {
+		if err := g.data.Service.SetName("小满"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if g.s().Name() != "小满" {
+		t.Errorf("叫成了 %q", g.s().Name())
 	}
 }
 
@@ -328,7 +380,7 @@ func TestSync(t *testing.T) {
 
 func TestArrange(t *testing.T) {
 	g := start(t, func(g *stage) { g.mind.on = true })
-	id := g.task("加上结束时的提示音").ID
+	id := g.task("加上流星雨提醒").ID
 	g.mind.Lock()
 	g.mind.say = `{"picks":[{"id":"` + id + `","why":"上架前就差它"}],"fold":[]}`
 	g.mind.Unlock()
@@ -378,18 +430,5 @@ func TestTalk(t *testing.T) {
 	s.OpenChat(true)
 	if s.Mood() == "news" {
 		t.Error("看过了就不亮了")
-	}
-}
-
-func TestSeed(t *testing.T) {
-	wb := Seed(noon)
-	if wb.Space() == nil || wb.Projects.Len() == 0 {
-		t.Error("自带的内容读不出")
-	}
-	if d := domain.DiffOf(wb, wb); len(d.Put)+len(d.Del) != 0 {
-		t.Error("读回来和存的不一样")
-	}
-	if strings.Contains(string(seed), `"version": 4`) {
-		t.Error("该是现在的写法")
 	}
 }
