@@ -126,3 +126,7 @@ bun run install:mac
 - [界面怎么设计](docs/design-system.md)，代码里从哪改。
 - [给 AI 用的接口](docs/api.md)，外面的 AI 怎么看工作台里的内容。
 - [技术决定](docs/adr)，不容易回头的那些，和当时的原因。
+
+## 许可证
+
+[MIT](LICENSE)。用到的别人的图标和代码见 [THIRD_PARTY.md](THIRD_PARTY.md)。
