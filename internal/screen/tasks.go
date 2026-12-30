@@ -52,8 +52,8 @@ func (v *view) tasks() {
 		ui.Show(func() bool { return len(groups.Get()) == 0 }, func() {
 			ui.Text("没有要做的，也没有在等的。想到什么就跟右下角说。").Style(faint)
 		})
-		// 照 Linear：一组一条浅底的横条，任务一行一件。图标、组名、任务各对着一条线，底色比字宽出一圈
-		ui.Column().Style(s.Gap(16), s.MaxWidth(1120), s.MarginX(-12), s.Align(s.Stretch)).Children(func() {
+		// 一组一段，靠空隙分开，任务一行一件。图标、组名、任务各对着一条线，指着时的底色比字宽出一圈
+		ui.Column().Style(s.Gap(24), s.MaxWidth(880+24), s.MarginX(-12), s.Align(s.Stretch)).Children(func() {
 			ui.For(ids, func(id string) string { return id }, func(id string) {
 				key := ui.Untrack(v.s.Space).ID + " " + id
 				on := ui.NewSignal(!shut[key])
@@ -63,8 +63,8 @@ func (v *view) tasks() {
 				}
 				ui.Column().Role(ui.RoleGroup).Label(ui.Untrack(func() string { return group(id).Name })).Style(s.Align(s.Stretch)).Children(func() {
 					ui.ButtonBase().Expanded(on.Get).OnClick(flip).FocusRingOffset(-2).Style(
-						s.Height(controlLG), s.MarginBottom(4), s.PaddingX(12), s.Gap(8), s.Radius(radiusControl), s.Justify(s.Start), s.Background(bgHover), big, s.FontWeight(500),
-						s.Hover(s.Background(bgSelected)), pressable,
+						s.Height(controlLG), s.PaddingX(12), s.Gap(8), s.Radius(radiusControl), s.Justify(s.Start), big, s.FontWeight(600),
+						s.Hover(s.Background(bgHover)), pressable,
 					).Children(func() {
 						ui.Row().Style(s.Width(16), s.Shrink(0), s.Justify(s.Center), faint, s.Rotate(func() float32 {
 							if on.Get() {
@@ -131,19 +131,20 @@ func (v *view) job(j job, narrow func() bool) {
 		if j.facts != "" {
 			ui.Show(func() bool { return !narrow() }, func() { facts().Style(s.MaxWidth(280), s.Shrink(0), s.MarginLeft(16)) })
 		}
-		if j.project != "" {
-			ui.Row().Style(
-				s.Align(s.Center), s.Gap(4), s.Shrink(0), s.Height(24), s.Margin(-1, 0, -1, 8), s.Padding(0, 10, 0, 6), s.Radius(radiusFull), s.Shadow(outline(lineStrong)), muted, s.FontSize(textSM),
-				s.MaxWidth(func() float32 {
-					if narrow() {
-						return 148
-					}
-					return 200
-				}),
-			).Children(func() {
+		// 项目自成一列，宽度固定，没有项目也空着，前面的日子才对得齐
+		ui.Row().Style(
+			s.Align(s.Center), s.Gap(4), s.Shrink(0), s.Height(22), s.MarginLeft(16), muted, s.FontSize(textSM),
+			s.Width(func() float32 {
+				if narrow() {
+					return 104
+				}
+				return 128
+			}),
+		).Children(func() {
+			if j.project != "" {
 				ui.Row().Style(s.Size(16), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center)).Tooltip(domain.Kinds[j.kind]).Children(func() { pic(kindMarks[j.kind], 13) })
 				ui.Text(j.project).Style(s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
-			})
-		}
+			}
+		})
 	})
 }

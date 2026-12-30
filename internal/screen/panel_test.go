@@ -138,32 +138,36 @@ func TestContext(t *testing.T) {
 func TestCallName(t *testing.T) {
 	g := open(t, setup{name: "Simon", w: 760, h: 560})
 	g.go_(session.Settings)
-	g.tap("怎么称呼你：Simon，点按修改")
-	g.write("一二三四五六七八九十一二三四五六")
-	for _, a := range g.tt.AccessAll() {
-		if a.Focused {
-			g.ok(fmt.Sprint("写满也是一行，不挤下去：", a.Name, a.Bounds), a.Name == "怎么称呼你" && a.Bounds.H > 0 && a.Bounds.H < 40 && a.Bounds.W > 200 && a.Bounds.Y < 140)
-		}
-	}
-	g.shot("操作-改称呼")
-	g.over("小满")
+	g.ok("一打开就看得见", g.box("称呼").H > 0 && g.box("称呼").Y+g.box("称呼").H < 300)
+	g.tap("称呼")
+	g.write("小满")
 	g.enter()
-	g.ok("设置里换上", g.has("小满"))
 	g.shot("操作-称呼")
 	g.go_(session.Home)
 	g.ok("首页换上", g.has("小满") && !g.has("Simon"))
+
 	g.go_(session.Settings)
-	g.tap("怎么称呼你：小满，点按修改")
+	g.tap("称呼")
+	g.over("小雪")
+	g.esc()
+	g.ok("Esc 换回原来的", g.s().Called() == "小满")
+	g.over("小雪")
+	g.tap("Gemini API 密钥")
+	g.ok("点到别处就存", g.s().Called() == "小雪")
+
+	g.tap("称呼")
 	g.over("")
+	g.tt.Key(0, ui.KeyBackspace)
 	g.enter()
 	g.go_(session.Home)
 	g.ok("删空用账户名", g.has("Simon"))
+	g.clean()
 }
 
 func TestSettings(t *testing.T) {
 	g := open(t, setup{h: 900, w: 1280})
 	g.go_(session.Settings)
-	g.ok("还没接", g.has("没有接入"))
+	g.ok("还没接，先说发给谁", g.has("获取密钥") && g.has("当前空间的内容会发给 Google，免费额度下会用来改进产品。"))
 	g.tap("Gemini API 密钥")
 	g.write("bad")
 	g.enter()
@@ -174,7 +178,9 @@ func TestSettings(t *testing.T) {
 	g.until("接上", func() bool { return g.has("已接入") && g.has("Gemini Helium") })
 	g.rest()
 	g.ok("密钥不留在画面上", !strings.Contains(g.thread(), "good"))
+	g.tt.SetScale(2)
 	g.shot("操作-设置接上")
+	g.tt.SetScale(1)
 	for _, a := range g.tt.AccessAll() {
 		if strings.HasPrefix(a.Name, "模型：") {
 			g.tap(a.Name)
@@ -187,17 +193,22 @@ func TestSettings(t *testing.T) {
 	g.tap("从所有 Mac 移除密钥")
 	g.ok("先问一句", g.has("移除后，每台 Mac 都要重新粘贴密钥才能对话。"))
 	g.tap("移除")
-	g.until("断开", func() bool { return g.has("没有接入") })
+	g.until("断开", func() bool { return g.has("获取密钥") })
 
-	g.tap("同步：开")
-	g.ok(fmt.Sprint("同步能关：", g.menu()), strings.Join(g.menu(), ",") == "开,关")
+	g.tap("关")
+	g.until("同步能关", func() bool { return g.s().Sync.Peek().State == "off" })
+	g.tap("开")
+	g.until("同步能开", func() bool { return g.s().Sync.Peek().State == "ok" })
+	g.ok("关着只看切换，不再写一遍", !g.has("没有开"))
+	g.tap("恢复备份")
+	g.ok(fmt.Sprint("能恢复到哪天：", g.menu()), len(g.menu()) > 0)
 	g.esc()
 	for _, c := range clients {
 		g.tap(c.name)
 		at := c.code("moon-workspace-test", "/Applications/Moon Workspace.app/Contents/MacOS/moon-workspace")
-		g.ok(c.name+" 的配置", g.has(at) && g.has(c.user) && g.has("项目文件夹/"+c.project))
-		g.tap("复制")
-		g.ok("复制的就是看到的", g.tt.Clipboard() == at && g.has("已复制"))
+		g.ok(c.name+" 的配置放哪", strings.Contains(g.thread(), c.user))
+		g.tap("复制配置")
+		g.ok("复制的是这一家的", g.tt.Clipboard() == at && g.has("已复制"))
 	}
 	g.wait(2 * time.Second)
 	g.ok("过一会儿又是复制", !g.has("已复制"))
@@ -208,6 +219,7 @@ func TestSettings(t *testing.T) {
 	g.s().LookSync()
 	g.until("说两边都改过", func() bool { return g.has("这台和 MacBook 都改过") })
 	g.ok("两份都能选", g.has("留这台的") && g.has("用 MacBook 的"))
+	g.shot("操作-设置两份")
 	g.go_(session.All)
 	g.ok("别的页也说一声", g.has("同步停了：这台和 MacBook 都改过"))
 	g.tap("选一份")

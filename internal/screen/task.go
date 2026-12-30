@@ -157,12 +157,12 @@ func (v *view) taskFacts(t func() *domain.Task, home func() *domain.Project, liv
 	v.fact("执行者", func() {
 		owners := []part{{id: "me", name: "我"}, {id: "ai", name: "AI"}}
 		ui.Show(live, func() {
-			v.segmented("执行者", func() []part { return owners }, func() string { return t().Owner }, func(to string) {
+			v.slim("执行者", func() []part { return owners }, func() string { return t().Owner }, func(to string) {
 				if to != t().Owner {
 					edit(domain.Patch{Owner: &to})
 				}
 				// 比一行字高，往两边各让一半，中线才和标签对齐
-			}, nil).Style(s.AlignSelf(s.Start), s.Margin(-6, 0, -2, 0), s.Background(bgTrack))
+			}, nil).Style(s.AlignSelf(s.Start), s.MarginY(-4))
 		}, func() {
 			text(func() string {
 				if t().Owner == "me" {

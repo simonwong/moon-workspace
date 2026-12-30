@@ -204,7 +204,7 @@ func (v *view) projectHead(p func() *domain.Project, now *ui.Memo[stand], edit f
 		label: "目标", hint: "写一句目标", value: func() string { return p().Goal }, save: func(t string) { edit(domain.Patch{Goal: &t}) },
 	}).Style(s.MarginTop(4), big, muted, s.FixedLineHeight(28))
 
-	ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(8), s.MarginTop(16)).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(4), s.MarginTop(12), s.MarginLeft(-8)).Children(func() {
 		one, zero := func() int { return 1 }, func() int { return 0 }
 		pick(v, selectLook{label: "状态", hot: "s", first: one, chip: true}, func() []option[domain.State] {
 			var out []option[domain.State]
@@ -220,7 +220,7 @@ func (v *view) projectHead(p func() *domain.Project, now *ui.Memo[stand], edit f
 				v.areas, func() string { return p().AreaID }, func(to string) { edit(domain.Patch{AreaID: &to}) })
 		})
 		pick(v, selectLook{label: "类型", chip: true}, kinds, func() domain.Kind { return p().Kind }, func(to domain.Kind) { edit(domain.Patch{Kind: &to}) })
-		ui.Text(func() string { return domain.SinceOf(p(), v.s.Now.Get()) }).Style(s.MarginLeft(4), muted, s.FontSize(textSM))
+		ui.Text(func() string { return domain.SinceOf(p(), v.s.Now.Get()) }).Style(s.MarginLeft(8), muted, s.FontSize(textSM))
 		v.iconButton("Mindset：各状态是什么样子", icBook, func() { v.s.Go(session.Route{Page: session.Mindset, Kind: p().Kind}) })
 	})
 	v.links(func() []domain.Link { return p().Links }, func(all []domain.Link) string { return edit(domain.Patch{Links: &all}) })
@@ -248,7 +248,7 @@ func (v *view) cols4(id string, p func() *domain.Project, now *ui.Memo[stand], n
 			}
 			return s.Tracks(s.Fr(1), s.Fr(2), s.Fr(1.25), s.Fr(1.1))
 		}),
-		s.GapX(32), s.GapY(32), s.MarginTop(32), s.When(narrow, s.GapX(24), s.GapY(20), s.MarginTop(8)), s.Align(s.Start),
+		s.GapX(32), s.GapY(32), s.MarginTop(32), s.When(narrow, s.GapX(24), s.GapY(20)), s.Align(s.Start),
 	)
 	// 正在做的那个圆大一圈，都是整格
 	const nowR = 7 * pitch

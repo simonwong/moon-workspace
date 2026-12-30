@@ -78,14 +78,14 @@ func (v *view) all() {
 							ui.Box().Style(s.Columns(s.RepeatAutoFill(s.Fr(1).Min(200))), s.Gap(24)).Children(func() {
 								ui.For(func() []tile { return v.tiles(inside(id)) }, func(c tile) string { return c.id }, v.tile)
 							})
-						}, func() { ui.Text("还没有项目").Style(faint, s.FixedLineHeight(48)) })
+						}, func() { ui.Text("还没有项目").Style(faint, s.FixedLineHeight(control)) })
 					})
 				}).Group()
 			})
 			ui.Show(func() bool { return len(now.Get().paused) > 0 }, func() {
 				ui.Row().Style(s.Align(s.Start)).Children(func() {
-					ui.Text("已暂停").Role(ui.RoleHeading).Style(s.Width(144), s.Shrink(0), muted, big, s.FontWeight(600), s.FixedLineHeight(48))
-					ui.Row().Style(fill, s.Wrap(true), s.GapX(24), big, s.FixedLineHeight(48)).Children(func() {
+					ui.Text("已暂停").Role(ui.RoleHeading).Style(s.Width(144), s.Shrink(0), muted, big, s.FontWeight(600), s.FixedLineHeight(control))
+					ui.Row().Style(fill, s.Wrap(true), s.GapX(24), big, s.FixedLineHeight(control)).Children(func() {
 						ui.For(func() []*domain.Project { return now.Get().paused }, func(p *domain.Project) string { return p.ID }, func(p *domain.Project) {
 							v.link(func() { v.s.Open(session.Project, p.ID) }, func() { ui.Text(p.Name) }).Style(s.MarginX(-8))
 						})
@@ -99,7 +99,7 @@ func (v *view) all() {
 // areaHead 是领域的名字。领域很少改，指到时才出现那个按钮。
 func (v *view) areaHead(id string, name func() string) {
 	renaming, open := ui.NewSignal(false), ui.NewSignal(false)
-	ui.Row().Style(s.Width(144), s.Shrink(0), s.Gap(4), s.MinHeight(48), s.PaddingRight(8)).Children(func() {
+	ui.Row().Style(s.Width(144), s.Shrink(0), s.Gap(4), s.MinHeight(control), s.PaddingRight(8)).Children(func() {
 		var more ui.Element
 		ui.Show(renaming.Get, func() {
 			v.rename(ui.Untrack(name), "领域名称", 12, func(t string) { v.s.Run(domain.Op{Do: "rename-area", ID: id, Name: t}) }, func(keys bool) {
@@ -109,7 +109,7 @@ func (v *view) areaHead(id string, name func() string) {
 				}
 			}).Style(fill, big, s.FontWeight(600))
 		}, func() {
-			ui.Text(name).Role(ui.RoleHeading).Style(s.MinWidth(0), big, s.FontWeight(600))
+			ui.Text(name).Role(ui.RoleHeading).Style(s.MinWidth(0), big, s.FontWeight(600), s.LineHeight(1.3), s.PaddingY(4))
 		})
 		if id == "" {
 			return
@@ -138,12 +138,17 @@ func (v *view) tile(c tile) {
 		s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Start), s.Padding(12), s.Margin(-12), s.Radius(radiusCard), s.MinWidth(0),
 		s.Hover(s.Background(bgHover)), s.Pressed(s.Background(bgSelected)), pressable,
 	).Children(func() {
-		kindMark(c.kind, 28).Style(s.MarginBottom(8))
-		v.saidWith(c.name, c.priority).Style(big, s.FontWeight(600))
-		ui.Text(c.state).Style(muted, s.FontSize(textSM), s.MarginTop(4))
-		if c.now != "" {
-			v.saidWith(c.now, c.first).Style(s.MarginTop(4))
-		}
+		// 名字和左边的领域在一条线上，下面几行跟名字对齐
+		ui.Row().Style(s.Align(s.Start), s.Gap(8), s.MaxWidth(s.Percent(100))).Children(func() {
+			ui.Row().Style(s.Size(16), s.Height(control), s.Shrink(0), s.Align(s.Center), muted).Tooltip(domain.Kinds[c.kind]).AccessHidden(true).Children(func() { pic(kindMarks[c.kind], 16) })
+			ui.Column().Style(s.MinWidth(0), s.Align(s.Start)).Children(func() {
+				v.saidWith(c.name, c.priority).Style(big, s.FontWeight(600), s.LineHeight(1.3), s.PaddingY(4))
+				ui.Text(c.state).Style(muted, s.FontSize(textSM))
+				if c.now != "" {
+					v.saidWith(c.now, c.first).Style(s.MarginTop(4))
+				}
+			})
+		})
 	})
 }
 
@@ -159,6 +164,20 @@ func (v *view) saidWith(text string, p domain.Priority) ui.Element {
 
 // create：建项目和建领域是两件事，各有各的按钮和表单。类型是项目才有的。
 func (v *view) create() {
+	v.makers([]maker{{"新建项目", v.newProject}, {"新建领域", func(close func()) {
+		v.newForm("领域", 12, close, nil, func(name string) string {
+			return v.s.Run(domain.Op{Do: "area", SpaceID: v.s.Space().ID, Name: name})
+		})
+	}}})
+}
+
+// maker 是页名右边的一个新建按钮，点了换成 form 画的表单。
+type maker struct {
+	name string
+	form func(close func())
+}
+
+func (v *view) makers(all []maker) {
 	making := ui.NewSignal("")
 	last := ""
 	ui.Row().Style(
@@ -174,20 +193,17 @@ func (v *view) create() {
 	).Children(func() {
 		ui.DynamicOn(making.Get, func(what string) {
 			close := func() { last = what; making.Set("") }
-			switch what {
-			case "project":
-				v.newProject(close)
-			case "area":
-				v.newForm("领域", 12, close, nil, func(name string) string {
-					return v.s.Run(domain.Op{Do: "area", SpaceID: v.s.Space().ID, Name: name})
-				})
-			default:
-				for _, b := range []struct{ id, name string }{{"project", "新建项目"}, {"area", "新建领域"}} {
-					el := v.withIcon(secondary, icPlus, 16, b.name, func() { making.Set(b.id) })
-					// 表单收起后，焦点回到打开它的按钮
-					if last == b.id {
-						el.AutoFocus(quietly)
-					}
+			for _, m := range all {
+				if m.name == what {
+					m.form(close)
+					return
+				}
+			}
+			for _, m := range all {
+				el := v.withIcon(secondary, icPlus, 16, m.name, func() { making.Set(m.name) })
+				// 表单收起后，焦点回到打开它的按钮
+				if last == m.name {
+					el.AutoFocus(quietly)
 				}
 			}
 		})

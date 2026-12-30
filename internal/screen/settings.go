@@ -47,98 +47,113 @@ func (d *doing) start(then func(ok bool)) func(error) {
 	}
 }
 
-// settings 是接哪个 AI、要不要同步、恢复到哪天、外面的 AI 怎么接。每项的图标说明现在怎样。
+// settings 是怎么称呼你、接哪个 AI、要不要同步、恢复到哪天、外面的 AI 怎么接。
+// 和任务页一个排法：左边叫什么，右边是什么。上面两项说你和 AI，下面三项说数据。
 func (v *view) settings() {
 	v.scene(func() {
-		v.pageHead("设置", v.callPart)
-		ui.Box().Style(s.Columns(v.cardCols), s.GapY(56), s.GapX(func() float32 { return v.room() * .08 }), s.Align(s.Start)).Children(func() {
-			v.geminiPart()
-			v.syncPart()
-			v.backupPart()
-			v.mcpPart()
+		v.pageHead("设置", nil)
+		ui.Column().Style(s.MaxWidth(520), s.Gap(28), s.Align(s.Stretch)).Children(func() {
+			group := s.Of(s.Gap(12), s.Align(s.Stretch))
+			ui.Column().Style(group).Children(func() {
+				v.callPart()
+				v.geminiPart()
+			})
+			ui.Column().Style(group).Children(func() {
+				v.syncPart()
+				v.backupPart()
+				v.mcpPart()
+			})
 		})
 	})
 }
 
-// callPart 是首页怎么称呼你。空着就用这台 Mac 的账户名。
+// callPart 是首页怎么称呼你。空着就用这台 Mac 的账户名。回车或移开保存，Esc 放弃。
 func (v *view) callPart() {
 	act := newDoing()
-	ui.Column().Style(s.Align(s.End), s.MinWidth(0)).Children(func() {
-		ui.Row().Style(s.Align(s.Start), s.Gap(16), s.MinWidth(0), s.FixedLineHeight(24)).Children(func() {
-			ui.Text("怎么称呼你").Style(s.Shrink(0), muted)
-			v.editable(blank{
-				label: "怎么称呼你", hint: "写个称呼", max: 14, wide: 216, value: v.s.Called, shown: v.s.Name,
-				save: func(t string) { v.s.Call(t, act.start(nil)) },
+	text := ui.NewSignal(ui.Untrack(v.s.Called))
+	ui.OnCleanup(v.s.Watch(func() bool { return domain.Trim(text.Peek()) != ui.Untrack(v.s.Called) }))
+	save := func() {
+		name := domain.Trim(text.Peek())
+		if text.Set(name); name != ui.Untrack(v.s.Called) {
+			v.s.Call(name, act.start(nil))
+		}
+	}
+	// 没存上会换回原来的
+	ui.Watch(v.s.Called, func(now, _ string) { text.Set(now) })
+	v.setPart("怎么称呼你", func() {
+		v.form("怎么称呼你", nil, func() {
+			in := ui.TextInputBase(text).Placeholder(v.s.Account()).MaxLength(14).Autocorrect(false).OnSubmit(save)
+			in.OnChange(func() { act.why.Set("") })
+			in.OnFocus(func(on bool) {
+				if !on {
+					save()
+				}
 			})
-		})
-		ui.Show(func() bool { return act.why.Get() != "" }, func() {
-			ui.Text(act.why.Get).Role(ui.RoleAlert).Style(s.FontSize(textSM), s.TextColor(risk))
-		})
+			in.OnTextKey(func(k ui.TextKey) bool {
+				if k.Key != ui.KeyEscape || text.Peek() == ui.Untrack(v.s.Called) {
+					return false
+				}
+				text.Set(ui.Untrack(v.s.Called))
+				return true
+			})
+			in.Label("称呼").FocusRing(false).Style(fill, s.Height(control), s.PaddingX(8), caret)
+		}).Style(partForm, s.Width(220), s.MaxWidth(s.Percent(100)))
+		setNote(act.why.Get)
 	})
 }
 
-func (v *view) cardCols() s.TrackList {
-	switch w := v.wide(); {
-	case w <= 640:
-		return s.Repeat(1, s.Fr(1))
-	case w <= 960:
-		return s.Repeat(2, s.Fr(1))
-	}
-	return s.Repeat(3, s.Fr(1))
-}
+// 设置里一行高 32，输入框也是。圆角 8，往里 2 是按钮的 6
+const setTall = 32
 
-// setPart 是设置里的一项：图标、名字、现在怎样，右上角可以有菜单。
-func (v *view) setPart(as func() string, of func(string) shape, name string, state func() string, menu, inside func()) ui.Element {
-	return ui.Column().Role(ui.RoleRegion).Label(name).Style(s.MinWidth(0), s.Align(s.Stretch)).Children(func() {
-		figure(as, of)
-		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.MarginBottom(16)).Children(func() {
-			ui.Column().Style(fill, s.Align(s.Stretch)).Children(func() {
-				ui.Text(name).Role(ui.RoleHeading).Style(s.FontSize(textTitle), s.FontWeight(600), s.FixedLineHeight(36))
-				// 状态还没问到时先占着一行
-				ui.Text(func() string {
-					if t := state(); t != "" {
-						return t
-					}
-					return " "
-				}).Role(ui.RoleStatus).Style(muted)
-			})
-			if menu != nil {
-				menu()
+var partForm = s.Of(s.Height(setTall), s.Gap(2), s.Padding(2), s.Radius(radiusControl))
+
+// setPart 是设置里的一项。说明只在出错、要你选的时候才有。地方窄了就上下排。
+func (v *view) setPart(name string, inside func()) {
+	ui.Box().Role(ui.RoleRegion).Label(name).Style(
+		s.Columns(func() s.TrackList {
+			if v.room() <= 360 {
+				return s.Repeat(1, s.Fr(1))
 			}
-		})
-		inside()
+			return s.Tracks(s.Fixed(88), s.Fr(1).Min(0))
+		}),
+		s.GapX(8), s.Align(s.Start),
+	).Children(func() {
+		ui.Text(name).Role(ui.RoleHeading).Style(muted, s.FixedLineHeight(setTall))
+		ui.Column().Style(s.MinWidth(0), s.Align(s.Stretch)).Children(inside)
 	})
 }
 
 // moreMenu 是“更多操作”那三个点。
 func (v *view) moreMenu(label string, items func() []choice) {
 	open := ui.NewSignal(false)
-	v.menu(func(m *ui.MenuParts) { v.moreButton(m, func() string { return label }, open) }, open, menuLook{end: true}, items)
+	v.menu(func(m *ui.MenuParts) { v.moreButton(m, func() string { return label }, open) }, open, menuLook{}, items)
 }
 
-// setting 是一行：左边名字，右边现在的值。
-func setting(name string, value func()) {
-	ui.Row().Style(s.Height(44), s.Shrink(0), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(16), s.BorderWidth(0, 0, 1, 0), s.BorderColor(lineSubtle), muted).Children(func() {
-		if name != "" {
-			ui.Text(name).Style(s.Shrink(0))
-		}
-		ui.Row().Style(s.MinWidth(0), s.MarginRight(-4), s.TextColor(fgPrimary)).Children(value)
-	})
+// setLine 是一行：现在怎样，紧跟着能改的。
+func setLine(inside func()) {
+	ui.Row().Style(s.Wrap(true), s.MinHeight(setTall), s.Shrink(0), s.Align(s.Center), s.AlignContent(s.Center), s.GapX(12), s.GapY(4)).Children(inside)
 }
 
-// setNote 是说明，出了错就换成原因。两样占同一块地方，出了错不把别的推开。
-func setNote(why, say func() string) {
-	note := s.Of(s.MinWidth(0), s.FontSize(textSM), s.LineHeight(1.4))
-	ui.Box().Style(s.MarginTop(16), s.Shrink(0), s.Columns(s.Repeat(1, s.Fr(1)))).Children(func() {
-		at := s.Of(s.ColumnStart(1), s.RowStart(1))
-		ui.Text(say).Style(note, at, faint, s.When(func() bool { return why() != "" }, s.Opacity(0)))
-		ui.Show(func() bool { return why() != "" }, func() { ui.Text(why).Role(ui.RoleAlert).Style(note, at, s.TextColor(risk)) })
+// setState 是现在怎样
+func setState(say func() string) { ui.Text(say).Role(ui.RoleStatus).Style(s.MinWidth(0), muted) }
+
+// setSay 是一句说明，没有就不占地方。
+func setSay(say func() string) {
+	ui.Show(func() bool { return say() != "" }, func() { ui.Text(say).Style(sayLook) })
+}
+
+var sayLook = s.Of(s.MinWidth(0), s.MarginTop(4), faint, s.FontSize(textSM), s.LineHeight(1.4))
+
+// setNote 是没做成的原因，没有就不占地方。
+func setNote(why func() string) {
+	ui.Show(func() bool { return why() != "" }, func() {
+		ui.Text(why).Role(ui.RoleAlert).Style(s.MinWidth(0), s.MarginTop(4), s.FontSize(textSM), s.LineHeight(1.4), s.TextColor(risk))
 	})
 }
 
 // setAnswers 是说明底下的一排按钮。quiet 是头一个没有底，字和上面的文字左对齐。
 func setAnswers(quiet bool, inside func()) {
-	ui.Row().Style(s.Wrap(true), s.Gap(8), s.MarginTop(16), s.When(quiet, s.MarginLeft(-12))).Children(inside)
+	ui.Row().Style(s.Wrap(true), s.Gap(8), s.MarginTop(8), s.When(quiet, s.MarginLeft(-12))).Children(inside)
 }
 
 func (v *view) geminiPart() {
@@ -200,78 +215,38 @@ func (v *view) geminiPart() {
 		}))
 	}
 
-	v.setPart(func() string {
-		switch link() {
-		case assistant.On:
-			return "on"
-		case assistant.Off:
-			return "off"
-		}
-		return ""
-	}, func(as string) shape { return twins(as == "on") }, "Gemini", func() string {
-		switch {
-		case connect.busy.Get():
-			return "正在核对…"
-		case link() == assistant.On:
-			return "已接入"
-		case link() == assistant.Off:
-			return "没有接入"
-		}
-		return ""
-	}, func() {
-		// 主体不管接没接都是一行高，换状态时下面不动
-		ui.DynamicOn(func() string {
-			switch {
-			case link() == assistant.Unsure:
-				return ""
-			case changing.Get():
-				return "changing"
-			case link() == assistant.Off:
-				return "off"
-			}
-			return "on"
-		}, func(at string) {
-			switch at {
-			case "changing":
-				v.button(ghost, "取消", func() { changing.Set(false); key.Set(""); connect.why.Set("") })
-			case "off":
-				v.button(ghost, "获取密钥", func() { v.c.OpenURL(keyPage) }).Role(ui.RoleLink)
-			case "on":
-				v.moreMenu("Gemini 的更多操作", func() []choice {
-					remove := "移除密钥"
-					if ui.Untrack(v.s.AI).Shared {
-						remove = "从所有 Mac 移除密钥"
-					}
-					return []choice{
-						{label: "更换密钥", icon: icKey, do: func() { changing.Set(true) }},
-						{label: remove, icon: icTrash, risk: true, do: func() { removing.Set(true) }},
-					}
-				})
-			}
-		})
-	}, func() {
+	v.setPart("Gemini", func() {
+		// 不管接没接都是一行高，换状态时下面不动
 		ui.DynamicOn(func() [2]bool { return [2]bool{link() == assistant.Unsure, form()} }, func(at [2]bool) {
 			switch {
 			case at[0]:
-				setting("", func() {})
+				setLine(func() {})
 			case at[1]:
 				had := ui.Untrack(link) == assistant.On
 				hint, do := "粘贴 API 密钥", "接入"
 				if had {
 					hint, do = "粘贴新的 API 密钥", "更换"
 				}
-				v.form("Gemini API 密钥", nil, func() {
-					in := ui.TextInputBase(key).Password(true).Placeholder(hint).Autocorrect(false).OnSubmit(submit)
-					in.OnChange(func() { connect.why.Set("") })
-					in.Label("Gemini API 密钥").FocusRing(false).Style(fill, s.Height(control), s.PaddingX(8), caret)
+				ui.Row().Style(s.MinWidth(0), s.Align(s.Center), s.Gap(4)).Children(func() {
+					v.form("Gemini API 密钥", nil, func() {
+						in := ui.TextInputBase(key).Password(true).Placeholder(hint).Autocorrect(false).OnSubmit(submit)
+						in.OnChange(func() { connect.why.Set("") })
+						in.Label("Gemini API 密钥").FocusRing(false).Style(fill, s.Height(control), s.PaddingX(8), caret)
+						if had {
+							in.AutoFocus(quietly)
+						}
+						v.button(primary, do, submit).Style(s.Radius(radiusControl - 2)).Disabled(func() bool { return connect.busy.Get() || strings.TrimSpace(key.Get()) == "" })
+					}).Style(partForm, fill)
 					if had {
-						in.AutoFocus(quietly)
+						v.button(ghost, "取消", func() { changing.Set(false); key.Set(""); connect.why.Set("") })
+					} else {
+						v.button(ghost, "获取密钥", func() { v.c.OpenURL(keyPage) }).Role(ui.RoleLink)
 					}
-					v.button(primary, do, submit).Disabled(func() bool { return connect.busy.Get() || strings.TrimSpace(key.Get()) == "" })
 				})
 			default:
-				setting("模型", func() {
-					pick(v, selectLook{label: "模型", end: true}, func() []option[string] {
+				setLine(func() {
+					setState(func() string { return "已接入" })
+					pick(v, selectLook{label: "模型"}, func() []option[string] {
 						var out []option[string]
 						// 列表里没有的也写出来，不然看不出现在用的是哪个
 						if !known() {
@@ -282,6 +257,16 @@ func (v *view) geminiPart() {
 						}
 						return out
 					}, using, func(id string) { v.s.AI().Pick(id, list.start(nil)) })
+					v.moreMenu("Gemini 的更多操作", func() []choice {
+						remove := "移除密钥"
+						if ui.Untrack(v.s.AI).Shared {
+							remove = "从所有 Mac 移除密钥"
+						}
+						return []choice{
+							{label: "更换密钥", icon: icKey, do: func() { changing.Set(true) }},
+							{label: remove, icon: icTrash, risk: true, do: func() { removing.Set(true) }},
+						}
+					})
 				})
 			}
 		})
@@ -297,8 +282,16 @@ func (v *view) geminiPart() {
 				return "这个密钥用不了 " + using() + "，换一个型号。"
 			}
 			return ""
-		}, func() string {
-			return "对话时，当前空间的项目、任务、说明、链接和原话会发给 Google。免费额度下，Google 会用这些内容改进产品。"
+		})
+		// 粘贴密钥以前说清楚发给谁
+		setSay(func() string {
+			switch {
+			case connect.busy.Get():
+				return "正在核对…"
+			case link() == assistant.Off && connect.why.Get() == "":
+				return "当前空间的内容会发给 Google，免费额度下会用来改进产品。"
+			}
+			return ""
 		})
 		ui.Show(func() bool { return !form() && removing.Get() }, func() {
 			ui.Text(func() string {
@@ -306,7 +299,7 @@ func (v *view) geminiPart() {
 					return "移除后，每台 Mac 都要重新粘贴密钥才能对话。"
 				}
 				return "移除后，要重新粘贴密钥才能对话。"
-			}).Style(s.MarginTop(16), faint, s.FontSize(textSM), s.LineHeight(1.4))
+			}).Style(s.MarginTop(4), faint, s.FontSize(textSM), s.LineHeight(1.4))
 			setAnswers(false, func() {
 				v.button(secondary, "移除", func() {
 					v.s.AI().Disconnect(connect.start(func(bool) { removing.Set(false); changing.Set(false) }))
@@ -359,29 +352,32 @@ func (v *view) syncPart() {
 		return workbench.Sync{}
 	}
 	is := func(state string) func() bool { return func() bool { return at().State == state } }
-	v.setPart(func() string {
-		switch st := at().State; st {
-		case "":
-			return ""
-		case "split", "failed":
-			return st
-		case "ok", "newer":
-			return "on"
-		}
-		return "off"
-	}, cloud, "iCloud 同步", func() string { return syncText(v.s.Sync.Get(), v.s.Now.Get()) }, nil, func() {
-		ui.Show(func() bool { return at().State != "none" }, func() {
-			setting("同步", func() {
-				ui.Show(func() bool { return at().State != "" }, func() {
-					pick(v, selectLook{label: "同步", end: true}, func() []option[bool] { return []option[bool]{{value: true, name: "开"}, {value: false, name: "关"}} },
-						func() bool { return at().State != "off" }, func(on bool) { v.s.SetSync(on, act.start(nil)) })
-				})
+	v.setPart("iCloud 同步", func() {
+		setLine(func() {
+			ui.Show(func() bool { return at().State != "" && at().State != "none" }, func() {
+				v.slim("同步", func() []part { return []part{{id: "on", name: "开"}, {id: "off", name: "关"}} }, func() string {
+					if at().State == "off" {
+						return "off"
+					}
+					return "on"
+				}, func(to string) {
+					if on := to == "on"; on != (ui.Untrack(at).State != "off") {
+						v.s.SetSync(on, act.start(nil))
+					}
+				}, nil)
+			})
+			setState(func() string {
+				// 关着，切换上已经看得出来
+				if at().State == "off" {
+					return ""
+				}
+				return syncText(v.s.Sync.Get(), v.s.Now.Get())
 			})
 		})
 		ui.Show(is("split"), func() {
 			ui.Text(func() string {
 				return at().From + " 那份是" + domain.Clock(at().At, v.s.Now.Get()) + " 改的。留哪一份？另一份会存进备份。"
-			}).Style(s.MarginTop(16), faint, s.FontSize(textSM), s.LineHeight(1.4))
+			}).Style(s.MarginTop(4), faint, s.FontSize(textSM), s.LineHeight(1.4))
 			setAnswers(false, func() {
 				keep := func(which string) func() { return func() { v.s.KeepSync(which, act.start(nil)) } }
 				v.button(secondary, "留这台的", keep("mine")).Disabled(act.busy.Get)
@@ -397,20 +393,15 @@ func (v *view) syncPart() {
 			}
 			return ""
 		}
-		ui.Show(func() bool { return at().State != "" && (at().State != "split" || why() != "") }, func() {
-			setNote(why, func() string {
-				switch n := at(); {
-				case n.State == "split":
-					return ""
-				case n.State == "none" && n.Why != "":
-					return n.Why
-				case n.State == "none":
-					return "在“系统设置”里登录 iCloud 并打开云盘后，会自动开始。"
-				case v.s.AI().Shared:
-					return "存在 iCloud 云盘的 Moon Workspace 文件夹。密钥由 iCloud 钥匙串同步。"
-				}
-				return "存在 iCloud 云盘的 Moon Workspace 文件夹。密钥不同步。"
-			})
+		setNote(why)
+		setSay(func() string {
+			switch n := at(); {
+			case n.State == "none" && n.Why != "":
+				return n.Why
+			case n.State == "none":
+				return "在“系统设置”里登录 iCloud 并打开云盘后，会自动开始。"
+			}
+			return ""
 		})
 		ui.Show(func() bool { return act.why.Get() != "" || at().State == "failed" }, func() {
 			setAnswers(true, func() {
@@ -426,7 +417,7 @@ func (v *view) syncPart() {
 func (v *view) backupPart() {
 	all := ui.NewSignalFunc[[]workbench.Backup](nil, same)
 	// unkept 是今天为什么没备份成
-	got, unkept, act := ui.NewSignal(false), ui.NewSignal(""), newDoing()
+	unkept, act := ui.NewSignal(""), newDoing()
 	v.c.Post(func() {
 		done := act.start(nil)
 		v.s.Backups(func(list []workbench.Backup, trouble string, err error) {
@@ -435,76 +426,44 @@ func (v *view) backupPart() {
 			}
 			if done(err); err == nil {
 				all.Set(list)
-				got.Set(true)
 			}
 			unkept.Set(trouble)
 		})
 	})
 	restore := func(name, tell string) { v.s.Restore(name, tell, act.start(nil)) }
-	v.setPart(func() string {
-		if !got.Get() {
-			return ""
-		}
-		// 最近 30 天，右下角是今天
-		days, today, out := map[string]bool{}, domain.ToDay(v.s.Now.Get()), ""
-		for _, b := range all.Get() {
-			if b.Kind == "daily" {
-				days[domain.DayOf(b.At)] = true
-			}
-		}
-		for i := range 30 {
-			if days[domain.AddDays(today, i-29)] {
-				out += "1"
-			} else {
-				out += "0"
-			}
-		}
-		return out
-	}, func(as string) shape {
-		month := make([]bool, len(as))
-		for i := range as {
-			month[i] = as[i] == '1'
-		}
-		return calendar(month)
-	}, "备份", func() string { return "每天一份，留 30 份" }, func() {
-		v.moreMenu("备份的更多操作", func() []choice {
-			return []choice{{label: "在访达中显示", icon: icFolder, do: func() {
-				if show := v.root.World.ShowBackups; show != nil {
-					act.start(nil)(show())
+	v.setPart("备份", func() {
+		setLine(func() {
+			setState(func() string {
+				if was := v.s.Restored(); was != nil {
+					return "已恢复到" + was.Tell
 				}
-			}}}
-		})
-	}, func() {
-		setting("恢复到", func() {
-			ui.DynamicOn(func() int {
-				if !got.Get() {
-					return -1
-				}
-				return len(all.Get())
-			}, func(n int) {
-				switch n {
-				case -1:
-				case 0:
-					ui.Text("还没有").Style(muted, s.MarginRight(4))
-				default:
-					pick(v, selectLook{label: "恢复到", empty: "选一份", end: true}, func() []option[string] {
-						var out []option[string]
-						for _, b := range all.Get() {
-							out = append(out, option[string]{value: b.Name, name: backupName(b, v.s.Now.Get())})
+				return "每天一份"
+			})
+			ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+				ui.Show(func() bool { return len(all.Get()) > 0 }, func() {
+					open := ui.NewSignal(false)
+					v.menu(func(m *ui.MenuParts) {
+						m.Trigger.Label("恢复备份").Style(buttonBase, buttonTones[ghost], s.When(open.Get, s.Background(bgHover))).Children(func() { ui.Text("恢复…") })
+					}, open, menuLook{fit: true}, func() []choice {
+						var out []choice
+						for _, b := range all.Peek() {
+							now := v.s.Now.Peek()
+							out = append(out, choice{label: backupName(b, now), do: func() { restore(b.Name, domain.Clock(b.At, now)) }})
 						}
 						return out
-					}, func() string { return "" }, func(name string) {
-						for _, b := range all.Peek() {
-							if b.Name == name {
-								restore(name, domain.Clock(b.At, v.s.Now.Peek()))
-							}
-						}
 					})
-				}
+				})
+				v.moreMenu("备份的更多操作", func() []choice {
+					return []choice{{label: "在访达中显示", icon: icFolder, do: func() {
+						if show := v.root.World.ShowBackups; show != nil {
+							act.start(nil)(show())
+						}
+					}}}
+				})
 			})
 		})
 		if was := v.s.Restored(); was != nil {
-			setNote(act.why.Get, func() string { return "已恢复到" + was.Tell + "。" })
+			setNote(act.why.Get)
 			if was.Undo != "" {
 				// 撤销一次恢复，就是恢复到换掉以前留的那份，不再接着说能撤销
 				setAnswers(true, func() { v.button(ghost, "撤销", func() { restore(was.Undo, "") }).Disabled(act.busy.Get) })
@@ -519,7 +478,7 @@ func (v *view) backupPart() {
 				return "今天还没有备份成：" + t
 			}
 			return ""
-		}, func() string { return "恢复前，现在的数据也会留一份。" })
+		})
 	})
 }
 
@@ -546,7 +505,7 @@ var clients = []client{
 	}},
 }
 
-// mcpPart 让 Claude Code 这些看工作台。配置照抄就能用。独占一行：左边和别的几项一样，右边两栏给配置。
+// mcpPart 让 Claude Code 这些看工作台。配置复制了就能用。
 func (v *view) mcpPart() {
 	which, command, copied := ui.NewSignal("claude"), ui.NewSignal(""), ui.NewSignal(false)
 	act := newDoing()
@@ -587,44 +546,25 @@ func (v *view) mcpPart() {
 			stop = v.c.After(1600*time.Millisecond, func() { copied.Set(false) })
 		}
 	}
-	v.setPart(func() string { return "on" }, func(string) shape { return plug() }, "MCP", func() string { return "只能看，不能改" }, nil, func() {
-		setNote(act.why.Get, func() string {
-			return "让 Claude Code 这类 AI 看所有空间的项目、任务和记忆。内容会发给它背后的公司。用的时候工作台要开着。"
-		})
-	}).Style(s.ColumnStart(1))
-	code12 := s.Of(s.Font(mono), s.FontSize(textSM))
-	narrow := func() bool { return v.wide() <= 640 }
-	ui.Column().Style(s.ColumnSpan(2), s.When(narrow, s.ColumnSpan(1)), s.MinWidth(0), s.MarginTop(16), s.When(func() bool { return v.wide() <= 960 }, s.MarginTop(-16)), s.Align(s.Stretch)).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.MarginBottom(12)).Children(func() {
+	v.setPart("MCP", func() {
+		setLine(func() {
 			var parts []part
 			for _, c := range clients {
 				parts = append(parts, part{id: c.id, name: c.name})
 			}
-			v.segmented("接到哪个 AI", func() []part { return parts }, which.Get, func(id string) { which.Set(id); copied.Set(false) }, nil).Style(s.Background(bgSelected))
+			v.slim("接到哪个 AI", func() []part { return parts }, which.Get, func(id string) { which.Set(id); copied.Set(false) }, nil)
 			// 还没问到程序在哪时不变灰：一打开就从灰变黑，会闪一下
 			v.buttonOf(ghost, copyIt, func() {
 				ui.Text(func() string {
 					if copied.Get() {
 						return "已复制"
 					}
-					return "复制"
-				}).Style(s.MinWidth(39), s.TextAlign(s.End))
-			}).Style(s.MarginRight(-12))
+					return "复制配置"
+				}).Style(s.MinWidth(52), s.TextAlign(s.Center))
+			}).Style(s.MarginLeft(-12))
 		})
-		// 三家的写法长短不一，按最长的 8 行留，换的时候下面不动
-		ui.ScrollView().Scrollbars(false).Focusable().Label(func() string { return at().name + " 的配置" }).Style(
-			s.Overflow(s.ScrollX), s.MinHeight(8*20+2*16), s.Shrink(0), s.Padding(16), s.Radius(radiusCanvas), s.Background(bgHover),
-		).Children(func() { ui.Text(code).Style(code12, flow, s.NoWrap(true)).Selectable() })
-		ui.Box().Style(s.Columns(func() s.TrackList { return s.Tracks(s.FitContent(), s.Fr(1).Min(0)) }), s.GapX(24), s.GapY(4), s.MarginTop(16), s.FontSize(textSM), flow, s.When(narrow, s.GapX(12))).Children(func() {
-			row := func(what string, where func() string) {
-				ui.Text(what).Style(muted)
-				ui.Text(where).Style(code12, s.MinWidth(0)).Selectable()
-			}
-			row("全局，所有项目都能用", func() string { return at().user })
-			row("项目，只有它自己能用", func() string { return "项目文件夹/" + at().project })
-		})
-		ui.Text(func() string {
-			return "文件里原来的内容留着。已经有别的 MCP，就只加 " + name + " 这一段。加完重开 " + at().name + "。"
-		}).Style(s.MarginTop(16), faint, s.FontSize(textSM), s.LineHeight(1.4))
+		setNote(act.why.Get)
+		ui.Text(func() string { return "贴进 " + at().user + "，只能看，不能改。" }).Style(sayLook).
+			Tooltip(func() string { return "只给一个项目用，就贴进它的 " + at().project })
 	})
 }

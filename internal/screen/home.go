@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -25,6 +26,8 @@ type bit struct {
 	kind domain.Kind
 	look s.Attr
 	tip  string
+	// name 是读屏念的，text 里夹了符号时才写
+	name string
 	do   func()
 }
 
@@ -91,7 +94,7 @@ func (t *talker) thing(task *domain.Task) []bit {
 	out = append(out, bit{text: short, look: look, tip: strings.Join(tips, "\n"), do: open})
 	small := s.Of(s.UnderlineOffset(t.size*.23), s.FontSize(t.size*.68), faint, s.MarginLeft(8), s.MarginRight(2))
 	if from != nil {
-		out = append(out, bit{text: domain.Clip(from.Name, longProject), look: s.Of(thingLook, small), tip: from.Name, do: func() { v.s.Open(session.Project, from.ID) }})
+		out = append(out, bit{text: whole(domain.Clip(from.Name, longProject)), name: from.Name, look: s.Of(thingLook, small), tip: from.Name, do: func() { v.s.Open(session.Project, from.ID) }})
 	}
 	if day != "" {
 		out = append(out, bit{text: day, look: small})
@@ -100,6 +103,14 @@ func (t *talker) thing(task *domain.Task) []bit {
 }
 
 func words(text string) bit { return bit{text: text} }
+
+// whole 让一个短名字不从中间折行：字和字之间放一个不占地方、也不许换行的符号。长的照常折。
+func whole(name string) string {
+	if utf8.RuneCountInString(name) > 8 {
+		return name
+	}
+	return strings.Join(strings.Split(name, ""), "\u2060")
+}
 
 func (t *talker) list(all []*domain.Task, first, join, end string) []bit {
 	out := []bit{words(first)}
@@ -196,13 +207,16 @@ func (v *view) sentence(all []bit) ui.Element {
 				continue
 			}
 			t := ui.Text(b.text)
+			if b.name != "" {
+				t.Label(b.name)
+			}
 			if b.look != (s.Attr{}) {
 				t.Style(b.look)
 			}
 			if b.do != nil {
 				t.OnClick(b.do)
 			}
-			if b.tip != "" && b.tip != b.text {
+			if b.tip != "" && b.tip != strings.ReplaceAll(b.text, "\u2060", "") {
 				t.Tooltip(b.tip)
 			}
 		}
@@ -354,8 +368,11 @@ func (v *view) fits(d domain.Day) fit {
 }
 
 func (v *view) greeting() string {
-	hi := domain.Greet(v.s.Now.Get())
-	if name := v.s.Name(); name != "" {
+	return greet(domain.Greet(v.s.Now.Get()), v.s.Name())
+}
+
+func greet(hi, name string) string {
+	if name != "" {
 		return hi + "，" + name + "。"
 	}
 	return hi + "。"

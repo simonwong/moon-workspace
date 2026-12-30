@@ -29,8 +29,6 @@ type blank struct {
 	// shown 是平时显示的和改的时候不一样，写在这里
 	shown func() string
 	max   int
-	// wide 是只有一行的，改的时候这么宽；不写就随字换行
-	wide float32
 	// start 是一出现就在改
 	start bool
 	// check 不行就返回原因，留在这里接着改
@@ -49,7 +47,7 @@ func (v *view) editable(o blank) ui.Element {
 	// 用键盘改完的，焦点还给这句话；点到别处的，焦点已经在别处了
 	back := false
 	// 比字宽出两边的内边距，字正好在原来的位置
-	return ui.Column().Style(s.MinWidth(0), s.MarginX(-8), s.Align(s.Start), s.When(func() bool { return o.wide > 0 && editing.Get() }, s.Width(o.wide))).Children(func() {
+	return ui.Column().Style(s.MinWidth(0), s.MarginX(-8), s.Align(s.Start)).Children(func() {
 		ui.DynamicOn(editing.Get, func(on bool) {
 			if !on {
 				b := v.link(func() { editing.Set(true) }, func() {
@@ -95,11 +93,7 @@ func (v *view) editable(o blank) ui.Element {
 				end()
 				o.save(t)
 			}
-			most := 0
-			if o.wide > 0 {
-				most = 1
-			}
-			in := ui.TextAreaBase(text).Lines(1, most).MaxLength(o.max).Placeholder(o.hint)
+			in := ui.TextAreaBase(text).Lines(1, 0).MaxLength(o.max).Placeholder(o.hint)
 			in.OnChange(func() { why.Set("") })
 			in.OnTextKey(func(k ui.TextKey) bool {
 				switch k.Key {
@@ -333,7 +327,7 @@ func (v *view) memo(label func() string, hint string, limit int, value func() st
 		}
 		ui.DynamicOn(value, func(text string) {
 			if text == "" {
-				focus(v.link(func() { editing.Set(true) }, func() { ui.Text(hint).Style(faint, s.MinWidth(0)) }).
+				focus(v.link(func() { editing.Set(true) }, func() { ui.Text(hint).Style(body, faint, s.MinWidth(0)) }).
 					Label(func() string { return label() + "：没有写，点按修改" }).Style(s.AlignSelf(s.Start), s.MaxWidth(s.Percent(100))))
 				return
 			}
@@ -358,8 +352,11 @@ func (v *view) memo(label func() string, hint string, limit int, value func() st
 						}
 					}
 				}
-				focus(v.button(ghost, "修改", func() { editing.Set(true) }).Label(func() string { return "修改" + label() }).Style(s.AlignSelf(s.Start), s.MarginLeft(-12), faint))
-			}).OnPointer(func(e ui.PointerEvent) {
+				// 点字就能改。这支笔在字的右边外面，指着或键盘走到才出现
+				focus(ui.ButtonBase().Label(func() string { return "修改" + label() }).OnClick(func() { editing.Set(true) }).Style(
+					iconStyle, s.Size(24), s.Position(s.Absolute), s.Top(0), s.Right(-28), s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)),
+				).Children(func() { pic(icPencil, 14) }))
+			}).Group().OnPointer(func(e ui.PointerEvent) {
 				if e.Kind != ui.PointerRelease || e.Button != 0 {
 					return
 				}

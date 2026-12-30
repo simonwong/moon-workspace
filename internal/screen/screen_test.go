@@ -124,6 +124,12 @@ func (d *drawer) Sync(keep string) workbench.Sync {
 	}
 	return d.at
 }
+func (d *drawer) SetSync(on bool) (workbench.Sync, error) {
+	d.Lock()
+	defer d.Unlock()
+	d.at.State = map[bool]string{true: "ok", false: "off"}[on]
+	return d.at, nil
+}
 func (d *drawer) Backups() ([]workbench.Backup, error) { return d.kept, nil }
 func (d *drawer) Rescue() ([]workbench.Backup, error)  { return d.kept, nil }
 

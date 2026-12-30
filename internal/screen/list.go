@@ -67,7 +67,7 @@ func (v *view) ended() {
 		ui.Column().Style(s.Gap(24), s.MaxWidth(880), s.Align(s.Stretch)).Children(func() {
 			ui.For(months, func(m month) string { return m.name }, func(m month) {
 				ui.Row().Style(s.Align(s.Start)).Children(func() {
-					ui.Text(m.name).Role(ui.RoleHeading).Style(s.Width(144), s.Shrink(0), muted, s.FixedLineHeight(controlLG))
+					ui.Text(m.name).Role(ui.RoleHeading).Style(s.Width(96), s.Shrink(0), muted, s.FixedLineHeight(controlLG))
 					ui.Column().Role(ui.RoleList).Style(fill, s.Align(s.Stretch)).Children(func() {
 						for _, r := range m.rows {
 							v.row(r, strings.TrimPrefix(domain.DayOf(r.At)[8:], "0")+" 日")
@@ -80,15 +80,17 @@ func (v *view) ended() {
 	})
 }
 
-// row 是一行：名字，出处，哪天。名字再长，也给后面的出处留一截。
+// row 是一行：哪天，名字，出处。名字再长，也给后面的出处留一截。搜索结果没有哪天。
 func (v *view) row(r domain.Row, day string) {
 	ui.ButtonBase().OnClick(func() { v.look(r.ID) }).FocusRingOffset(-2).Style(
 		s.Justify(s.Start), s.Gap(16), s.Height(controlLG), s.PaddingX(12), s.MarginX(-12), s.Radius(radiusControl),
 		s.Hover(s.Background(bgHover)), s.Pressed(s.Background(bgSelected)), pressable,
 	).Children(func() {
 		small := s.Of(faint, s.FontSize(textSM))
+		if day != "" {
+			ui.Text(day).Style(small, nums, s.TextAlign(s.End), s.Width(32), s.Shrink(0))
+		}
 		ui.Text(r.Name).Style(s.SingleLine(true), s.MaxWidth(s.Percent(60)), s.Shrink(0)).TooltipTruncated()
 		ui.Text(r.Note).Style(s.SingleLine(true), fill, small).TooltipTruncated()
-		ui.Text(day).Style(small, nums, s.TextAlign(s.End), s.Width(48), s.Shrink(0))
 	})
 }

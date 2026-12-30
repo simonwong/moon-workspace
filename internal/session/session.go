@@ -211,8 +211,11 @@ func (s *Session) Name() string {
 	if name := s.Called(); name != "" {
 		return name
 	}
-	return s.root.account
+	return s.Account()
 }
+
+// Account 是这台 Mac 的账户名，没填称呼时用它。
+func (s *Session) Account() string { return s.root.account }
 
 // Called 是你自己填的称呼，没填是空的。
 func (s *Session) Called() string { return s.root.name.Get() }

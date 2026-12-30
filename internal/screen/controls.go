@@ -171,7 +171,7 @@ type selectLook struct {
 	named bool
 	// shown：按钮上写别的，不写选中那项的名字。返回空的就照常写
 	shown func() string
-	// chip 是一枚带边的，没有箭头；roomy 是和正文一样大的字
+	// chip 是并排的几个资料，没有箭头，指着时才有底；roomy 是和正文一样大的字
 	chip, roomy bool
 	up          bool
 	// empty 是还没选时写什么
@@ -228,7 +228,8 @@ func pick[T comparable](v *view, o selectLook, items func() []option[T], value f
 			el.Style(s.Gap(8))
 		}
 		if o.chip {
-			el.Style(s.PaddingX(12), s.MaxWidth(s.Percent(100)), s.Background(bgRaised), s.Shadow(outline(lineStrong)))
+			// 还没定的淡一点
+			el.Style(s.PaddingX(8), s.MaxWidth(s.Percent(100)), s.When(func() bool { return o.shown != nil && o.shown() != "" }, faint, s.FontWeight(400)))
 		}
 		if o.roomy {
 			// 比一行字高，上下左右都让回去：图形和下面几行的字左边对齐，中线和标签对齐
@@ -275,10 +276,20 @@ const (
 // segmented 是几选一，立即生效。选中的底块带着弹性滑过去；字重不变，切换时两边不会被挤动。
 // most 是最多多宽，nil 不限。
 func (v *view) segmented(label string, items func() []part, value func() string, do func(string), most func() float32) ui.Element {
+	return v.segments(4, label, items, value, do, most)
+}
+
+// slim 是写在页面里的切换，高 32，比顶栏的矮一档。
+func (v *view) slim(label string, items func() []part, value func() string, do func(string), most func() float32) ui.Element {
+	return v.segments(2, label, items, value, do, most).Style(s.Background(bgTrack))
+}
+
+// segments 里 pad 是底块四边留多少。
+func (v *view) segments(pad float32, label string, items func() []part, value func() string, do func(string), most func() float32) ui.Element {
 	type slot struct{ x, w float32 }
 	all := ui.NewMemoFunc(items, slices.Equal[[]part])
 	slots := ui.NewMemoFunc(func() map[string]slot {
-		out, x := map[string]slot{}, float32(4)
+		out, x := map[string]slot{}, pad
 		for _, it := range all.Get() {
 			w := float32(math.Ceil(float64(v.c.ShapeText(it.name, s.Of(s.FontSize(textMD), s.FontWeight(500)), 0).Width))) + 32
 			out[it.id] = slot{x, w}
@@ -287,11 +298,11 @@ func (v *view) segmented(label string, items func() []part, value func() string,
 		return out
 	}, maps.Equal[map[string]slot, map[string]slot])
 	whole := func() float32 {
-		w := float32(4)
+		w := 2*pad - 2
 		for _, p := range slots.Get() {
 			w += p.w + 2
 		}
-		return w + 2
+		return w
 	}
 	width := func() float32 {
 		if most == nil {
@@ -344,7 +355,7 @@ func (v *view) segmented(label string, items func() []part, value func() string,
 	})
 	speed := func() float32 { return float32(1 + min(math.Abs(at.Get().vx)/fast, 1)*stretch) }
 
-	return ui.Row().Role(ui.RoleGroup).Label(label).Style(s.Width(width), s.Height(control+8), s.Shrink(0), s.Radius(radiusFull), s.Overflow(s.Clip), s.FontSize(textMD), s.LineHeight(1.4)).Children(func() {
+	return ui.Row().Role(ui.RoleGroup).Label(label).Style(s.Width(width), s.Height(control+2*pad), s.Shrink(0), s.Radius(radiusFull), s.Overflow(s.Clip), s.FontSize(textMD), s.LineHeight(1.4)).Children(func() {
 		body := ui.ScrollView().Scrollbars(false).TrackScroll(scroll).Style(s.Direction(s.Horizontal), s.Height(s.Fill), fill)
 		ui.Effect(func() {
 			left, right := scroll.X() > 1, scroll.X()+width() < whole()-1
@@ -363,9 +374,9 @@ func (v *view) segmented(label string, items func() []part, value func() string,
 			body.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: stops}})
 		})
 		body.Children(func() {
-			ui.Row().Style(s.Width(whole), s.Height(s.Fill), s.Shrink(0), s.Padding(4), s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Width(whole), s.Height(s.Fill), s.Shrink(0), s.Padding(pad), s.Gap(2)).Children(func() {
 				ui.Box().AccessHidden(true).PassThrough(true).Style(
-					s.Position(s.Absolute), s.Top(4), s.Left(0), s.Height(control), s.Radius(radiusFull), s.Background(bgActive), s.Shadow(lift),
+					s.Position(s.Absolute), s.Top(pad), s.Left(0), s.Height(control), s.Radius(radiusFull), s.Background(bgActive), s.Shadow(lift),
 					s.Width(func() float32 { return float32(at.Get().w) }), s.X(func() float32 { return float32(at.Get().x) }),
 					s.ScaleX(speed), s.ScaleY(func() float32 { return 1 / speed() }),
 				)
