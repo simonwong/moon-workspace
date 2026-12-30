@@ -290,7 +290,7 @@ func (f *field) step(now ui.Frame) bool {
 			f.show(f.to)
 			return true
 		}
-		e := 1 - math.Pow(1-t, 3)
+		e := float64(easeOut(float32(t)))
 		all := make([]orb, len(f.pairs))
 		for i, p := range f.pairs {
 			a, o := p[0], p[1]

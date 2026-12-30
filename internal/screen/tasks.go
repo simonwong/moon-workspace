@@ -47,6 +47,9 @@ func (v *view) tasks() {
 		return out
 	}
 	narrow := func() bool { return v.wide() <= 760 }
+	// 平时几组换了位置就滑过去。正折着、展开着的那一会儿不滑，不然每一帧都重新追，后面几组会慢半拍
+	folding, stop := ui.NewSignal(false), func() {}
+	ui.OnCleanup(func() { stop() })
 	v.scene(func() {
 		v.pageHead("全部任务", nil)
 		ui.Show(func() bool { return len(groups.Get()) == 0 }, func() {
@@ -60,11 +63,13 @@ func (v *view) tasks() {
 				flip := func() {
 					shut[key] = on.Peek()
 					on.Set(!on.Peek())
+					stop()
+					folding.Set(true)
+					stop = v.c.After(riseFor, func() { folding.Set(false) })
 				}
-				ui.Column().Role(ui.RoleGroup).Label(ui.Untrack(func() string { return group(id).Name })).Style(s.Align(s.Stretch)).Children(func() {
+				ui.Column().Role(ui.RoleGroup).Label(ui.Untrack(func() string { return group(id).Name })).Style(s.Align(s.Stretch), s.When(func() bool { return !folding.Get() }, glide)).Children(func() {
 					ui.ButtonBase().Expanded(on.Get).OnClick(flip).FocusRingOffset(-2).Style(
-						s.Height(controlLG), s.PaddingX(12), s.Gap(8), s.Radius(radiusControl), s.Justify(s.Start), big, s.FontWeight(600),
-						s.Hover(s.Background(bgHover)), pressable,
+						s.Height(controlLG), s.PaddingX(12), s.Gap(8), s.Radius(radiusControl), s.Justify(s.Start), big, s.FontWeight(600), rowTint,
 					).Children(func() {
 						ui.Row().Style(s.Width(16), s.Shrink(0), s.Justify(s.Center), faint, s.Rotate(func() float32 {
 							if on.Get() {
@@ -77,7 +82,9 @@ func (v *view) tasks() {
 						ui.Text(func() string { return itoa(len(group(id).Tasks)) }).Style(muted, s.FontSize(textMD), s.FontWeight(400), nums)
 					})
 					ui.Show(on.Get, func() {
-						ui.For(func() []job { return v.jobs(group(id).Tasks) }, func(j job) string { return j.id }, func(j job) { v.job(j, narrow) })
+						ui.Column().Style(s.Align(s.Stretch), fold).Children(func() {
+							ui.For(func() []job { return v.jobs(group(id).Tasks) }, func(j job) string { return j.id }, func(j job) { v.job(j, narrow) })
+						})
 					})
 				})
 			})
@@ -114,8 +121,7 @@ func (v *view) jobs(all []*domain.Task) []job {
 func (v *view) job(j job, narrow func() bool) {
 	// 前面空出箭头那一格；优先级对着组的图标，任务对着组名
 	ui.ButtonBase().OnClick(func() { v.s.Open(session.Task, j.id) }).FocusRingOffset(-2).Style(
-		s.Align(s.Start), s.Justify(s.Start), s.Gap(8), s.Padding(7, 12, 7, 36), s.Radius(radiusControl), big, s.FixedLineHeight(22),
-		s.Hover(s.Background(bgHover)), s.Pressed(s.Background(bgSelected)), pressable,
+		s.Align(s.Start), s.Justify(s.Start), s.Gap(8), s.Padding(7, 12, 7, 36), s.Radius(radiusControl), big, s.FixedLineHeight(22), rowTint, glide,
 	).Children(func() {
 		ui.Row().Style(s.Width(16), s.Height(22), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() { level(j.priority) })
 		facts := func() ui.Element {

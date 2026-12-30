@@ -83,8 +83,7 @@ func (v *view) ended() {
 // row 是一行：哪天，名字，出处。名字再长，也给后面的出处留一截。搜索结果没有哪天。
 func (v *view) row(r domain.Row, day string) {
 	ui.ButtonBase().OnClick(func() { v.look(r.ID) }).FocusRingOffset(-2).Style(
-		s.Justify(s.Start), s.Gap(16), s.Height(controlLG), s.PaddingX(12), s.MarginX(-12), s.Radius(radiusControl),
-		s.Hover(s.Background(bgHover)), s.Pressed(s.Background(bgSelected)), pressable,
+		s.Justify(s.Start), s.Gap(16), s.Height(controlLG), s.PaddingX(12), s.MarginX(-12), s.Radius(radiusControl), rowTint,
 	).Children(func() {
 		small := s.Of(faint, s.FontSize(textSM))
 		if day != "" {

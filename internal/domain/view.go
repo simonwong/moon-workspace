@@ -45,8 +45,11 @@ func quiet(last string, now time.Time) int { return max(0, DaysBetween(DayOf(las
 // QuietTask 是多少天没有进展：没说过话，也没动过任务。
 func (wb *Bench) QuietTask(t *Task, now time.Time) int {
 	at := max(t.At, t.Seen)
-	for _, e := range wb.EntriesOf(t.ID) {
-		at = max(at, e.At)
+	// 每件任务都要问一遍，原话又多，直接比，不建表
+	for _, e := range wb.Entries {
+		if e.On == t.ID && !e.Undone {
+			at = max(at, e.At)
+		}
 	}
 	return quiet(at, now)
 }
@@ -75,7 +78,8 @@ func (wb *Bench) IsStale(t *Task, now time.Time) bool {
 	if t.When != nil && DaysBetween(t.When.To, ToDay(now)) < FoldDays {
 		return false
 	}
-	return wb.QuietTask(t, now) >= FoldDays
+	// 任务自己最近动过，就不用再翻原话
+	return quiet(max(t.At, t.Seen), now) >= FoldDays && wb.QuietTask(t, now) >= FoldDays
 }
 
 // IsFolded 说收起了没有。收不收由 AI 定；它还没看过，或者没接 AI，到了天数就收。再提到就回来。

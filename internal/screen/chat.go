@@ -349,7 +349,7 @@ func (v *view) response(entry func() *domain.Entry, talk func() *assistant.Talk,
 func (v *view) changes(all []string) {
 	ui.Column().Role(ui.RoleList).Style(s.Gap(8), s.Padding(12), s.Radius(radiusCard), s.Background(bgHover)).Children(func() {
 		for i, c := range all {
-			ui.Row().Role(ui.RoleListItem).Style(s.Align(s.Start), s.Gap(8), flow, from(0, 4, riseFor, time.Duration(min(i, 8))*stagger)).Children(func() {
+			ui.Row().Role(ui.RoleListItem).Style(s.Align(s.Start), s.Gap(8), flow, from(0, 4, riseFor, time.Duration(min(i, 3))*stagger)).Children(func() {
 				ui.Box().Style(s.Size(4), s.Shrink(0), s.MarginTop(8), s.Radius(radiusFull), s.Background(dotCore))
 				ui.Text(c).Style(fill)
 			})
@@ -371,7 +371,7 @@ func (v *view) changes(all []string) {
 func (v *view) thinking() ui.Element {
 	return ui.Row().Style(s.Gap(4), s.Height(20), s.Shrink(0), s.Align(s.Center)).Children(func() {
 		for i := range 3 {
-			v.think(ui.Box().Style(s.Size(4), s.Shrink(0), s.Radius(radiusFull), s.Background(dotCore)), time.Duration(i)*160*time.Millisecond)
+			v.think(ui.Box().Style(s.Shrink(0)), time.Duration(i)*160*time.Millisecond)
 		}
 	})
 }

@@ -40,9 +40,10 @@ func (v *view) noticeActions(n *session.Notice, look s.Attr, after func()) {
 // notices 是工作台在页面上说的话：小猫旁边，每页同一个位置，往左往上长。
 // 刚做的事，说完自己收回小猫那里；要人处理的一直留着，两样都有就叠起来。
 func (v *view) notices() {
-	ui.Column().Style(
-		s.Position(s.Absolute), s.Right(chatEdge+catWide+12), s.Bottom(chatEdge+(catTall-controlLG)/2),
-		s.MaxWidth(func() float32 { return min(480, v.w()-2*chatEdge-catWide-12) }), s.Align(s.End), s.Gap(8),
+	// 这一块大小不跟着里面变，多一枚少一枚时，没动的那枚才真的不动；空着的地方点得到底下
+	ui.Column().PassThrough(true).Style(
+		s.Position(s.Absolute), s.Right(chatEdge+catWide+12), s.Bottom(chatEdge+(catTall-controlLG)/2), s.Top(BarTall),
+		s.Width(func() float32 { return min(480, v.w()-2*chatEdge-catWide-12) }), s.Align(s.End), s.Justify(s.End), s.Gap(8),
 	).Children(func() {
 		ui.DynamicOn(func() *session.Notice {
 			if n := v.s.Last.Get(); n != nil && !n.Spoken {
@@ -114,7 +115,7 @@ var pill = s.Of(
 	s.Align(s.Center), s.Gap(4), s.MinHeight(controlLG), s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Padding(4, 4, 4, 16), s.Radius(controlLG/2), s.Background(bgRaised),
 	s.Shadow(rim, shine, lift, s.BoxShadow{Y: 4, Blur: 12, Color: shadowSoft}), flow, s.Origin(1.1, .5),
 	s.Enter(s.Opacity(0), s.Scale(.96)), s.Exit(s.Opacity(0), s.Scale(.96)),
-	ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(riseFor, 0), ExitDuration: fadeFor}),
+	ui.Animate(&ui.Transition{Opacity: true, Pose: true, Position: true, Animation: timing(riseFor, 0), ExitDuration: leaveFor}),
 )
 
 func (v *view) notice(n *session.Notice) {

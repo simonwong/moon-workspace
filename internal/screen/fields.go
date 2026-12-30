@@ -218,7 +218,7 @@ func (v *view) links(all func() []domain.Link, save func([]domain.Link) string) 
 				back := was
 				was = false
 				ui.For(all, id, func(l domain.Link) {
-					ui.ButtonBase().Role(ui.RoleLink).Tooltip(l.URL).OnClick(func() { v.c.OpenURL(l.URL) }).Style(one, s.Radius(radiusChip)).Children(func() {
+					ui.ButtonBase().Role(ui.RoleLink).Tooltip(l.URL).OnClick(func() { v.c.OpenURL(l.URL) }).Style(one, s.Radius(radiusChip), pressable, sink).Children(func() {
 						ui.Text(l.Label()).Style(s.SingleLine(true), s.MinWidth(0), s.GroupHover(s.Underline(true), s.UnderlineOffset(3)))
 						pic(icOut, 14).Style(faint)
 					}).Group()
@@ -229,7 +229,7 @@ func (v *view) links(all func() []domain.Link, save func([]domain.Link) string) 
 						b.AutoFocus(quietly)
 					}
 				}, func() {
-					b := ui.ButtonBase().OnClick(func() { editing.Set(true) }).Style(one, s.Radius(radiusChip), faint).Children(func() {
+					b := ui.ButtonBase().OnClick(func() { editing.Set(true) }).Style(one, s.Radius(radiusChip), faint, pressable, sink, s.Hover(s.TextColor(fgPrimary))).Children(func() {
 						pic(icPlus, 14)
 						ui.Text("加链接")
 					})

@@ -135,8 +135,7 @@ func (v *view) moreButton(m *ui.MenuParts, label func() string, open *ui.Signal[
 func (v *view) tile(c tile) {
 	// 字多字少都从顶上排起，一排才齐
 	ui.ButtonBase().OnClick(func() { v.s.Open(session.Project, c.id) }).Style(
-		s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Start), s.Padding(12), s.Margin(-12), s.Radius(radiusCard), s.MinWidth(0),
-		s.Hover(s.Background(bgHover)), s.Pressed(s.Background(bgSelected)), pressable,
+		s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Start), s.Padding(12), s.Margin(-12), s.Radius(radiusCard), s.MinWidth(0), rowTint,
 	).Children(func() {
 		// 名字和左边的领域在一条线上，下面几行跟名字对齐
 		ui.Row().Style(s.Align(s.Start), s.Gap(8), s.MaxWidth(s.Percent(100))).Children(func() {

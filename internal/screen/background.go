@@ -124,7 +124,7 @@ func (v *view) status(say func() (text string, busy, wrong bool), more func()) {
 func (v *view) arranged(a arranged) {
 	over := a.state == domain.Done || a.state == domain.GivenUp
 	ui.ButtonBase().Role(ui.RoleListItem).OnClick(func() { v.s.OpenChat(false); v.s.Open(session.Task, a.id) }).Style(
-		s.Justify(s.Start), s.Align(s.Start), s.Padding(8, 32, 8, 8), s.Radius(radiusControl), flow, s.Shrink(0), s.Hover(s.Background(bgHover)),
+		s.Justify(s.Start), s.Align(s.Start), s.Padding(8, 32, 8, 8), s.Radius(radiusControl), flow, s.Shrink(0), rowTint,
 	).Children(func() {
 		// 第几件写在左边
 		if a.n > 0 {

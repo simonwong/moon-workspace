@@ -17,18 +17,20 @@ func backupName(b workbench.Backup, now time.Time) string {
 	return domain.Clock(b.At, now) + kept[b.Kind]
 }
 
-// failed 是数据还没打开时的样子：还在读，或者读不出来。
-func failed(r *session.Root, c *ui.Context) {
+// failed 是数据还没打开时的样子：还在读，或者读不出来。真的写出了什么，就叫一声 seen。
+func failed(r *session.Root, c *ui.Context, seen func()) {
 	v := &view{root: r, c: c, size: c.Size()}
 	// 没有顶栏，空的地方都能拖窗口
 	ui.Column().DragWindow().Style(s.Size(s.Fill), s.PaddingX(24), s.Align(s.Stretch)).Children(func() {
 		ui.DynamicOn(r.Failure.Get, func(f *session.Failure) {
 			switch {
 			case f == nil:
-				v.opening()
+				v.opening(seen)
 			case f.Waiting:
+				seen()
 				v.broken("iCloud 里的数据还没读到", f)
 			default:
+				seen()
 				v.broken("数据没有打开", f)
 			}
 		})
@@ -36,10 +38,10 @@ func failed(r *session.Root, c *ui.Context) {
 }
 
 // opening 平时一闪就开，不必说；慢了才说在等什么。新 Mac 会先等 iCloud 里的那份。
-func (v *view) opening() {
+func (v *view) opening(seen func()) {
 	slow := ui.NewSignal(0)
 	for i, d := range []time.Duration{600 * time.Millisecond, 3 * time.Second} {
-		ui.OnCleanup(v.c.After(d, func() { slow.Set(i + 1) }))
+		ui.OnCleanup(v.c.After(d, func() { slow.Set(i + 1); seen() }))
 	}
 	// 黑洞晚到，那句话一开始就让出它的位置，不会被挤一下。两样合起来在窗口正中
 	ui.Column().Role(ui.RoleStatus).Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {

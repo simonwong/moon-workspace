@@ -68,7 +68,7 @@ func (v *view) moonLight(today *ui.Memo[domain.Day]) {
 			Tooltip(func() string { return to() + "\n" + today.Get().Line }).
 			TooltipPlacement(ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6}).
 			OnClick(v.s.Flip).
-			Style(s.Size(func() float32 { return v.moon() + 2*moonPad }), s.Radius(radiusFull), pressable, s.Pressed(s.Scale(.96)),
+			Style(s.Size(func() float32 { return v.moon() + 2*moonPad }), s.Radius(radiusFull), pressable, sink,
 				s.Hover(s.Background(bgRaised), s.Shadow(rim, shine, lift)), s.FocusVisible(s.Background(bgRaised), s.Shadow(rim, shine, lift))).
 			Children(func() {
 				f := v.dots(inner, func() []orb {

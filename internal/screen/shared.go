@@ -128,7 +128,7 @@ func monthDay(day string) string {
 
 // link 是能点的一行字，指着时底下淡淡一块。
 func (v *view) link(do func(), inside func()) ui.Element {
-	return ui.ButtonBase().OnClick(do).Style(s.PaddingX(8), s.MarginX(-8), s.Radius(radiusControl), s.MinWidth(0), s.Justify(s.Start), pressable, s.Hover(s.Background(bgHover))).Children(inside)
+	return ui.ButtonBase().OnClick(do).Style(s.PaddingX(8), s.MarginX(-8), s.Radius(radiusControl), s.MinWidth(0), s.Justify(s.Start), pressable, sink, s.Hover(s.Background(bgHover))).Children(inside)
 }
 
 func itoa(n int) string { return fmt.Sprint(n) }

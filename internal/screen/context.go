@@ -76,7 +76,7 @@ func (v *view) dotField(meter *ui.Memo[assistant.Meter], hot *ui.Signal[int]) ui
 				return .24
 			}
 			return 1
-		}, ui.Animation{Duration: riseFor, Ease: easeOut, NonMotion: true})
+		}, ui.Animation{Duration: pressFor, Ease: easeOut, NonMotion: true})
 	}
 	el := ui.Box().Style(s.Size(fieldCols*fieldPitch-2, fieldRows*fieldPitch-2), s.Shrink(0)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 		first, last := -1, 0
@@ -95,7 +95,7 @@ func (v *view) dotField(meter *ui.Memo[assistant.Meter], hot *ui.Signal[int]) ui
 				late := time.Duration(float64(ripple) * float64(i-first) / float64(max(1, last-first)))
 				t := clamp01(float64(gone-late) / float64(fadeFor))
 				if moving = moving || t < 1; t < 1 {
-					show = float32(1 - math.Pow(1-t, 3))
+					show = easeOut(float32(t))
 					if !p.ReduceMotion() {
 						size = .9 + .1*show
 					}
@@ -350,12 +350,13 @@ func (v *view) memories(space string, try func(string) bool, why *ui.Signal[stri
 
 // ring 是输入框里的小圆环：用了多少。点开看详情。
 func (v *view) ring() {
-	part := func() float32 {
+	// 要把整份资料过一遍，圆环、名字、悬停说明一起用这一次算的
+	part := ui.NewMemo(func() float32 {
 		if m := v.meter(); m != nil {
 			return float32(min(1, m.Load.Total()/m.Limit))
 		}
 		return 0
-	}
+	}).Get
 	name := func() string { return fmt.Sprintf("上下文，已用 %.0f%%", part()*100) }
 	at := ui.AnimateTo(part, timing(settleFor, 0))
 	b := ui.ButtonBase()

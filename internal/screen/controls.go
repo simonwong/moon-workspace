@@ -94,26 +94,50 @@ type menuLook struct {
 	fit bool
 }
 
-const menuRow = 32
+const (
+	menuRow = 32
+	// menuMost 是菜单最多多高
+	menuMost = 320
+)
+
+// menuCorner 是菜单挨着按钮的那个角，从那里长出来。想开的那边放不下、另一边更宽敞，就会翻过去。
+func (v *view) menuCorner(trigger ui.Element, look menuLook, tall float32) s.Attr {
+	b := trigger.Bounds()
+	below, above := ui.Untrack(v.h)-b.Y-b.H-12, b.Y-12
+	up := look.up
+	if up && tall > above && below > above || !up && tall > below && above > below {
+		up = !up
+	}
+	x, y := float32(0), float32(0)
+	if look.end {
+		x = 1
+	}
+	if up {
+		y = 1
+	}
+	return s.Origin(x, y)
+}
 
 // menu 给一个按钮加上菜单。items 每次打开时现算。
 func (v *view) menu(trigger func(m *ui.MenuParts), open *ui.Signal[bool], look menuLook, items func() []choice) {
 	m := ui.MenuBase(open)
 	trigger(m)
 	place := ui.Placement{Align: s.Start, Offset: 4, EdgeMargin: 8}
-	corner := s.Origin(0, 0)
+	// 从按钮那边来：往下开的从上面 4px 落下来，往上开的反过来。放不下翻了面，Flip 会把它反过来
+	from := float32(-4)
 	if look.end {
-		place.Align, corner = s.End, s.Origin(1, 0)
+		place.Align = s.End
 	}
 	if look.up {
-		place.Side = ui.SideTop
+		place.Side, from = ui.SideTop, 4
 	}
 	m.Popup(func(panel ui.Element) {
 		all := items()
+		corner := v.menuCorner(m.Trigger, look, min(menuMost, float32(len(all)*menuRow+8)))
 		panel.Style(
-			s.Padding(4), s.Radius(radiusCanvas), s.MaxHeight(320), s.Overflow(s.Scroll), s.Shadow(rim, shine, lift, float), corner,
-			s.Enter(s.Opacity(0), s.Scale(.96), s.Y(-4)), s.Exit(s.Opacity(0), s.Scale(.98)),
-			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(riseFor, 0), ExitDuration: 100 * time.Millisecond, Flip: true}),
+			s.Padding(4), s.Radius(radiusCanvas), s.MaxHeight(menuMost), s.Overflow(s.Scroll), s.Shadow(rim, shine, lift, float), corner,
+			s.Enter(s.Opacity(0), s.Scale(.96), s.Y(from)), s.Exit(s.Opacity(0), s.Scale(.98)),
+			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(riseFor, 0), ExitDuration: leaveFor, Flip: true}),
 		).Material(frost{})
 		if look.fit {
 			panel.Style(s.MinWidth(144), s.MaxWidth(320))
@@ -130,15 +154,14 @@ func (v *view) menu(trigger func(m *ui.MenuParts), open *ui.Signal[bool], look m
 			}
 			return false
 		})
-		for i, it := range all {
+		for _, it := range all {
 			row := m.Item()
 			if it.one {
 				row.Role(ui.RoleMenuItemRadio).Checked(it.on)
 			}
 			row.Label(it.label).OnClick(it.do).Style(
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Height(menuRow), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(radiusControl),
-				s.FontWeight(500), s.Focused(s.Background(bgHover)), s.When(it.risk, s.TextColor(risk)),
-				from(0, -8, fadeFor, 30*time.Millisecond+time.Duration(min(i, 4))*stagger),
+				s.FontWeight(500), s.Focused(s.Background(bgHover)), s.Pressed(s.Background(bgSelected)), s.When(it.risk, s.TextColor(risk)),
 			).Children(func() {
 				dim := s.When(!it.risk, muted)
 				if it.icon != nil {
@@ -384,11 +407,11 @@ func (v *view) segments(pad float32, label string, items func() []part, value fu
 					here := func() bool { return value() == it.id }
 					ui.ButtonBase().AccessSelected(here).OnClick(func() { do(it.id) }).FocusRingOffset(-2).Style(
 						s.Width(func() float32 { return slots.Get()[it.id].w }), s.Height(control), s.Shrink(0), s.Radius(radiusFull), s.FontWeight(500), s.NoWrap(true),
-						muted, s.Hover(s.TextColor(fgPrimary)), s.When(here, s.TextColor(fgPrimary)), ui.Animate(&ui.Transition{Colors: true, Animation: timing(riseFor, 0)}),
+						muted, s.Hover(s.TextColor(fgPrimary)), s.When(here, s.TextColor(fgPrimary)), pressable, sink,
 					).Children(func() {
 						ui.Text(it.name)
 						if it.busy {
-							v.think(ui.Box().Tooltip("正在忙").Style(s.Position(s.Absolute), s.Top(7), s.Right(7), s.Size(4), s.Radius(radiusFull), s.Background(dotCore)), 0)
+							v.think(ui.Box().Tooltip("正在忙").Style(s.Position(s.Absolute), s.Top(7), s.Right(7)), 0)
 						}
 					})
 				})
@@ -399,14 +422,18 @@ func (v *view) segments(pad float32, label string, items func() []part, value fu
 
 // think 让一个小点一明一暗，说明正忙着。三个点一起时各晚一点。
 func (v *view) think(el ui.Element, late time.Duration) ui.Element {
-	x := ui.Loop(1200*time.Millisecond, ui.Linear)
-	return el.Style(s.Opacity(func() float32 {
-		if v.still() {
-			return 1
+	const lap = 1200 * time.Millisecond
+	start := v.c.Now()
+	return el.Style(s.Size(4)).Draw(func(p *ui.Painter, r ui.Rect) {
+		show := 1.0
+		if !p.ReduceMotion() {
+			t := math.Mod(float64(p.Now().Sub(start)-late)/float64(lap)+1, 1)
+			show = .25 + .75*math.Pow(math.Sin(math.Pi*t), 2)
+			// 明暗变得慢，一秒 30 次看着就连贯，省电
+			p.AnimationFrameRate(30)
 		}
-		t := math.Mod(float64(x.Get())+1-float64(late)/1.2e9, 1)
-		return float32(.25 + .75*math.Pow(math.Sin(math.Pi*t), 2))
-	}))
+		p.Fill(r, dotCore.Alpha(float32(show)), r.W/2)
+	})
 }
 
 // capsule 是顶栏里浮着的玻璃胶囊

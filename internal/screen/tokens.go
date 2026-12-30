@@ -100,9 +100,10 @@ const (
 
 const mono = "SF Mono, Menlo, monospace"
 
-// 时长按动的东西多大来选：按下、变色、小块出现、整页换内容
+// 时长按动的东西多大来选：小东西走掉、按下、变色、小块出现、整页换内容
 const (
 	pressFor  = 120 * time.Millisecond
+	leaveFor  = 100 * time.Millisecond
 	fadeFor   = 160 * time.Millisecond
 	riseFor   = 220 * time.Millisecond
 	moveFor   = 260 * time.Millisecond
@@ -119,8 +120,10 @@ var (
 	shine = s.BoxShadow{Y: 1, Color: glassShine, Inset: true}
 
 	// pressable 是能点的东西：变色快，按下小一点
-	pressable = s.Of(ui.Animate(&ui.Transition{Colors: true, Opacity: true, Pose: true, Animation: ui.Animation{Duration: pressFor, Ease: easeOut}}))
+	pressable = s.Of(ui.Animate(&ui.Transition{Colors: true, Opacity: true, Shadow: true, Pose: true, Animation: ui.Animation{Duration: pressFor, Ease: easeOut}}))
 	sink      = s.Pressed(s.Scale(.97))
+	// rowTint 是一整行、一整格能点的底色。直接变，不淡：一天扫过几百次，淡了就在后面拖一串
+	rowTint = s.Of(s.Hover(s.Background(bgHover)), s.Pressed(s.Background(bgSelected)))
 )
 
 // outline 是里面一圈细线
@@ -138,6 +141,13 @@ func rise() s.Attr { return from(0, 4, riseFor, 0) }
 func from(x, y float32, d, delay time.Duration) s.Attr {
 	return s.Of(s.Enter(s.Opacity(0), s.Translate(x, y)), ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(d, delay)}))
 }
+
+var (
+	// glide 是列表里的东西：换了位置就滑过去，新来的淡入，走了的原地很快淡掉
+	glide = s.Of(s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(&ui.Transition{Position: true, Opacity: true, Animation: timing(moveFor, 0), ExitDuration: leaveFor}))
+	// fold 是一段折起来、展开：下面的跟着它平移
+	fold = s.Of(s.Overflow(s.Clip), s.Enter(s.Opacity(0), s.Collapse(true)), s.Exit(s.Opacity(0), s.Collapse(true)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(riseFor, 0), ExitDuration: fadeFor}))
+)
 
 // frost 是玻璃，只给浮在内容上面的控件：顶栏的按钮、菜单、对话。系统要少一点透明时，就是实的。
 type frost struct{}

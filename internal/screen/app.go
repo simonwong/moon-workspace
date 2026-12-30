@@ -40,20 +40,28 @@ func View(r *session.Root) func() {
 	return func() {
 		c := ui.Current()
 		ui.Watch(func() bool { return c.Preferences().HighContrast }, func(on, _ bool) { c.SetThemes(themes(on)) })
+		// 悬停说明不淡入：头一个已经等了 0.6 秒，挨着看下一个时立刻换
 		c.SetTooltipStyle(s.Of(
 			s.Background(s.LightDark(s.Hex("#2a2b31"), s.Hex("#e8e8ec"))), s.TextColor(s.LightDark(s.Hex("#f5f5f7"), s.Hex("#1c1d22"))),
 			s.FontSize(textSM), s.Radius(6), s.MaxWidth(320), s.Padding(5, 8),
-			s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: timing(pressFor, 0)}),
 		))
 		r.Mount()
 		ui.Box().Style(s.Size(s.Fill), s.Background(bgCanvas), s.FontSize(textMD), s.LineHeight(1.4), s.TextColor(fgPrimary)).Children(func() {
+			// waited 是已经看到“正在打开”或者打不开的原因了
+			waited := false
 			ui.DynamicOn(r.Session.Get, func(now *session.Session) {
 				if now == nil {
-					failed(r, c)
+					failed(r, c, func() { waited = true })
 					return
 				}
 				v := &view{root: r, s: now, c: c, asked: r.Pomo.Asked.Peek(), pomoOpen: ui.NewSignal(false), size: c.Size(), scroll: ui.NewSignal(ui.NewScrollState()), keys: map[string]*func(){}}
-				v.app()
+				// 等过了才淡入接上；平时一闪就开，直接到位
+				var enter s.Attr
+				if waited {
+					enter = from(0, 0, settleFor, 0)
+				}
+				waited = false
+				v.app(enter)
 			})
 		})
 	}
@@ -113,11 +121,11 @@ func (v *view) today() *ui.Memo[domain.Day] {
 
 func same[T any](a, b T) bool { return reflect.DeepEqual(a, b) }
 
-func (v *view) app() {
+func (v *view) app(enter s.Attr) {
 	v.s.Mount()
 	v.s.Y = func() float32 { return ui.Untrack(v.scrolled) }
 	today := v.today()
-	all := ui.Box().Style(s.Size(s.Fill)).IgnoreInput(v.root.Still.Get)
+	all := ui.Box().Style(s.Size(s.Fill), enter).IgnoreInput(v.root.Still.Get)
 	all.OnPointerMove(func(x, y float32) {
 		v.s.Moved()
 		for _, fn := range v.eyesOn {
@@ -202,6 +210,8 @@ type where struct {
 
 func (v *view) pages(today *ui.Memo[domain.Day]) {
 	last := ""
+	// prev 是上一页，under 是搜索结果底下盖着的那页
+	var prev, under where
 	ui.DynamicOn(func() where {
 		space := v.s.Space().ID
 		if v.s.Searching() {
@@ -228,13 +238,23 @@ func (v *view) pages(today *ui.Memo[domain.Day]) {
 			}
 		}
 		last = at.space
+		enter := from(x, y, d, 0)
+		switch {
+		case at.page == "search":
+			// 结果是一个字一个字打出来的，直接换
+			under, enter = prev, s.Attr{}
+		case prev.page == "search" && at == under:
+			// 清空了，回到原来那页，也直接换
+			enter = s.Attr{}
+		}
+		prev = at
 		state := ui.NewScrollState()
 		ui.Watch(v.s.Land.Get, func(l, _ session.Land) {
 			state.ScrollTo(0, l.Y)
 			v.scroll.Set(state)
 		})
 		ui.ScrollView().Scrollbars(false).TrackScroll(state).Role(ui.RoleMain).Style(
-			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(v.side), from(x, y, d, 0),
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(v.side), enter,
 		).Children(func() {
 			switch at.page {
 			case "search":

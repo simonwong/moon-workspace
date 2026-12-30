@@ -507,7 +507,7 @@ func (b *pomoPanel) paint(p *ui.Painter, r ui.Rect) {
 	case b.v.sea.hidden():
 		// 窗口看不见就不画，露出来再画
 	case busy:
-		p.RepaintAfter(16 * time.Millisecond)
+		p.AnimationFrame()
 	case run.State == pomo.Held, run.State == pomo.Idle, still && run.State == pomo.Rang:
 	case still:
 		p.RepaintAfter(time.Minute)

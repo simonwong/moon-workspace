@@ -407,9 +407,15 @@ func (v *view) home(today *ui.Memo[domain.Day]) {
 				size        float32
 			}
 			now := ui.NewMemoFunc(func() said { f := fitted.Get(); return said{today.Get(), f.then, f.spare, v.say()} }, same)
+			var was domain.Day
 			ui.Dynamic(func() {
 				t := now.Get()
-				ui.Column().Style(s.Align(s.Stretch), rise()).Children(func() { v.words(t.day, t.then, t.spare) })
+				// 说的事变了才淡入。拖窗口只是重排，每拖一步都淡一次，整段话就一直在闪
+				enter := s.Attr{}
+				if !same(t.day, was) {
+					was, enter = t.day, rise()
+				}
+				ui.Column().Style(s.Align(s.Stretch), enter).Children(func() { v.words(t.day, t.then, t.spare) })
 			})
 		})
 		asks := ui.NewMemoFunc(func() []*domain.Line { return today.Get().Asks[:min(fitted.Get().cells, len(today.Get().Asks))] }, same)
