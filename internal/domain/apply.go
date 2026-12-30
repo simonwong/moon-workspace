@@ -365,6 +365,10 @@ func (e *edit) do(op Op) Result {
 		return e.deferTask(op)
 	case "drop-task":
 		return e.dropTask(op)
+	case "delete-task":
+		return e.deleteTask(op)
+	case "delete-project":
+		return e.deleteProject(op)
 	case "wait":
 		return e.wait(op)
 	case "arrived":
@@ -411,6 +415,12 @@ func Ask(wb *Bench, spaceID, text, now, about string) (*Bench, string) {
 	e := &Entry{ID: fmt.Sprintf("x%d", n.Seq), At: now, Text: text, SpaceID: spaceID, About: about}
 	n.Entries = append(slices.Clone(wb.Entries), e)
 	return &n, e.ID
+}
+
+// Knock 是外面的 AI 来改东西，先记一笔，改了什么由 ApplyFor 写上。by 是它叫什么。
+func Knock(wb *Bench, spaceID, by, text, now string) (*Bench, string) {
+	n, id := Ask(wb, spaceID, text, now, "")
+	return n.setEntry(id, func(e *Entry) { e.By = by }), id
 }
 
 func (wb *Bench) entry(id string) *Entry {
@@ -465,11 +475,15 @@ func ApplyFor(wb *Bench, entryID string, ops []Op, now, summary string) Result {
 	fresh := *wb
 	fresh.Changes = nil
 	cur := &fresh
+	was := wb.entry(entryID)
+	if was == nil {
+		was = &Entry{}
+	}
 	var tells []string
 	on := ""
 	for _, op := range ops {
-		// 这句话已经记过了，不用再记一遍
-		if op.Do == "note" {
+		// 这句话已经记过了，不用再记一遍。外面的 AI 写的进展是另外的话，照样记
+		if op.Do == "note" && was.By == "" {
 			x := cur.Name(op.On)
 			if op.On != "" && x == "" {
 				return Result{wb, "没有这个对象", true}
@@ -509,12 +523,15 @@ func ApplyFor(wb *Bench, entryID string, ops []Op, now, summary string) Result {
 	did := cmp.Or(summary, strings.Join(tells, "；"))
 	kept := wb.Changes
 	if same != nil {
-		c.Before = slices.Clone(same.Before)
+		c.Before, c.Entries = slices.Clone(same.Before), slices.Clone(same.Entries)
 		c.Tell, c.Notes, c.Active, c.Digests = same.Tell, same.Notes, same.Active, same.Digests
 		kept = wb.Changes[:len(wb.Changes)-1]
 	}
 	c.Tell = joinLines(c.Tell, did)
 	for _, x := range cur.Changes {
+		if was.By != "" {
+			c.Entries = append(c.Entries, x.Entries...)
+		}
 		for _, b := range x.Before {
 			if !slices.ContainsFunc(c.Before, func(y Before) bool { return y.Table == b.Table && y.ID == b.ID }) {
 				c.Before = append(c.Before, b)
@@ -530,10 +547,6 @@ func ApplyFor(wb *Bench, entryID string, ops []Op, now, summary string) Result {
 	}
 	next := *cur
 	next.Changes = keepLast(append(slices.Clone(kept), c))
-	was := wb.entry(entryID)
-	if was == nil {
-		was = &Entry{}
-	}
 	at := next.spaceOf(on)
 	// 这句话把它移到了别的空间：话留在说的地方，不跟过去
 	stay := was.SpaceID != "" && at != "" && at != was.SpaceID
@@ -545,12 +558,19 @@ func ApplyFor(wb *Bench, entryID string, ops []Op, now, summary string) Result {
 	if home != "" && next.Spaces.Get(home) == nil {
 		home = next.Active
 	}
-	return Result{Bench: next.setEntry(entryID, func(e *Entry) {
+	out := &next
+	// 顺带记下的话只归到项目和任务名下，不进对话
+	if was.By != "" {
+		for _, e := range cur.Entries[len(wb.Entries):] {
+			out = out.setEntry(e.ID, func(e *Entry) { e.Tell, e.SpaceID, e.By = "", "", was.By })
+		}
+	}
+	return Result{Bench: out.setEntry(entryID, func(e *Entry) {
 		if e.Undone {
 			e.Tell = ""
 		}
 		e.Tell, e.SpaceID, e.Undone = joinLines(e.Tell, did), home, false
-		if stay {
+		if stay || e.By != "" {
 			e.On = ""
 		} else {
 			e.On = cmp.Or(e.On, on)
@@ -607,7 +627,8 @@ func undo(wb *Bench) Result {
 			back(n.Memories, b)
 		}
 	}
-	if c.Active != "" && n.Spaces.Get(c.Active) != nil {
+	// 正看着的空间跟着没了，或者原来那个回来了，才换过去看。人已经在别处的不动
+	if c.Active != "" && n.Spaces.Get(c.Active) != nil && (n.Spaces.Get(wb.Active) == nil || wb.Spaces.Get(c.Active) == nil) {
 		n.Active = c.Active
 	}
 	if c.Digests != nil {

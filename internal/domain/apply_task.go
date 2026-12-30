@@ -68,6 +68,7 @@ func (e *edit) editTask(op Op) Result {
 		set(&n.Priority, patch.Priority)
 		set(&n.When, patch.When)
 		set(&n.Then, patch.Then)
+		set(&n.First, patch.First)
 		// 说法换了就是另一件事，不再等于提交了审核、发了第一版
 		if patch.Say != nil && *patch.Say != "" && *patch.Say != t.Say {
 			n.Awaits, n.Ships = "", false
@@ -197,6 +198,19 @@ func (e *edit) dropTask(op Op) Result {
 		e.propose(t.ProjectID, nil)
 	}
 	return e.ok("已放弃「%s」", short(t.Say))
+}
+
+// deleteTask 删掉一件，不留记录。手上那件没了，和放弃一样接着提议
+func (e *edit) deleteTask(op Op) Result {
+	t := e.Tasks.Get(op.ID)
+	if t == nil {
+		return e.no("没有这个任务")
+	}
+	put(e, e.Tasks, t.ID, nil)
+	if t.ProjectID != "" && (t.State == Open || t.State == Waiting) {
+		e.propose(t.ProjectID, nil)
+	}
+	return e.ok("已删除「%s」", short(t.Say))
 }
 
 func (e *edit) wait(op Op) Result {

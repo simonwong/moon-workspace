@@ -33,7 +33,7 @@
 change 能做的事
 add_task 加任务；edit_task 改任务的说法、完成标准、优先级、日期、执行者，或做完以后接着做什么；finish 任务做完了；start 开始做一个候选或提议，可以和别的同时进行；decline 跳过一条提议；defer 把进行中的放回候选；drop_task 放弃任务；wait 任务在等别人；arrived 等到了；assign 把任务归入项目或改为独立任务；
 add_project 新建项目；edit_project 改名、类型、领域、目标、停止条件、优先级、说明；add_link 给项目加一个链接（网站、仓库），网址已经有了就换它的名字；drop_link 删一个链接；add_memo 在说明后面加一段；set_state 换项目的状态，哪个都能直接换到哪个：暂停、恢复、结束、重新开始都是它。用户只说恢复，没说到哪个，就看情况选，看不出才问；写的和现在一样，就是照旧，过一阵再问。结束时没做完的任务会一起放弃，有这样的任务时只有一处也要放进 change_many，先给用户看；keep 过了日子的任务还在做；reopen 恢复一个已经结束的任务；
-move_space 移到别的空间；lead 先做这件：排到所有事前面，做完、放回候选或又说了先做别的为止，id 填任务，或项目（指它的下一步）。用户说“先做 X”“X 优先级最高”“X 最要紧”都用它，说了“最高”再填 priority 为 high；add_area 新建领域；rename_area 给领域改名；drop_area 解散领域，项目还在；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
+move_space 移到别的空间；lead 先做这件：排到所有事前面，做完、放回候选或又说了先做别的为止，id 填任务，或项目（指它的下一步）。用户说“先做 X”“X 优先级最高”“X 最要紧”都用它，说了“最高”再填 priority 为 high；delete 删掉项目或任务，不留记录，删项目会连同它的任务。用户明说要删才用，只是不做了用 drop_task 或 set_state；只有一处也要放进 change_many，先给用户看；add_area 新建领域；rename_area 给领域改名；drop_area 解散领域，项目还在；note 这句话是某个项目或任务的进展，但什么都不用改，只归到它名下；
 remember 长期记住一句话；edit_memory 改一条记忆；forget 删一条记忆；
 set_background 改空间的背景；note_state 改写某种类型的某个状态是什么样子；add_space 新建空间；rename_space 给空间改名；space_up 空间往前移一位；merge_space 把一个空间并进另一个；remove_space 删掉空间和里面的全部内容。最后两个只有一处也要放进 change_many，先给用户看；
 rearrange 重新排今天的先后；undo 撤销上一步改动，只能单独用。

@@ -16,44 +16,61 @@ import (
 	"moon-workspace/internal/session"
 )
 
-// Door 让外面的 AI 经 MCP 看工作台，照现在的样子回答。
+// Door 让外面的 AI 经 MCP 看工作台、改工作台。
 type Door struct {
 	path string
-	// look 看一眼工作台。ok 为 false 是还没打开，或者正在换数据，过会儿再问
-	look func(outside.Ask) (r outside.Reply, ok bool)
+	// look 答一句。ok 为 false 是还没打开，或者正在换数据，过会儿再问
+	look func(context.Context, outside.Ask) (r outside.Reply, ok bool)
 	mu   sync.Mutex
 	open io.Closer
 	// shut 说明应用要退出了
 	shut bool
 }
 
-func newDoor(e edition.Edition, look func(outside.Ask) (outside.Reply, bool)) *Door {
+func newDoor(e edition.Edition, look func(context.Context, outside.Ask) (outside.Reply, bool)) *Door {
 	return &Door{path: outside.Socket(e.Database), look: look}
 }
 
-// look 在主线上看开着的工作台。只能看，不能改。
-func look(root *session.Root) func(outside.Ask) (outside.Reply, bool) {
-	return func(q outside.Ask) (r outside.Reply, ok bool) {
+// look 在主线上答一句。要改的直接改，存进磁盘了才说改好。
+func look(root *session.Root) func(context.Context, outside.Ask) (outside.Reply, bool) {
+	return func(ctx context.Context, q outside.Ask) (r outside.Reply, ok bool) {
+		var kept chan error
 		mygo.RunOnMain(func() {
 			now := root.Session.Peek()
-			if now == nil || root.Still.Peek() {
+			// 排队的时候那头可能已经走了，就别再改
+			if now == nil || root.Still.Peek() || ctx.Err() != nil {
 				return
 			}
-			ok = true
-			// 看不成不能连累整个应用。原因写进日志，不告诉外面：里面可能有这台 Mac 上的位置
+			// 做不成不能连累整个应用。原因写进日志，不告诉外面：里面可能有这台 Mac 上的位置
 			defer func() {
 				if e := recover(); e != nil {
 					log.Printf("MCP 出错：%v\n%s", e, debug.Stack())
-					r = outside.Reply{Body: "工作台出错了，这次没有看成"}
+					ok, r = true, outside.Reply{Body: "工作台出错了，这次没有做成"}
 				}
 			}()
-			body, err := assistant.Look(now.Bench.Peek(), q.Tool, q.Args, root.Now())
-			if err != nil {
+			var body string
+			var err error
+			if body, ok, err = now.Outside(assistant.Caller{ID: q.From, Name: q.Name}, q.Tool, q.Args); err != nil {
 				r = outside.Reply{Body: err.Error()}
 				return
 			}
 			r = outside.Reply{OK: true, Body: body}
+			if q.Tool == "change" {
+				kept = make(chan error, 1)
+				now.Kept(func(err error) { kept <- err })
+			}
 		})
+		if kept == nil {
+			return r, ok
+		}
+		select {
+		case err := <-kept:
+			if err != nil {
+				r = outside.Reply{Body: err.Error()}
+			}
+		case <-ctx.Done():
+			r = outside.Reply{Body: "改了，但还不知道存上没有。不要再改一遍，请用户看一眼应用"}
+		}
 		return r, ok
 	}
 }
@@ -98,14 +115,14 @@ func (d *Door) close() {
 func (d *Door) pass(ctx context.Context, q outside.Ask) outside.Reply {
 	again := time.NewTicker(time.Second)
 	defer again.Stop()
-	for {
-		if r, ok := d.look(q); ok {
+	for ctx.Err() == nil {
+		if r, ok := d.look(ctx, q); ok {
 			return r
 		}
 		select {
 		case <-again.C:
 		case <-ctx.Done():
-			return outside.Reply{Body: "工作台没有回答，请用户看一眼它是不是正常开着"}
 		}
 	}
+	return outside.Reply{Body: "工作台没有回答，请用户看一眼它是不是正常开着"}
 }

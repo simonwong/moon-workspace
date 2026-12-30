@@ -14,7 +14,7 @@ import (
 	"moon-workspace/internal/domain"
 )
 
-// 照 docs/api.md 的“查”：list 列出来，get 看全文。现在给 MCP 用。
+// 照 docs/api.md 的“查”：list 列出来，get 看全文。给 MCP 用，改的那半在 alter.go。
 
 var (
 	taskStates    = []string{"open", "candidate", "waiting", "proposed", "done", "dropped"}
@@ -23,10 +23,14 @@ var (
 
 const listMost = 50
 
-// Looks 是外面的 AI 能怎么看，照它问 Look。Schema 是参数的说明，JSON Schema。
-var Looks = []struct{ Name, Title, What, Schema string }{
-	{"list", "列出", "列出空间、领域、项目、任务或记忆，能筛选。最多 50 件，按该先做的先后。长的说明不在里面，用 get 看", listSchema},
-	{"get", "看全文", "按编号看全文，一次最多 10 个", getSchema},
+// Tools 是外面的 AI 能用的，照它问 Assistant.Outside。Schema 是参数的说明，JSON Schema。Writes 是会改东西的。
+var Tools = []struct {
+	Name, Title, What, Schema string
+	Writes                    bool
+}{
+	{"list", "列出", "列出空间、领域、项目、任务或记忆，能筛选。最多 50 件，按该先做的先后。长的说明不在里面，用 get 看", listSchema, false},
+	{"get", "看全文", "按编号看全文，一次最多 10 个", getSchema, false},
+	{"change", "修改", "新建、修改、删除空间、领域、项目、任务和记忆，一次能改好几处。没写的栏不动，写 null 是清空。马上生效，用户能在应用里撤销。危险操作先说给用户听，他同意了再做：delete 开头的，结束还有没做完任务的项目，换掉已经写了的说明、背景、链接、状态说明", alterSchema, true},
 }
 
 const listSchema = `{
@@ -48,7 +52,7 @@ const getSchema = `{
   "additionalProperties": false,
   "required": ["ids"],
   "properties": {
-    "ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 10, "description": "list 给的编号，如 x5"}
+    "ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 10, "description": "list 给的编号，如 x5。看某类项目的某个状态是什么意思，写 app.build 这样"}
   }
 }`
 
@@ -81,7 +85,7 @@ type (
 	}
 	link struct {
 		URL  string `json:"url"`
-		Name string `json:"name"`
+		Name string `json:"name,omitempty"`
 	}
 	projectSeen struct {
 		mark
@@ -294,7 +298,7 @@ func full(wb *domain.Bench, id string) any {
 		x := projectShort(p)
 		x.Type, x.Goal, x.StopWhen, x.Memo = "project", p.Goal, p.Stop, p.Memo
 		for _, l := range p.Links {
-			x.Links = append(x.Links, link{l.URL, l.Label()})
+			x.Links = append(x.Links, link{l.URL, l.Name})
 		}
 		return x
 	}
@@ -311,6 +315,13 @@ func full(wb *domain.Bench, id string) any {
 	}
 	if m := wb.Memories.Get(id); m != nil {
 		return otherSeen{mark: mark{"memory", id}, Text: m.Text, SpaceID: m.SpaceID}
+	}
+	if kind, state, ok := strings.Cut(id, "."); ok {
+		for _, s := range domain.States[domain.Kind(kind)] {
+			if string(s.ID) == state {
+				return otherSeen{mark: mark{"state_note", id}, Text: wb.MeansOf(domain.Kind(kind), s)}
+			}
+		}
 	}
 	return otherSeen{ID: id, Why: "没有这个编号"}
 }

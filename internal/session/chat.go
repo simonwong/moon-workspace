@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"slices"
 
 	"moon-workspace/internal/assistant"
@@ -8,7 +9,7 @@ import (
 	"moon-workspace/internal/gemini"
 )
 
-// 对话面板：开关、草稿、小猫的样子、最后一句底下的按钮。
+// 对话面板：开关、草稿、小猫的样子、一句底下的按钮。
 
 // OpenChat 开、关对话面板。
 func (s *Session) OpenChat(on bool) {
@@ -33,6 +34,36 @@ func (s *Session) OpenChat(on bool) {
 	if mood == MoodDream {
 		s.Back.Set(true)
 	}
+}
+
+// Outside 答外面的 AI 经 MCP 问的一句，见 assistant.Outside。改了的，还要等 Kept。
+func (s *Session) Outside(from assistant.Caller, tool, args string) (body string, ok bool, err error) {
+	if t := s.Trouble.Peek(); t != nil && tool == "change" {
+		return "", true, errors.New(unkept(t) + "。这次没有改")
+	}
+	return s.ai.Outside(from, tool, args)
+}
+
+// Kept 等刚改的存进磁盘，再告诉 done。没存上时 err 说给外面的 AI 听。
+func (s *Session) Kept(done func(err error)) {
+	s.keep.settled(func(err error) {
+		t := s.Trouble.Peek()
+		switch {
+		case err == nil:
+		case t != nil && t.Stale:
+			err = errors.New(unkept(t) + "。这次改的不算数")
+		default:
+			err = errors.New("改了，但还没存进磁盘，应用会接着存。不要再改一遍，请用户看一眼应用")
+		}
+		done(err)
+	})
+}
+
+func unkept(t *Trouble) string {
+	if t.Stale {
+		return "数据在别处改过了，请用户先在应用里点“重新载入”"
+	}
+	return "应用里有改动还没存上，请用户先看一眼应用"
 }
 
 // ShowSheet 看上下文。
@@ -132,9 +163,9 @@ func (s *Session) Placeholder() string {
 	return "说说进展，或者刚想到的事"
 }
 
-// Offer 是最后一句底下能做的事。
+// Offer 是一句底下能做的事。
 type Offer struct {
-	// Entry 是最后那句
+	// Entry 是哪句
 	Entry *domain.Entry
 	// Why 是没答完的原因
 	Why string
@@ -144,19 +175,33 @@ type Offer struct {
 	Notice *Notice
 }
 
-// Offer 说最后一句底下该放哪几个按钮。
-func (s *Session) Offer() Offer {
-	wb, ai, last := s.Bench.Get(), s.AI(), s.Last.Get()
-	thread := wb.ThreadOf(s.Space().ID)
-	if len(thread) == 0 {
-		return Offer{}
+// Offers 说哪几句底下该放按钮：你最后说的那句，和它后面外面的 AI 改的。
+func (s *Session) Offers() (out []Offer) {
+	thread := s.Bench.Get().ThreadOf(s.Space().ID)
+	for i, e := range slices.Backward(thread) {
+		if e.By == "" {
+			return append(out, s.offer(e))
+		}
+		if i == len(thread)-1 {
+			out = append(out, Offer{Entry: e, Undo: s.undoes(e) && e.ID == s.asked.Get()})
+		}
 	}
-	latest := thread[len(thread)-1]
+	return out
+}
+
+// undoes 说撤销上一步，撤的是不是它改的
+func (s *Session) undoes(e *domain.Entry) bool {
+	all := s.Bench.Get().Changes
+	return e.Tell != "" && len(all) > 0 && slices.Contains(all[len(all)-1].Entries, e.ID)
+}
+
+func (s *Session) offer(latest *domain.Entry) Offer {
+	ai, last := s.AI(), s.Last.Get()
 	var talk *assistant.Talk
 	if ai.Live != nil && ai.Live.ID == latest.ID {
 		talk = &ai.Live.Talk
 	}
-	undo := latest.Tell != "" && len(wb.Changes) > 0 && slices.Contains(wb.Changes[len(wb.Changes)-1].Entries, latest.ID)
+	undo := s.undoes(latest)
 	// 没答上或没答完，都可以重来。已经改了的不会再改一遍，也还能撤销
 	why, cut := latest.Cut, latest.Cut != ""
 	if talk != nil {

@@ -509,7 +509,7 @@ var clients = []client{
 	}},
 }
 
-// mcpPart 让 Claude Code 这些看工作台。配置复制了就能用。
+// mcpPart 让 Claude Code 这些看工作台、改工作台。配置复制了就能用。
 func (v *view) mcpPart() {
 	which, command, copied := ui.NewSignal("claude"), ui.NewSignal(""), ui.NewSignal(false)
 	act := newDoing()
@@ -568,7 +568,9 @@ func (v *view) mcpPart() {
 			}).Style(s.MarginLeft(-12))
 		})
 		setNote(act.why.Get)
-		ui.Text(func() string { return "贴进 " + at().user + "，只能看，不能改。" }).Style(sayLook).
+		ui.Text(func() string {
+			return "贴进 " + at().user + "。它改了什么，对话里都会写，能撤销。"
+		}).Style(sayLook).
 			Tooltip(func() string { return "只给一个项目用，就贴进它的 " + at().project })
 	})
 }

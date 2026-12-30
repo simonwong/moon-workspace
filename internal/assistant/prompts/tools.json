@@ -30,6 +30,7 @@
                 "reopen",
                 "move_space",
                 "lead",
+                "delete",
                 "add_area",
                 "rename_area",
                 "drop_area",
@@ -158,7 +159,7 @@
               "type": "string"
             },
             "clear": {
-              "description": "edit_project、edit_task、set_background：用户要去掉、清空哪几栏",
+              "description": "edit_project、edit_task、set_background：用户要去掉、清空哪几栏。first 是不再先做这件任务",
               "type": "array",
               "items": {
                 "type": "string",
@@ -169,6 +170,7 @@
                   "memo",
                   "done",
                   "then",
+                  "first",
                   "background"
                 ]
               }
@@ -251,6 +253,7 @@
                       "reopen",
                       "move_space",
                       "lead",
+                      "delete",
                       "add_area",
                       "rename_area",
                       "drop_area",
@@ -379,7 +382,7 @@
                     "type": "string"
                   },
                   "clear": {
-                    "description": "edit_project、edit_task、set_background：用户要去掉、清空哪几栏",
+                    "description": "edit_project、edit_task、set_background：用户要去掉、清空哪几栏。first 是不再先做这件任务",
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -390,6 +393,7 @@
                         "memo",
                         "done",
                         "then",
+                        "first",
                         "background"
                       ]
                     }

@@ -261,7 +261,10 @@ func (s *Session) Beat() { s.Pulse.Update(func(n int) int { return n + 1 }) }
 func (s *Session) Retry() { s.keep.push() }
 
 // Reload 重新读一遍数据。
-func (s *Session) Reload() { s.root.Start(false) }
+func (s *Session) Reload() {
+	s.root.Still.Set(true)
+	s.root.Start(false)
+}
 
 // still 说正在换数据，什么都先不收。
 func (s *Session) still() bool { return s.root.Still.Peek() }
@@ -281,6 +284,10 @@ func (s *Session) settled(l assistant.Live) {
 	s.asked.Set(l.ID)
 	if !s.Chat.Peek() || s.Space().ID != l.SpaceID {
 		s.news.Set(l.SpaceID)
+	}
+	// 外面的 AI 改的，它在那边已经说过了
+	if e := s.Bench.Peek().Entry(l.ID); e != nil && e.By != "" {
+		return
 	}
 	// 窗口收着的时候，用系统通知说一声；等确认的，窗口开着但人不在也说
 	asking := l.Talk.State == assistant.Asking

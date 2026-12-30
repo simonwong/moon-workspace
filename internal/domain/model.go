@@ -166,6 +166,8 @@ type Entry struct {
 	Cut string `json:"cut,omitempty"`
 	// About 是说这句时正看着哪个项目或任务，重试时还按它
 	About string `json:"about,omitempty"`
+	// By 是外面哪个 AI 经 MCP 来改的，这时 Text 不是你说的话
+	By string `json:"by,omitempty"`
 }
 
 // Memory 是以后聊天一直用得上的一句话。各空间记各自的。

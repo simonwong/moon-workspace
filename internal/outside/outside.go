@@ -1,7 +1,7 @@
-// Package outside 让别的 AI（Claude Code、agy、Codex）经 MCP 看工作台。
+// Package outside 让别的 AI（Claude Code、agy、Codex）经 MCP 看工作台、改工作台。
 //
 // 它们各自启动一个本应用的进程（带参数 mcp，见 Serve），那个进程不碰数据库，
-// 只把问题经本机的 socket 转给开着的应用（见 Listen）。能看什么、怎么答，都由 internal/assistant 定，和界面同一套规则。
+// 只把问题经本机的 socket 转给开着的应用（见 Listen）。能做什么、怎么答，都由 internal/assistant 定，和界面同一套规则。
 package outside
 
 import (
@@ -19,18 +19,21 @@ import (
 // Arg 是启动参数：带着它打开的，就是 MCP 服务，没有窗口。
 const Arg = "mcp"
 
-// maxAsk 是一个问题最长多少，正常的只有几十个字。
-const maxAsk = 64 << 10
+// maxAsk 是一个问题最长多少。看的只有几十个字，一次改几十处、写几篇说明的会长一些。
+const maxAsk = 512 << 10
 
 // wait 是等应用回答的时间。
 const wait = 15 * time.Second
 
 // Ask 是外面问的一句。
 type Ask struct {
-	// Tool 是 list 或 get
+	// Tool 是哪个工具，见 assistant.Tools
 	Tool string `json:"tool"`
 	// Args 是参数，JSON
 	Args string `json:"args"`
+	// From 是哪个 AI 在问，每次启动各不相同；Name 是它报的名字
+	From string `json:"from,omitempty"`
+	Name string `json:"name,omitempty"`
 }
 
 // Reply 是应用的回答。

@@ -113,7 +113,11 @@ func (v *view) entries(all []*domain.Entry) ui.Element {
 					}
 					ui.Text(monthDay(day)).Style(faint, nums)
 				})
-				ui.Text(e.Text).Style(fill)
+				text := e.Text
+				if e.By != "" {
+					text = e.By + " 记的：" + text
+				}
+				ui.Text(text).Style(fill)
 			})
 		}
 	})

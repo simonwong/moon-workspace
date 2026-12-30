@@ -295,15 +295,17 @@ func (v *view) taskAnswers(t func() *domain.Task, home func() *domain.Project, f
 			v.saidButton(said)
 		})
 		menu := func() []choice { return v.taskMenu(t(), home()) }
-		ui.Show(func() bool { return domain.IsLive(t()) && len(menu()) > 0 }, func() {
-			open := ui.NewSignal(false)
-			v.menu(func(m *ui.MenuParts) { v.moreButton(m, func() string { return "更多操作" }, open) }, open, menuLook{up: true}, func() []choice { return ui.Untrack(menu) })
-		})
+		open := ui.NewSignal(false)
+		v.menu(func(m *ui.MenuParts) { v.moreButton(m, func() string { return "更多操作" }, open) }, open, menuLook{up: true}, func() []choice { return ui.Untrack(menu) })
 	}).Style(s.MarginTop(0))
 }
 
 func (v *view) taskMenu(t *domain.Task, p *domain.Project) []choice {
 	wb := v.s.Bench.Get()
+	remove := choice{label: "删除", icon: icTrash, risk: true, do: func() { v.s.Run(domain.Op{Do: "delete-task", ID: t.ID}) }}
+	if !domain.IsLive(t) {
+		return []choice{remove}
+	}
 	var out []choice
 	add := func(label string, icon *ui.SVG, op domain.Op) {
 		op.ID = t.ID
@@ -334,12 +336,12 @@ func (v *view) taskMenu(t *domain.Task, p *domain.Project) []choice {
 	}
 	if p != nil {
 		add("改为独立任务", icTakeOut, domain.Op{Do: "assign"})
-		return out
+		return append(out, remove)
 	}
 	for _, sp := range wb.SpaceList() {
 		if sp.ID != t.SpaceID {
 			add("移到"+sp.Name+"空间", icPutIn, domain.Op{Do: "move-space", SpaceID: sp.ID})
 		}
 	}
-	return out
+	return append(out, remove)
 }

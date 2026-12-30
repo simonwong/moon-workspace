@@ -17,6 +17,8 @@ type Patch struct {
 	Owner    *string
 	When     **When
 	Then     *string
+	// First 只用来去掉，要先做哪件用 lead
+	First *string
 }
 
 // UnmarshalJSON 里写了 null 的是去掉。
@@ -54,6 +56,8 @@ func (p *Patch) UnmarshalJSON(data []byte) error {
 			err = into(&p.When, v)
 		case "then":
 			err = into(&p.Then, v)
+		case "first":
+			err = into(&p.First, v)
 		}
 		if err != nil {
 			return err
@@ -76,6 +80,7 @@ type OpWait struct {
 //	set-background      ID，Background（空的就是不要了）
 //	space-up、remove-space  ID
 //	merge-space         ID，Into
+//	delete-project、delete-task  ID（不留记录。项目连同它的任务）
 //	area                SpaceID，Name，ProjectID（顺手放进去的项目）
 //	rename-area         ID，Name
 //	drop-area           ID
@@ -151,6 +156,7 @@ func (p Patch) MarshalJSON() ([]byte, error) {
 	str("done", p.Done)
 	str("owner", p.Owner)
 	str("then", p.Then)
+	str("first", p.First)
 	if p.Links != nil {
 		m["links"] = *p.Links
 	}

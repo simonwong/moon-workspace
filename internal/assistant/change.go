@@ -51,12 +51,12 @@ var (
 	doable = []string{
 		"add_task", "edit_task", "finish", "start", "decline", "defer", "drop_task", "wait", "arrived", "assign",
 		"add_project", "edit_project", "add_link", "drop_link", "add_memo", "set_state", "keep", "reopen",
-		"move_space", "lead", "add_area", "rename_area", "drop_area", "note",
+		"move_space", "lead", "delete", "add_area", "rename_area", "drop_area", "note",
 		"remember", "edit_memory", "forget",
 		"set_background", "note_state", "add_space", "rename_space", "space_up", "merge_space", "remove_space",
 		"rearrange", "undo",
 	}
-	clearable = []string{"goal", "stop", "area", "memo", "done", "then", "background"}
+	clearable = []string{"goal", "stop", "area", "memo", "done", "then", "first", "background"}
 	aDay      = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 )
 
@@ -112,15 +112,15 @@ func (c *Change) clears(what string) bool { return slices.Contains(c.Clear, what
 var covers = map[string]string{
 	"task": "add_task", "edit-task": "edit_task", "finish": "finish", "accept": "start", "decline": "decline", "defer": "defer", "drop-task": "drop_task", "wait": "wait", "arrived": "arrived", "assign": "assign",
 	"project": "add_project", "edit-project": "edit_project", "set-state": "set_state", "keep": "keep", "reopen": "reopen",
-	"move-space": "move_space", "lead": "lead", "area": "add_area", "rename-area": "rename_area", "drop-area": "drop_area", "note": "note",
+	"move-space": "move_space", "lead": "lead", "delete-task": "delete", "delete-project": "delete", "area": "add_area", "rename-area": "rename_area", "drop-area": "drop_area", "note": "note",
 	"remember": "remember", "edit-memory": "edit_memory", "forget": "forget",
 	"set-background": "set_background", "note-state": "note_state", "space": "add_space", "rename-space": "rename_space", "space-up": "space_up", "merge-space": "merge_space", "remove-space": "remove_space",
 	"undo": "undo",
 }
 
-// IsBig 是一下子动整个空间的，和结束项目时会连带放弃任务的：只有一处也先给你看。
+// IsBig 是一下子动整个空间的、删了不留记录的，和结束项目时会连带放弃任务的：只有一处也先给你看。
 func IsBig(wb *domain.Bench, spaceID string, c Change) bool {
-	if c.Do == "merge_space" || c.Do == "remove_space" {
+	if c.Do == "merge_space" || c.Do == "remove_space" || c.Do == "delete" {
 		return true
 	}
 	if c.Do != "set_state" || wb.Spaces.Get(spaceID) == nil {
@@ -310,10 +310,12 @@ func (f finder) either(ref string) (id, name string, err error) {
 	if err := need(ref, "id"); err != nil {
 		return "", "", err
 	}
-	if p := f.findProject(ref); p != nil {
+	// 两边都先认编号：任务的编号可能正好是哪个项目的名字
+	p, t := f.findProject(ref), f.findTask(ref)
+	if p != nil && (p.ID == bare(ref) || t == nil || t.ID != bare(ref)) {
 		return p.ID, p.Name, nil
 	}
-	if t := f.findTask(ref); t != nil {
+	if t != nil {
 		return t.ID, t.Say, nil
 	}
 	return "", "", missing(ref)
@@ -323,14 +325,20 @@ func (f finder) memory(ref string) (*domain.Memory, error) {
 		return nil, err
 	}
 	at := bare(ref)
+	if m := f.wb.Memories.Get(at); m != nil && m.SpaceID == f.spaceID {
+		return m, nil
+	}
 	for _, m := range f.wb.MemoriesOf(f.spaceID) {
-		if m.ID == at || squash(m.Text) == squash(at) {
+		if squash(m.Text) == squash(at) {
 			return m, nil
 		}
 	}
 	return nil, missing(ref)
 }
 func (f finder) area(name string) (*domain.Area, error) {
+	if a := f.wb.Areas.Get(bare(name)); a != nil && a.SpaceID == f.spaceID {
+		return a, nil
+	}
 	for _, a := range f.wb.Areas.All() {
 		if a.SpaceID == f.spaceID && squash(a.Name) == squash(name) {
 			return a, nil
@@ -428,7 +436,7 @@ func read(wb *domain.Bench, spaceID string, c Change, seen Seen, now time.Time) 
 		return r.addProject()
 	case "edit_project", "add_link", "drop_link", "add_memo", "set_state":
 		return r.onProject()
-	case "move_space", "lead", "note":
+	case "move_space", "lead", "note", "delete":
 		return r.onEither()
 	case "add_area", "rename_area", "drop_area":
 		return r.onArea()
@@ -568,6 +576,9 @@ func (r reader) editTask(t *domain.Task) (domain.Op, string, error) {
 		patch.Then = new("")
 	}
 	pr := level(c.Priority)
+	if c.clears("first") {
+		patch.First = new("")
+	}
 	if c.Priority != "" {
 		patch.Priority = &pr
 	}
@@ -590,7 +601,7 @@ func (r reader) editTask(t *domain.Task) (domain.Op, string, error) {
 	} else if c.clears("then") {
 		parts = append(parts, "去掉做完以后")
 	}
-	parts = append(parts, when(c.Done == "" && c.clears("done"), "去掉完成标准"), when(c.Owner != "", "执行者改为"+who[c.Owner]))
+	parts = append(parts, when(c.Done == "" && c.clears("done"), "去掉完成标准"), when(c.clears("first"), "不再先做"), when(c.Owner != "", "执行者改为"+who[c.Owner]))
 	return domain.Op{Do: "edit-task", ID: t.ID, Patch: &patch}, "任务「" + t.Say + "」：" + join("，", parts...), nil
 }
 
@@ -679,7 +690,7 @@ func (r reader) editProject(p *domain.Project) (domain.Op, string, error) {
 		if err != nil {
 			return bad(err)
 		}
-		patch.AreaID = &a.ID
+		patch.AreaID, c.Area = &a.ID, a.Name
 	}
 	for what, to := range map[string]**string{"goal": &patch.Goal, "stop": &patch.Stop, "area": &patch.AreaID, "memo": &patch.Memo} {
 		if *to == nil && c.clears(what) {
@@ -762,6 +773,13 @@ func (r reader) onEither() (domain.Op, string, error) {
 	case "lead":
 		id, name, err := r.either(c.ID)
 		return domain.Op{Do: "lead", ID: id, From: c.From, High: level(c.Priority).Weight() > 0}, "先做「" + name + "」", err
+	case "delete":
+		id, name, err := r.either(c.ID)
+		if p := r.wb.Projects.Get(id); p != nil {
+			n := len(r.wb.TasksOf(id))
+			return domain.Op{Do: "delete-project", ID: id}, "删除项目「" + name + "」" + when(n > 0, fmt.Sprintf("，连同 %d 个任务", n)), nil
+		}
+		return domain.Op{Do: "delete-task", ID: id}, "删除任务「" + name + "」", err
 	case "note":
 		id, name, err := r.either(c.ID)
 		return domain.Op{Do: "note", On: id}, "记到「" + name + "」", err
@@ -926,6 +944,8 @@ type Trial struct {
 	Says []string
 	Seen Seen
 	Why  string
+	// IDs 是外面的 AI 自己起的编号，各自对着哪个真的
+	IDs map[string]string
 }
 
 // OK 说做得成。
@@ -984,19 +1004,36 @@ func Try(wb *domain.Bench, spaceID, entryID string, changes []Change, now time.T
 				return no(line + "：" + r.Tell)
 			}
 			ops = append(ops, op)
-			switch m := rest.FindStringSubmatch(r.Tell); {
-			case op.Do == "lead":
-				line = r.Tell
-			case op.Do == "remove-space":
-				line = strings.TrimPrefix(r.Tell, "已")
-			case m != nil:
-				line += "，" + m[1]
-			}
-			says = append(says, line)
+			says = append(says, lineOf(op, line, r.Tell))
 			eyes = eyes.learn(spaceID, cur, r.Bench)
 			cur = r.Bench
 		}
 	}
+	var restart []string
+	if again {
+		restart = []string{spaceID}
+	}
+	t := seal(wb, entryID, ops, says, restart, now)
+	t.Seen = eyes
+	return t
+}
+
+// lineOf 是清单里的一行。做成的和想的不完全一样，照实带上
+func lineOf(op domain.Op, line, tell string) string {
+	switch m := rest.FindStringSubmatch(tell); {
+	case op.Do == "lead":
+		return tell
+	case op.Do == "remove-space":
+		return strings.TrimPrefix(tell, "已")
+	case m != nil:
+		return line + "，" + m[1]
+	}
+	return line
+}
+
+// seal 把试成了的几处合成一步。again 是要重新排今天的那几个空间
+func seal(wb *domain.Bench, entryID string, ops []domain.Op, says, again []string, now time.Time) Trial {
+	stamp, was := domain.Stamp(now), wb.Entry(entryID)
 	// 是 AI 替你改的，就写清楚改了什么，一行一处
 	tell := strings.Join(says, "\n")
 	var all domain.Result
@@ -1017,10 +1054,10 @@ func Try(wb *domain.Bench, spaceID, entryID string, changes []Change, now time.T
 		next.Active = wb.Active
 	}
 	out := &next
-	if again {
-		out = askAgain(out, spaceID, now)
+	for _, id := range again {
+		out = askAgain(out, id, now)
 	}
-	return Trial{Bench: out, Tell: all.Tell, Says: says, Seen: eyes}
+	return Trial{Bench: out, Tell: all.Tell, Says: says}
 }
 
 // whole：新建项目时一起说的目标、说明、网址：先建，再写上去
@@ -1060,8 +1097,14 @@ func undoFor(wb *domain.Bench, spaceID, entryID string, now time.Time, seen Seen
 	if slices.Contains(last.Entries, entryID) {
 		return no("上一步就是这句话改的，请用户点“撤销”")
 	}
-	here := slices.ContainsFunc(wb.Entries, func(e *domain.Entry) bool { return slices.Contains(last.Entries, e.ID) && e.SpaceID == spaceID })
-	if !here && slices.ContainsFunc(last.Before, func(b domain.Before) bool { id := b.SpaceIn(wb); return id != "" && id != spaceID }) {
+	here := slices.ContainsFunc(wb.Entries, func(e *domain.Entry) bool {
+		return slices.Contains(last.Entries, e.ID) && e.SpaceID == spaceID && e.By == ""
+	})
+	// 外面的 AI 一次能改几个空间，记的进展又不在 Before 里，要一条条看
+	far := slices.ContainsFunc(wb.Entries, func(e *domain.Entry) bool {
+		return e.By != "" && slices.Contains(last.Entries, e.ID) && spaceOf(wb, e) != spaceID
+	})
+	if far || !here && slices.ContainsFunc(last.Before, func(b domain.Before) bool { id := b.SpaceIn(wb); return id != "" && id != spaceID }) {
 		return no("上一步改的是别的空间，请用户到那边撤销，或者按 ⌘Z")
 	}
 	r := domain.Apply(wb, domain.Op{Do: "undo"}, domain.Stamp(now))
@@ -1070,6 +1113,17 @@ func undoFor(wb *domain.Bench, spaceID, entryID string, now time.Time, seen Seen
 	}
 	line := strings.TrimPrefix(r.Tell, "已")
 	return Trial{Bench: domain.TellOn(r.Bench, entryID, line), Tell: r.Tell, Says: []string{line}, Seen: seen}
+}
+
+// spaceOf 是这条在哪个空间：记在谁名下就跟着谁
+func spaceOf(wb *domain.Bench, e *domain.Entry) string {
+	if p := wb.Projects.Get(e.On); p != nil {
+		return p.SpaceID
+	}
+	if t := wb.Tasks.Get(e.On); t != nil {
+		return t.SpaceID
+	}
+	return e.SpaceID
 }
 
 // parse 读一次调用的参数。

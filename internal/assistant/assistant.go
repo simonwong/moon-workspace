@@ -119,6 +119,8 @@ type Assistant struct {
 	queue   chan func()
 	resumed bool
 	left    bool
+	// eyes 是外面的几个 AI 各看过哪些全文，见 outside.go
+	eyes []eyes
 	// life 到放手为止：后台问的都跟着它停
 	life context.Context
 	end  context.CancelFunc
@@ -472,6 +474,15 @@ func (a *Assistant) Decide(yes bool) {
 func (a *Assistant) Stop() {
 	if a.talking != nil {
 		a.talking.Stop()
+	}
+}
+
+// Stray：说话的空间没了，那句就停下，清单也不等了。
+func (a *Assistant) Stray() {
+	if a.Live != nil && a.host.Bench().Spaces.Get(a.Live.SpaceID) == nil {
+		a.Stop()
+		a.Live = nil
+		a.host.Changed()
 	}
 }
 

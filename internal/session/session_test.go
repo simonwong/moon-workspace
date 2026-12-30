@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"moon-workspace/internal/assistant"
 	"moon-workspace/internal/domain"
 	"moon-workspace/internal/gemini"
 	"moon-workspace/internal/workbench"
@@ -243,6 +245,53 @@ func TestTrouble(t *testing.T) {
 	}
 }
 
+// 没存上的，不能对外面的 AI 说改好了
+func TestOutsideKept(t *testing.T) {
+	g := start(t, nil)
+	add := func(title string) (err error) {
+		if _, _, err = g.s().Outside(assistant.Caller{ID: "c", Name: "claude-code"}, "change", `{"changes":[{"op":"add_task","title":"`+title+`"}]}`); err != nil {
+			return err
+		}
+		done := false
+		g.s().Kept(func(e error) { err, done = e, true })
+		g.until("说存没存上", func() bool { return done })
+		return err
+	}
+	if err := add("一"); err != nil || g.s().keep.saved != g.wb() {
+		t.Fatal(err)
+	}
+	g.data.set(func(d *drawer) { d.broken = errors.New("磁盘满了") })
+	if err := add("二"); err == nil || !strings.Contains(err.Error(), "还没存进磁盘") {
+		t.Error(err)
+	}
+	if err := add("三"); err == nil || !strings.Contains(err.Error(), "这次没有改") {
+		t.Error(err)
+	}
+	g.data.set(func(d *drawer) { d.broken = nil })
+	g.tt.Advance(again)
+	g.until("存上了", func() bool { return g.s().Trouble.Peek() == nil })
+
+	g.data.set(func(d *drawer) { d.conflict = true })
+	if err := add("四"); err == nil || !strings.Contains(err.Error(), "这次改的不算数") {
+		t.Error(err)
+	}
+	if err := add("五"); err == nil || !strings.Contains(err.Error(), "这次没有改") {
+		t.Error(err)
+	}
+	g.data.set(func(d *drawer) { d.conflict = false })
+	old := g.s()
+	if g.s().Reload(); !g.root.Still.Peek() {
+		t.Error("重新载入时还开着门")
+	}
+	g.until("重新打开", func() bool { return g.s() != old })
+	if g.root.Still.Peek() || g.task("二") == nil {
+		t.Error("重新载入以后不对")
+	}
+	if err := add("六"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestWaiting(t *testing.T) {
 	g := start(t, func(g *stage) { g.data.broken = errors.New("写不了") })
 	if f := g.root.Failure.Peek(); f == nil || f.Why != "写不了" || f.Waiting {
@@ -336,7 +385,7 @@ func TestSay(t *testing.T) {
 	if n := s.Last.Peek(); n == nil || !n.Spoken {
 		t.Errorf("对话里说的，在对话里回：%+v", n)
 	}
-	if o := s.Offer(); o.Notice == nil {
+	if o := s.Offers()[0]; o.Notice == nil {
 		t.Errorf("该能撤销：%+v", o)
 	}
 	s.SetDraft(s.Space().ID, "写了一半")

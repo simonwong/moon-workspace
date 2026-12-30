@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"moon-workspace/internal/assistant"
 	"moon-workspace/internal/domain"
 	"moon-workspace/internal/session"
 )
@@ -257,6 +258,100 @@ func TestTalkAI(t *testing.T) {
 	g.tap("个人")
 	g.tap("对话，等你确认")
 	g.ok("打开对话就到等你确认的那边", g.s().Space().Name == "工作" && g.s().Chat.Peek() && g.has("采纳"))
+	g.clean()
+}
+
+// 外面的 AI 直接改东西，没接 Gemini 也一样；在对话里看得到，能撤销
+func TestOutside(t *testing.T) {
+	g := open(t, setup{})
+	change := func(changes string) {
+		t.Helper()
+		if _, ok, err := g.s().Outside(assistant.Caller{ID: "c1", Name: "claude-code"}, "change", `{"changes":[`+changes+`]}`); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		g.rest()
+	}
+	n := g.s().Bench.Peek().Tasks.Len()
+	change(`{"op":"add_task","title":"给三脚架上油"},{"op":"add_project","name":"流星日历","kind":"app"}`)
+	g.ok("小猫说一声："+g.cat(), g.s().Mood() == session.MoodNews && g.s().Bench.Peek().Tasks.Len() > n)
+	g.tap(g.cat())
+	g.ok("说清是谁改了什么", g.has("claude-code 改了 2 处") && g.has("撤销") && !g.has("采纳"))
+	g.shot("操作-外面的 AI 改了东西")
+	g.tap("撤销")
+	g.ok("一起撤销", g.has("已撤销") && g.s().Bench.Peek().Tasks.Len() == n && !g.has("重试") && !g.has("直接记下"))
+	g.esc()
+
+	// 记的进展，写明是谁记的
+	id := g.find("观星手册")
+	change(`{"op":"add_note","about_id":"` + id + `","text":"目录排好了"}`)
+	g.s().Open(session.Project, id)
+	g.rest()
+	g.tap("看原话")
+	g.ok("写明是谁记的", g.has("claude-code 记的：目录排好了"))
+
+	// 正看着的项目被它删了，回到还在的那页
+	change(`{"op":"delete_project","id":"` + id + `"}`)
+	g.ok("回到首页", g.s().Bench.Peek().Projects.Get(id) == nil && g.page() == session.Home)
+	g.cmd(ui.KeyZ)
+	g.ok("撤得回来", g.s().Bench.Peek().Projects.Get(id) != nil)
+	g.clean()
+}
+
+// 输入框开着、一个字没改时，外面的 AI 改了这一栏，点到别处不能盖回去
+func TestOutsideWhileOpen(t *testing.T) {
+	g := open(t, setup{})
+	id := g.find("观星手册")
+	p := func() *domain.Project { return g.s().Bench.Peek().Projects.Get(id) }
+	who := assistant.Caller{ID: "c1", Name: "claude-code"}
+	g.s().Open(session.Project, id)
+	g.rest()
+	g.tap("目标：" + p().Goal + "，点按修改")
+	if _, _, err := g.s().Outside(who, "change", `{"changes":[{"op":"update_project","id":"`+id+`","goal":"外面写的"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	g.rest()
+	g.enter()
+	g.ok("目标没盖掉："+p().Goal, p().Goal == "外面写的")
+	g.clean()
+}
+
+// 你那句没答上，外面的 AI 又改了东西，两句各有各的按钮
+func TestOutsideAfterFailure(t *testing.T) {
+	g := open(t, setup{ai: true})
+	g.tap(g.cat())
+	g.mind.set(func() { g.mind.wrong = errors.New("网络断了") })
+	g.say("在吗")
+	if _, _, err := g.s().Outside(assistant.Caller{ID: "c1", Name: "claude-code"}, "change", `{"changes":[{"op":"add_task","title":"给三脚架上油"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	g.rest()
+	g.ok("都在", g.has("重试") && g.has("直接记下") && g.has("撤销"))
+	g.shot("操作-没答上又被改了")
+	g.tap("撤销")
+	g.ok("撤的是外面改的", g.has("已撤销") && g.has("重试"))
+	g.clean()
+}
+
+// 删掉眼前的任务、项目，回到还在的那页；能撤销
+func TestDelete(t *testing.T) {
+	g := open(t, setup{})
+	project := g.find("观星手册")
+	g.s().Open(session.Project, project)
+	g.rest()
+	task := g.s().Bench.Peek().TasksOf(project)[0].ID
+	g.s().Open(session.Task, task)
+	g.rest()
+	g.tap("更多操作")
+	g.shot("操作-删除任务")
+	g.tap("删除")
+	g.ok("任务没了，回到项目", g.s().Bench.Peek().Tasks.Get(task) == nil && g.page() == session.Project)
+	g.tap("更多操作")
+	g.shot("操作-删除项目")
+	g.tap("删除")
+	g.ok("项目没了，回到首页："+g.told(), g.s().Bench.Peek().Projects.Get(project) == nil && len(g.s().Bench.Peek().TasksOf(project)) == 0 && g.page() == session.Home)
+	g.cmd(ui.KeyZ)
+	g.cmd(ui.KeyZ)
+	g.ok("撤得回来", g.s().Bench.Peek().Projects.Get(project) != nil && g.s().Bench.Peek().Tasks.Get(task) != nil)
 	g.clean()
 }
 

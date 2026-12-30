@@ -134,6 +134,23 @@ func (e *edit) setState(op Op) Result {
 	return e.ok("「%s」%s进入「%s」%s", p.Name, from, name, also)
 }
 
+// deleteProject 删掉项目和它的全部任务，不留记录
+func (e *edit) deleteProject(op Op) Result {
+	p := e.Projects.Get(op.ID)
+	if p == nil {
+		return e.no("没有这个项目")
+	}
+	tasks := e.TasksOf(p.ID)
+	for _, t := range tasks {
+		put(e, e.Tasks, t.ID, nil)
+	}
+	put(e, e.Projects, p.ID, nil)
+	if len(tasks) > 0 {
+		return e.ok("已删除项目「%s」，连同 %d 个任务", p.Name, len(tasks))
+	}
+	return e.ok("已删除项目「%s」", p.Name)
+}
+
 // moveSpace 把项目连同它的任务，或者一个独立任务，移到另一个空间
 func (e *edit) moveSpace(op Op) Result {
 	to, p, t := e.Spaces.Get(op.SpaceID), e.Projects.Get(op.ID), e.Tasks.Get(op.ID)

@@ -48,7 +48,8 @@ func call(t *testing.T, c *mcp.ClientSession, tool string, args map[string]any) 
 	return r.Content[0].(*mcp.TextContent).Text, r.IsError
 }
 
-func TestToolsOnlyRead(t *testing.T) {
+// 哪个会改东西，要说清楚：那头的 AI 靠它决定要不要先问人
+func TestToolsSayWhetherTheyWrite(t *testing.T) {
 	got, err := client(t, short(t)).ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -56,11 +57,11 @@ func TestToolsOnlyRead(t *testing.T) {
 	names := []string{}
 	for _, x := range got.Tools {
 		names = append(names, x.Name)
-		if x.Annotations == nil || !x.Annotations.ReadOnlyHint {
-			t.Errorf("%s 没有标明只看不改", x.Name)
+		if x.Annotations == nil || x.Annotations.ReadOnlyHint != (x.Name != "change") {
+			t.Errorf("%s 会不会改东西，标错了", x.Name)
 		}
 	}
-	if strings.Join(names, " ") != "get list" {
+	if strings.Join(names, " ") != "change get list" {
 		t.Fatalf("工具是 %v", names)
 	}
 }
@@ -71,7 +72,11 @@ func TestAsksTheOpenApp(t *testing.T) {
 	if text, bad := call(t, c, "list", map[string]any{"type": "task"}); !bad || !strings.Contains(text, "没有打开") {
 		t.Fatalf("应用没开时答的是 %q", text)
 	}
+	who := map[string]bool{}
 	l, err := Listen(path, func(_ context.Context, q Ask) Reply {
+		if who[q.From] = true; q.From == "" || q.Name != "test" {
+			t.Errorf("没说是谁在问：%+v", q)
+		}
 		return Reply{OK: q.Tool == "list", Body: q.Tool + q.Args}
 	})
 	if err != nil {
@@ -85,6 +90,9 @@ func TestAsksTheOpenApp(t *testing.T) {
 	}
 	if text, bad := call(t, c, "get", map[string]any{"ids": []string{"x1"}}); !bad || text != `get{"ids":["x1"]}` {
 		t.Fatalf("答的是 %q", text)
+	}
+	if len(who) != 1 {
+		t.Errorf("同一个 AI 认成了 %d 个", len(who))
 	}
 	if _, err := Listen(path, nil); err == nil {
 		t.Fatal("抢了开着的那个")

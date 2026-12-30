@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -223,8 +224,8 @@ func fadeEnds(top, bottom float32) func(ui.Element, func() float32) {
 
 // ———— 说过的话 ————
 
-// turn 是一句，stamp 是要写上的时间。
-type turn struct{ id, stamp, text string }
+// turn 是一句，stamp 是要写上的时间，by 是外面哪个 AI 来改的。
+type turn struct{ id, stamp, text, by string }
 
 func (v *view) thread(space string, why *ui.Signal[string], focus func()) {
 	turns := ui.NewMemoFunc(func() []turn {
@@ -232,7 +233,7 @@ func (v *view) thread(space string, why *ui.Signal[string], focus func()) {
 		var last time.Time
 		now := v.s.Now.Get()
 		for _, e := range v.s.Bench.Get().ThreadOf(space) {
-			t, at := turn{id: e.ID, text: e.Text}, domain.At(e.At)
+			t, at := turn{id: e.ID, text: e.Text, by: e.By}, domain.At(e.At)
 			if last.IsZero() || at.Sub(last) > gapTime {
 				t.stamp = domain.Clock(e.At, now)
 			}
@@ -249,9 +250,17 @@ func (v *view) thread(space string, why *ui.Signal[string], focus func()) {
 		ui.AfterFrame(func() { tall.Set(list.LayoutBounds().H) })
 		fadeEnds(12, 8)(list, tall.Get)
 		list.Children(func() {
-			ui.For(turns, func(t turn) string { return t.id }, v.turn)
-			// 点完按钮就没了，光标回到输入框，接着说
-			v.chatActions(focus)
+			offers := ui.NewMemoFunc(v.s.Offers, slices.Equal[[]session.Offer])
+			ui.For(turns, func(t turn) string { return t.id }, func(t turn) {
+				v.turn(t, func() session.Offer {
+					for _, o := range offers.Get() {
+						if o.Entry.ID == t.id {
+							return o
+						}
+					}
+					return session.Offer{}
+				}, focus)
+			})
 			ui.Show(func() bool { return why.Get() != "" }, func() { v.aside(icInfo, func() string { return why.Get() }, false) })
 		})
 	})
@@ -265,7 +274,7 @@ func (v *view) aside(svg *ui.SVG, text func() string, done bool) {
 	})
 }
 
-func (v *view) turn(t turn) {
+func (v *view) turn(t turn, offer func() session.Offer, focus func()) {
 	entry := func() *domain.Entry {
 		if e := v.s.Bench.Get().Entry(t.id); e != nil {
 			return e
@@ -283,13 +292,20 @@ func (v *view) turn(t turn) {
 		if t.stamp != "" {
 			ui.Text(t.stamp).Style(s.AlignSelf(s.Center), faint, s.FontSize(textXS), nums)
 		}
-		// 新说的一句从发送键那边弹进来
-		ui.Text(t.text).Style(
-			s.AlignSelf(s.End), s.MaxWidth(s.Percent(85)), s.Padding(8, 12), s.Radius(radiusCard), s.Background(bgSelected), flow,
-			s.When(undone, s.Background(bgHover), faint), s.Origin(1, 1), s.Enter(s.Opacity(0), s.Scale(.96)),
-			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(settleFor, 0)}),
-		)
+		if t.by != "" {
+			// 外面的 AI 来改的，不是你说的话，不装进气泡
+			v.aside(icPencil, func() string { return t.text }, false)
+		} else {
+			// 新说的一句从发送键那边弹进来
+			ui.Text(t.text).Style(
+				s.AlignSelf(s.End), s.MaxWidth(s.Percent(85)), s.Padding(8, 12), s.Radius(radiusCard), s.Background(bgSelected), flow,
+				s.When(undone, s.Background(bgHover), faint), s.Origin(1, 1), s.Enter(s.Opacity(0), s.Scale(.96)),
+				ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: timing(settleFor, 0)}),
+			)
+		}
 		v.response(entry, talk, undone)
+		// 点完按钮就没了，光标回到输入框，接着说
+		v.chatActions(offer, focus)
 	})
 }
 
@@ -376,15 +392,15 @@ func (v *view) thinking() ui.Element {
 	})
 }
 
-// chatActions 是最后一句还能做什么：撤销、改为任务、重试。
-func (v *view) chatActions(focus func()) {
-	ui.DynamicOn(v.s.Offer, func(o session.Offer) {
+// chatActions 是一句底下还能做什么：撤销、改为任务、重试。
+func (v *view) chatActions(offer func() session.Offer, focus func()) {
+	ui.DynamicOn(offer, func(o session.Offer) {
 		if !o.Retry && !o.Take && !o.Fix && !o.Undo && o.Notice == nil {
 			return
 		}
 		do := func(fn func()) func() { return func() { fn(); focus() } }
 		// 和上面那句的文字左对齐
-		ui.Row().Style(s.Shrink(0), s.MarginTop(-8), s.MarginLeft(16)).Children(func() {
+		ui.Row().Style(s.Shrink(0), s.MarginTop(-4), s.MarginLeft(16)).Children(func() {
 			if o.Notice != nil {
 				v.noticeActions(o.Notice, s.Attr{}, focus)
 				return

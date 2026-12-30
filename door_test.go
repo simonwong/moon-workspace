@@ -11,7 +11,7 @@ import (
 	"moon-workspace/internal/outside"
 )
 
-func testDoor(t *testing.T, dir string, look func(outside.Ask) (outside.Reply, bool)) *Door {
+func testDoor(t *testing.T, dir string, look func(context.Context, outside.Ask) (outside.Reply, bool)) *Door {
 	t.Helper()
 	return newDoor(edition.Edition{Database: filepath.Join(dir, "workbench.db")}, look)
 }
@@ -19,7 +19,7 @@ func testDoor(t *testing.T, dir string, look func(outside.Ask) (outside.Reply, b
 // 刚打开、还没读到数据时来问，等到读到了再答；问的人不等了就说一声
 func TestDoorWaitsForTheWorkbench(t *testing.T) {
 	asked := 0
-	d := testDoor(t, t.TempDir(), func(q outside.Ask) (outside.Reply, bool) {
+	d := testDoor(t, t.TempDir(), func(_ context.Context, q outside.Ask) (outside.Reply, bool) {
 		asked++
 		return outside.Reply{OK: true, Body: q.Tool}, asked > 1
 	})
@@ -27,7 +27,7 @@ func TestDoorWaitsForTheWorkbench(t *testing.T) {
 		t.Fatal(r, asked)
 	}
 
-	d.look = func(outside.Ask) (outside.Reply, bool) { return outside.Reply{}, false }
+	d.look = func(context.Context, outside.Ask) (outside.Reply, bool) { return outside.Reply{}, false }
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if r := d.pass(ctx, outside.Ask{}); r.OK || r.Body == "" {

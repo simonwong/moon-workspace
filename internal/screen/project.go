@@ -163,8 +163,9 @@ func (v *view) saidButton(open *ui.Signal[bool]) ui.Element {
 func (v *view) projectHead(p func() *domain.Project, now *ui.Memo[stand], edit func(domain.Patch) string, stopping *ui.Signal[bool]) {
 	menu := func() []choice {
 		p, st, wb := p(), now.Get(), v.s.Bench.Get()
+		remove := choice{label: "删除", icon: icTrash, risk: true, do: func() { v.s.Run(domain.Op{Do: "delete-project", ID: p.ID}) }}
 		if st.ended {
-			return nil
+			return []choice{remove}
 		}
 		var out []choice
 		if st.next != nil && st.ask == nil && wb.Front(st.next.SpaceID, v.s.Now.Get()) != st.next {
@@ -178,7 +179,7 @@ func (v *view) projectHead(p func() *domain.Project, now *ui.Memo[stand], edit f
 		if p.Stop == "" {
 			out = append(out, choice{label: "设定停止条件", icon: icFinish, do: func() { stopping.Set(true) }})
 		}
-		return out
+		return append(out, remove)
 	}
 	// 窗口矮时也小一点
 	hero := func() float32 { return clamp(min(.03125*v.w(), .052*v.h()), 30, 40) }
@@ -193,12 +194,10 @@ func (v *view) projectHead(p func() *domain.Project, now *ui.Memo[stand], edit f
 		}).Style(s.FontSize(hero), s.FontWeight(600), s.FixedLineHeight(func() float32 { return hero() * 1.28 }), s.LetterSpacing(func() float32 { return -.017 * hero() }), s.Balance(true),
 			// 改名时要有地方写，不按原来那几个字的宽
 			s.FocusWithin(s.Grow(1)))
-		ui.Show(func() bool { return len(menu()) > 0 }, func() {
-			open := ui.NewSignal(false)
-			v.menu(func(m *ui.MenuParts) {
-				v.moreButton(m, func() string { return "更多操作" }, open).Style(s.MarginTop(func() float32 { return (hero()*1.28 - control) / 2 }))
-			}, open, menuLook{}, func() []choice { return ui.Untrack(menu) })
-		})
+		open := ui.NewSignal(false)
+		v.menu(func(m *ui.MenuParts) {
+			v.moreButton(m, func() string { return "更多操作" }, open).Style(s.MarginTop(func() float32 { return (hero()*1.28 - control) / 2 }))
+		}, open, menuLook{}, func() []choice { return ui.Untrack(menu) })
 	})
 	v.editable(blank{
 		label: "目标", hint: "写一句目标", value: func() string { return p().Goal }, save: func(t string) { edit(domain.Patch{Goal: &t}) },

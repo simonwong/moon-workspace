@@ -77,7 +77,8 @@ func (v *view) editable(o blank) ui.Element {
 			end := func() { live = false; editing.Set(false) }
 			save := func() {
 				t := folds.ReplaceAllString(domain.Trim(text.Peek()), " ")
-				if t == ui.Untrack(o.value) {
+				// 一个字没改就不存：开着的时候，外面的 AI 可能已经改了这一栏
+				if t == was || t == ui.Untrack(o.value) {
 					end()
 					return
 				}
@@ -386,14 +387,16 @@ func (v *view) spans(all []domain.Span) ui.Element {
 }
 
 func (v *view) memoEdit(label func() string, hint string, limit int, value func() string, keep func(string) string, body s.Attr, done func(keys bool)) {
-	text := ui.NewSignal(ui.Untrack(value))
+	was := ui.Untrack(value)
+	text := ui.NewSignal(was)
 	v.typing(text)
 	live := true
 	end := func(keys bool) { live = false; done(keys) }
 	save := func(keys bool) {
 		t := domain.Trim(text.Peek())
 		// 太长没存上的，写的留着
-		if t != ui.Untrack(value) && keep(t) != "" {
+		// 一个字没改就不存，见 editable
+		if t != domain.Trim(was) && t != ui.Untrack(value) && keep(t) != "" {
 			return
 		}
 		end(keys)

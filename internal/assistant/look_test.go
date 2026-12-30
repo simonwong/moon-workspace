@@ -7,9 +7,9 @@ import (
 )
 
 // 说明里写了能用的，就真的能用；能用的，说明里都写了
-func TestLooksMatchTheirSchema(t *testing.T) {
+func TestToolsMatchTheirSchema(t *testing.T) {
 	d := bench(t)
-	for _, l := range Looks {
+	for _, l := range Tools {
 		var schema struct {
 			Properties map[string]struct {
 				Enum  []string

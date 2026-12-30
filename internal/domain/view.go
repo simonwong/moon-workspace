@@ -26,7 +26,7 @@ func (wb *Bench) SaidIn(spaceID string) []*Entry {
 		if e.SpaceID == "" || cmp.Or(wb.spaceOf(e.On), e.SpaceID) != spaceID {
 			continue
 		}
-		if e.Undone && i+1 < len(wb.Entries) && wb.Entries[i+1].Text == e.Text {
+		if e.Undone && e.By == "" && i+1 < len(wb.Entries) && wb.Entries[i+1].Text == e.Text {
 			continue
 		}
 		out = append(out, e)

@@ -31,6 +31,7 @@ func (s *Session) runOn(from *domain.Bench, op domain.Op, asTask *domain.Op, spo
 	task := s.Task()
 	s.Last.Set(n)
 	s.show(r.Bench)
+	s.ai.Stray()
 	if task == nil || op.Do == "undo" || op.ID != task.ID {
 		return ""
 	}

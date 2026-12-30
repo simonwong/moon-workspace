@@ -112,7 +112,7 @@ func projectLines(wb *domain.Bench, p *domain.Project, now time.Time) string {
 	if words := wb.EntriesOf(p.ID); len(words) > 0 {
 		var said []string
 		for _, e := range words[max(0, len(words)-4):] {
-			said = append(said, domain.DayOf(e.At)+"「"+clip(e.Text)+"」")
+			said = append(said, domain.DayOf(e.At)+when(e.By != "", "（"+e.By+" 记的）")+"「"+clip(e.Text)+"」")
 		}
 		out = append(out, "  最近的原话 "+strings.Join(said, " "))
 	}
@@ -318,7 +318,8 @@ func saidAs(e *domain.Entry, now time.Time, n int) [2]Said {
 	return [2]Said{{false, SaidOn(e, now) + trim(e.Text, n)}, {true, back}}
 }
 
-// since 是摘要之后说过的，到 before 为止。改过什么也算说过
+// since 是摘要之后说过的，到 before 为止。改过什么也算说过。
+// 外面的 AI 来改的不算：那不是你说的，还可能写着别的空间里的事
 func since(wb *domain.Bench, spaceID, before string) []*domain.Entry {
 	at := make(map[string]int, len(wb.Entries))
 	for i, e := range wb.Entries {
@@ -331,7 +332,7 @@ func since(wb *domain.Bench, spaceID, before string) []*domain.Entry {
 	if i, ok := at[before]; ok {
 		to = i
 	}
-	return in(wb.SaidIn(spaceID), func(e *domain.Entry) bool { return at[e.ID] > from && at[e.ID] < to })
+	return in(wb.SaidIn(spaceID), func(e *domain.Entry) bool { return e.By == "" && at[e.ID] > from && at[e.ID] < to })
 }
 
 // History 是跟着这句一起发的对话。一直没压成摘要时，只带最近的，不超过 most。
