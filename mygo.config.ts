@@ -15,7 +15,7 @@ export default defineConfig(({ command }) => ({
   version: "0.1.0",
   out: production ? "build/production" : "build/test",
   macos: {
-    ...(production && profile ? { provisioningProfile: profile, entitlements: "signing/keychain.entitlements" } : {}),
+    ...(production && profile ? { provisioningProfile: profile, entitlements: "build/keychain.entitlements" } : {}),
     infoPlist: {
       // 应用只有中文：系统加进菜单的“听写”“表情”这些也跟着用中文
       CFBundleDevelopmentRegion: "zh-Hans",

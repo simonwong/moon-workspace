@@ -27,6 +27,10 @@ elif [[ -f $profile ]]; then
     exit 1
   fi
   export MOON_PROFILE=$profile
+  # 钥匙串分组前面要带团队编号，从描述文件里读
+  team=$(security cms -D -i $profile | plutil -extract TeamIdentifier.0 raw -)
+  mkdir -p build
+  sed "s/\$(AppIdentifierPrefix)/$team./" signing/keychain.entitlements > build/keychain.entitlements
 else
   echo "没有描述文件：密钥只存在这台 Mac。要同步就先运行 scripts/profile.sh。"
 fi

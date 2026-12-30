@@ -10,5 +10,5 @@ A8 = {isa = PBXBuildFile; fileRef = A4; };
 A2 = {isa = XCConfigurationList; buildConfigurations = (A9); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
 A9 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; }; };
 A6 = {isa = XCConfigurationList; buildConfigurations = (AB); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
-AB = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Profile; PRODUCT_BUNDLE_IDENTIFIER = app.moonunder.workspace; DEVELOPMENT_TEAM = YOURTEAMID; CODE_SIGN_STYLE = Automatic; CODE_SIGN_IDENTITY = "Apple Development"; CODE_SIGN_ENTITLEMENTS = keychain.entitlements; GENERATE_INFOPLIST_FILE = YES; SWIFT_VERSION = 5.0; }; };
+AB = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Profile; PRODUCT_BUNDLE_IDENTIFIER = app.moonunder.workspace; CODE_SIGN_STYLE = Automatic; CODE_SIGN_IDENTITY = "Apple Development"; CODE_SIGN_ENTITLEMENTS = keychain.entitlements; GENERATE_INFOPLIST_FILE = YES; SWIFT_VERSION = 5.0; }; };
 }; rootObject = A1; }
