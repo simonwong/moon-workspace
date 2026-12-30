@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/plugins/automation"
+	"github.com/egoist/mygo/plugins/updater"
 	"moon-workspace/internal/edition"
 	"moon-workspace/internal/gemini"
 )
@@ -19,6 +20,12 @@ func init() {
 	mem := &inMemory{}
 	keys = func(edition.Edition) gemini.Keys { return mem }
 	google = os.Getenv("WORKBENCH_GEMINI")
+	// 演练更新：还没转正的版本也算，装好就退出，见 scripts/rehearse.sh
+	if os.Getenv("WORKBENCH_RENEW") != "" {
+		renews = true
+		mygo.Updater.SetPrereleases(true)
+		mygo.App.WhenReady(func() { updater.OnInstalled(func() { go mygo.App.Quit() }) })
+	}
 	if os.Getenv("WORKBENCH_SHOW") == "" {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 		open = quietly

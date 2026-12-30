@@ -1,6 +1,6 @@
 # 第三方内容
 
-这个仓库里有几处是别人写的，各自按原来的许可证使用。Go 和 node 的依赖不在仓库里，见 go.mod 和 package.json。
+这个仓库里有几处是别人写的，各自按原来的许可证使用。Go 和 node 的依赖不在仓库里，见 go.mod 和 package.json。发布的应用里有一份 `THIRD_PARTY_LICENSES.txt`，连同 Go 依赖的许可证一起写着。
 
 | 内容 | 来自 | 许可证 |
 | --- | --- | --- |

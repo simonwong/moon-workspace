@@ -2,7 +2,7 @@
 
 同一份代码打出两个应用，生产版 `Moon Workspace` 和测试版 `Moon Workspace Test`。两个可以装在同一台 Mac 上同时开着。标识、数据文件夹和密钥各用各的，互相读不到。
 
-区分靠编译标签 `moon_production`，只有 `bun run install:mac` 会加。没加的都是测试版，包括开发窗口和直接 `mygo build` 出来的包。忘了加标签，最多多出一个测试版，不会写坏真数据。
+区分靠编译标签 `moon_production`，只有 `bun run install:mac` 和 `bun run release` 会加。没加的都是测试版，包括开发窗口和直接 `mygo build` 出来的包。忘了加标签，最多多出一个测试版，不会写坏真数据。
 
 没有用环境变量或设置项切换。它们在运行时能变，同一个包会有时碰真数据，有时不碰。
 

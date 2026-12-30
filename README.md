@@ -8,7 +8,7 @@
 
 一个人用的 Mac 工作台。你说一句话，它记下来，排好先后，到时候回来问你结果。
 
-[它做什么](#它做什么) · [快速开始](#快速开始) · [数据和隐私](#数据和隐私) · [文档](#文档)
+[下载](https://github.com/simonwong/moon-workspace/releases/latest) · [它做什么](#它做什么) · [开始用](#开始用) · [数据和隐私](#数据和隐私) · [文档](#文档)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.webp">
@@ -62,28 +62,17 @@
 - **iCloud 同步。** 几台 Mac 用同一份数据。两台都改过时会问你留哪一份，另一份存进备份。
 - **不接 AI 也能用。** 常见的说法由本机规则听懂，先后也由规则排。
 
-## 快速开始
+## 开始用
 
-要有 macOS 13 或更新的版本、[Go](https://go.dev/dl/) 1.27 和 [Bun](https://bun.sh)。
+要有 macOS 13 或更新的版本，Apple 芯片和 Intel 芯片都行。
 
-```sh
-bun install
-bun run install:test
-```
+1. 在[最新版本](https://github.com/simonwong/moon-workspace/releases/latest)那页下载 `.dmg`，打开后把 Moon Workspace 拖进“应用程序”。
+2. 第一次打开，里面是编好的示例，和上面图里的一样，可以随便改。
+3. 打开“设置”，粘贴 [Gemini API 密钥](https://aistudio.google.com/apikey)。不接也能用。
+4. 在“设置”里填上怎么称呼你。空着就用这台 Mac 的账户名。
+5. 按 <kbd>⌘</kbd> <kbd>N</kbd>，说说你手上有什么事。
 
-第二条命令会打包一个测试版，装进“应用程序”。它里面是编好的示例，和上面图里的一样，可以随便改。测试版的数据和生产版分开。
-
-想正式用，就装生产版：
-
-```sh
-bun run install:mac
-```
-
-然后：
-
-1. 打开“设置”，粘贴 [Gemini API 密钥](https://aistudio.google.com/apikey)。不接也能用。
-2. 在“设置”里填上怎么称呼你。空着就用这台 Mac 的账户名。
-3. 按 <kbd>⌘</kbd> <kbd>N</kbd>，说说你手上有什么事。
+有新版本时，它会开一个窗口写着改了什么，点“安装更新”就行。想马上看有没有新的，点菜单里的“检查更新…”。
 
 | 快捷键 | 做什么 |
 | --- | --- |
@@ -99,14 +88,18 @@ bun run install:mac
 - 接了 MCP 以后，那个 AI 看到的内容会发给它背后的公司。
 - 你的称呼只存在这台 Mac，不发给 AI，也不同步。
 - 每天自动备份一份，留 30 份，在设置里恢复。
+- 每天去 GitHub 查一次有没有新版本，不带任何你的内容。在设置里能关。
 
 ## 开发
 
-全用 Go 写，界面用 [MyGo](https://mygo.run) 的 `mygo/ui` 画，没有网页。
+全用 Go 写，界面用 [MyGo](https://mygo.run) 的 `mygo/ui` 画，没有网页。要有 [Go](https://go.dev/dl/) 1.27 和 [Bun](https://bun.sh)，先跑一次 `bun install`。
 
 | 要做什么 | 命令 |
 | --- | --- |
 | 边改边看，数据和装好的应用分开 | `bun run dev` |
+| 自己打包测试版，装进“应用程序”，数据和生产版分开 | `bun run install:test` |
+| 自己打包生产版，装进“应用程序” | `bun run install:mac` |
+| 发布新版本，见[怎么发布](docs/release.md) | `bun run release` |
 | 全部检查，在后台跑，不弹窗 | `bun run check` |
 | 重画这页的图，用编的数据 | `scripts/pictures.sh` |
 
@@ -125,6 +118,7 @@ bun run install:mac
 - [项目和任务的规则](docs/two-layer.md)。
 - [界面怎么设计](docs/design-system.md)，代码里从哪改。
 - [给 AI 用的接口](docs/api.md)，外面的 AI 怎么看工作台里的内容。
+- [怎么发布新版本](docs/release.md)，签名、公证和更新是怎么做的。
 - [技术决定](docs/adr)，不容易回头的那些，和当时的原因。
 
 ## 许可证

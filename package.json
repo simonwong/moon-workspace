@@ -1,5 +1,6 @@
 {
   "name": "moon-workspace",
+  "version": "0.1.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -8,6 +9,7 @@
     "build": "mygo build",
     "install:mac": "scripts/install.sh production",
     "install:test": "scripts/install.sh test",
+    "release": "scripts/release.sh",
     "generate": "mygo generate",
     "dev:quiet": "GOFLAGS=-tags=e2e mygo dev -background -sign -",
     "check": "scripts/check.sh"
