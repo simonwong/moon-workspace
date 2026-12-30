@@ -131,9 +131,11 @@ func (e tornError) Error() string {
 	return fmt.Sprintf("另一台 Mac 的同步文件（%s）不完整，停在 %d 月 %d 日。那台还在用，就在它上面打开 Moon Workspace；不用了，可以不再等它", e.file, int(e.at.Month()), e.at.Day())
 }
 
-// writePaper 先写旁边再改名，看到的不是旧的就是新的，没有半份。
-func writePaper(path string, p paper) error {
-	b, err := json.MarshalIndent(p, "", " ")
+func writePaper(path string, p paper) error { return writeJSON(path, p) }
+
+// writeJSON 先写旁边再改名，看到的不是旧的就是新的，没有半份。
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", " ")
 	if err != nil {
 		return err
 	}
@@ -172,10 +174,7 @@ func (c Cloud) read() (map[string]paper, error) {
 	}
 	for _, f := range found {
 		name := f.Name()
-		// 旧系统把没下载的文件换成 .名字.icloud
-		if strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".icloud") {
-			real := strings.TrimSuffix(strings.TrimPrefix(name, "."), ".icloud")
-			_ = exec.Command("/usr/bin/brctl", "download", filepath.Join(c.devices(), real)).Start()
+		if c.fetch(c.devices(), name) {
 			return nil, errors.New("iCloud 还在下载，稍后再试")
 		}
 		if strings.HasPrefix(name, ".") || filepath.Ext(name) != ".json" {
@@ -198,6 +197,16 @@ func (c Cloud) read() (map[string]paper, error) {
 		out[strings.TrimSuffix(name, ".json")] = p
 	}
 	return out, nil
+}
+
+// fetch：旧系统把没下载的文件换成 .名字.icloud。是这种就叫它去下载，这次先读不到。
+func (c Cloud) fetch(dir, name string) bool {
+	real, ok := strings.CutSuffix(name, ".icloud")
+	if !ok || !strings.HasPrefix(real, ".") {
+		return false
+	}
+	_ = exec.Command("/usr/bin/brctl", "download", filepath.Join(dir, real[1:])).Start()
+	return true
 }
 
 // within 限定时间：文件没下载完或系统在等人点允许时，读写会一直停着。
@@ -254,6 +263,9 @@ func (s *Service) sync(keep string, wait time.Duration) Sync {
 	defer s.passing.Unlock()
 	out := s.pass(keep, wait)
 	s.since(&out)
+	if out.State == "ok" || out.State == "newer" || out.State == "split" {
+		s.moons(wait)
+	}
 	return out
 }
 

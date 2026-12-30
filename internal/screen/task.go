@@ -162,7 +162,7 @@ func (v *view) taskFacts(t func() *domain.Task, home func() *domain.Project, liv
 					edit(domain.Patch{Owner: &to})
 				}
 				// 比一行字高，往两边各让一半，中线才和标签对齐
-			}, nil).Style(s.AlignSelf(s.Start), s.Margin(-6, 0, -2, 0), s.Background(bgSelected))
+			}, nil).Style(s.AlignSelf(s.Start), s.Margin(-6, 0, -2, 0), s.Background(bgTrack))
 		}, func() {
 			text(func() string {
 				if t().Owner == "me" {

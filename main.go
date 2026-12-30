@@ -48,6 +48,8 @@ var (
 	reveal = mygo.Shell.OpenPath
 	// permit 问系统让不让发通知，等到有答复
 	permit = askSystem
+	// running 让系统别拖慢收着窗口的应用，返回的函数用来放手
+	running = mygo.Power.KeepRunning
 	// notify 发系统通知
 	notify = func(o mygo.NotificationOptions) error { return mygo.NewNotification(o).Show() }
 )
@@ -76,6 +78,8 @@ func main() {
 		Plans:       filepath.Join(desk.data, "plans.json"),
 		Command:     os.Executable, // 别的 AI 要启动的就是这个程序，后面带参数 mcp
 		Tell:        desk.notices.tell,
+		Ring:        desk.notices.rang,
+		Awake:       desk.awake,
 		Allow:       func() { go desk.notices.allowed() },
 		Badge:       badge,
 		Unsaved:     desk.failed,
@@ -97,10 +101,12 @@ func main() {
 		}
 	})
 	mygo.App.OnBeforeQuit(desk.quitting)
-	mygo.App.OnNotificationClick(func(string) {
+	mygo.App.OnNotificationClick(func(id string) {
 		desk.show()
-		root.Command("chat")
+		root.Command(clicked(id))
 	})
+	// 睡着时番茄钟到了点，一醒就说
+	mygo.Power.OnResume(root.Wake)
 	mygo.App.OnDidBecomeActive(func() {
 		// 人已经来了，通知中心里不用再留着，还没发的也不用发了
 		desk.notices.seen()
@@ -144,6 +150,14 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// clicked 是点了哪条通知该去哪：番茄钟的回到番茄钟，别的都是 AI 的，进对话。
+func clicked(id string) string {
+	if id == pomoID {
+		return "rang"
+	}
+	return "chat"
 }
 
 // fresh 是数据库还空着时放进去的内容。测试版的都是编的。

@@ -50,6 +50,8 @@ type Service struct {
 	timer *time.Timer
 	// passing 让同步一次只跑一个。先拿它，再拿 mu
 	passing sync.Mutex
+	// moonless 是上次小月亮为什么没对成，同样的原因只记一次。拿着 passing 才动
+	moonless string
 }
 
 // NewService 用 path 处的数据库，第一次读写时才打开。

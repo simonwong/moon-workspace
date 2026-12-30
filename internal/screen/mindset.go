@@ -37,7 +37,7 @@ func (v *view) mindset(first domain.Kind) {
 	v.scene(func() {
 		v.pageHead("Mindset", nil)
 		ui.Text("项目现在是什么样子，工作台会怎么帮。你改写的说明，AI 也照着理解。").Style(muted, big, s.MarginBottom(16))
-		v.segmented("类型", tabs, func() string { return string(kind.Get()) }, func(id string) { kind.Set(domain.Kind(id)) }, v.room).Style(s.AlignSelf(s.Start), s.Background(bgSelected))
+		v.segmented("类型", tabs, func() string { return string(kind.Get()) }, func(id string) { kind.Set(domain.Kind(id)) }, v.room).Style(s.AlignSelf(s.Start), s.Background(bgTrack))
 		ui.DynamicOn(kind.Get, func(k domain.Kind) {
 			ui.Column().Role(ui.RoleList).Style(s.Gap(32), s.MarginTop(40), s.Align(s.Stretch)).Children(func() {
 				for _, st := range domain.States[k] {

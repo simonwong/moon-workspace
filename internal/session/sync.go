@@ -58,6 +58,8 @@ func (s *Session) LookSync() {
 	s.looking = true
 	away(s.w, func() workbench.Sync { return s.w.Data.Sync("") }, func(got workbench.Sync) {
 		s.looking = false
+		// 顺带对了一次小月亮
+		s.root.Pomo.refresh()
 		if s.gone {
 			return
 		}

@@ -40,6 +40,7 @@ func menu(desk *Desk, making bool) *mygo.Menu {
 		}},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
 			item("对话", "CmdOrCtrl+N", "chat"),
+			item("番茄钟", "", "pomo"),
 			mygo.Separator(),
 			{Role: mygo.RoleClose},
 		}},

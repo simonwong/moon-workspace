@@ -250,13 +250,15 @@ func (v *view) cols4(id string, p func() *domain.Project, now *ui.Memo[stand], n
 		}),
 		s.GapX(32), s.GapY(32), s.MarginTop(32), s.When(narrow, s.GapX(24), s.GapY(20), s.MarginTop(8)), s.Align(s.Start),
 	)
+	// 正在做的那个圆大一圈，都是整格
+	const nowR = 7 * pitch
 	body.Children(func() {
 		base := v.dots(body, func() []orb {
 			var out []orb
 			for i, o := range at.Get() {
 				r, density := 12.0, []float64{1, 1, .5, .2}[i]
 				if i == 1 {
-					r = 20
+					r = nowR
 					if still() {
 						density = .12
 					}
@@ -272,9 +274,11 @@ func (v *view) cols4(id string, p func() *domain.Project, now *ui.Memo[stand], n
 			for i, el := range spots {
 				o, r := el.LayoutBounds(), 12.0
 				if i == 1 {
-					r = 20
+					r = nowR
 				}
-				out = append(out, point{math.Round(float64(o.X-b.X)) + r, math.Round(float64(o.Y-b.Y)) + 20})
+				// 几个圆差的都是整格，每个才一样圆
+				whole := func(v float32) float64 { return math.Round(float64(v)/pitch) * pitch }
+				out = append(out, point{whole(o.X-b.X) + r, whole(o.Y-b.Y) + 20})
 			}
 			at.Set(out)
 		})

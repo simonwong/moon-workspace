@@ -80,6 +80,8 @@ type stage struct {
 	mind *brain
 	path string
 	left int
+	// said 有的话，番茄钟叫人的话记在这里
+	said *[]string
 }
 
 func (g *stage) until(what string, ok func() bool) {
@@ -118,6 +120,9 @@ func start(t *testing.T, set func(*stage)) *stage {
 		Data: g.data, Keys: g.mind, Fresh: domain.Sample, Test: true, Plans: filepath.Join(filepath.Dir(g.path), "plans.json"),
 		Who: func() string { return "Simon" }, Leave: func() { g.left++ },
 	})
+	if g.said != nil {
+		ringing(g, g.said)
+	}
 	g.tt = ui.NewTesterWith(func() {
 		g.root.Mount()
 		ui.DynamicOn(g.root.Session.Get, func(s *Session) {

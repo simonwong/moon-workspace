@@ -26,6 +26,13 @@ type view struct {
 	cat ui.Element
 	// eyesOn 是要看着指针的，见 cat.go
 	eyesOn []func(x, y float64, in bool)
+	// sea 是番茄钟的背景，catBack 是小猫背后垫的那层，跟着水走
+	sea     *sea
+	catBack ui.Element
+	// asked 是番茄钟的通知点过几次，已经照着给过焦点的
+	asked int
+	// pomoOpen 是番茄钟的面板开着
+	pomoOpen *ui.Signal[bool]
 }
 
 // View 是窗口里的全部内容。
@@ -45,7 +52,7 @@ func View(r *session.Root) func() {
 					failed(r, c)
 					return
 				}
-				v := &view{root: r, s: now, c: c, size: c.Size(), scroll: ui.NewSignal(ui.NewScrollState()), keys: map[string]*func(){}}
+				v := &view{root: r, s: now, c: c, asked: r.Pomo.Asked.Peek(), pomoOpen: ui.NewSignal(false), size: c.Size(), scroll: ui.NewSignal(ui.NewScrollState()), keys: map[string]*func(){}}
 				v.app()
 			})
 		})
@@ -132,6 +139,7 @@ func (v *view) app() {
 	})
 	v.shortcuts()
 	all.Children(func() {
+		v.seaBack()
 		v.pages(today)
 		v.bar()
 		v.moonLight(today)
@@ -308,7 +316,10 @@ func (v *view) bar() {
 				}
 				return out
 			}, func() string { return v.s.Space().ID }, func(id string) { v.s.Visit(id, v.s.Spot()) }, func() float32 {
-				w, least, tools := v.w(), float32(96), float32(304)
+				w, least, tools := v.w(), float32(96), float32(312)
+				if v.testing() {
+					tools = 392
+				}
 				if v.s.Seeking.Get() {
 					// 搜索框展开时最少也要 160，窄的窗口里切换让一让
 					least, tools = 72, 472
@@ -317,13 +328,17 @@ func (v *view) bar() {
 			})
 		})
 		if v.s.Test() {
-			// 测试版的标记，免得和生产版弄混。月亮会停在搜索左边
-			ui.Text("测试").Style(s.Position(s.Absolute), s.Right(108), s.Top((BarTall-20)/2), s.PaddingX(8), s.Radius(radiusChip), s.Background(bgSelected), muted, s.FontSize(textXS), s.FixedLineHeight(20)).
-				Hidden(func() bool { return v.s.Seeking.Get() || v.w() <= 640 })
+			// 测试版的标记，免得和生产版弄混。月亮会停在番茄钟左边
+			ui.Text("测试").Style(s.Position(s.Absolute), s.Right(108+pomoLeft), s.Top((BarTall-20)/2), s.PaddingX(8), s.Radius(radiusChip), s.Background(bgSelected), muted, s.FontSize(textXS), s.FixedLineHeight(20)).
+				Hidden(func() bool { return !v.testing() })
 		}
+		v.pomoButton()
 		v.seek()
 	})
 }
+
+// testing 是顶栏里这会儿写着“测试”
+func (v *view) testing() bool { return v.s.Test() && !v.s.Seeking.Get() && v.w() > 640 }
 
 // veil 是空间切换的底：透着后面，深一点
 type veil struct{}

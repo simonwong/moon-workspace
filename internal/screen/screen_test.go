@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"moon-workspace/internal/domain"
 	"moon-workspace/internal/gemini"
+	"moon-workspace/internal/pomo"
 	"moon-workspace/internal/session"
 	"moon-workspace/internal/workbench"
 )
@@ -144,6 +145,9 @@ type setup struct {
 	ai   bool
 	shut error
 	late string
+	// gone 不为零，就是专注走了这么久；moons 是今天已经有几枚小月亮
+	gone  time.Duration
+	moons int
 }
 
 func open(t testing.TB, o setup) *stage {
@@ -160,6 +164,16 @@ func open(t testing.TB, o setup) *stage {
 	g := &stage{t: tt, mind: &brain{on: o.ai, say: "先补隐私政策里的联系邮箱。它挡着提交审核，补完当天就能送审；其余两件都可以等，这周之内看一眼就行，不急着今天做。"}}
 	data := workbench.NewService(filepath.Join(t.TempDir(), "w.db"))
 	t.Cleanup(func() { _ = workbench.Shut(data) })
+	if o.gone > 0 || o.moons > 0 {
+		space := o.fresh(noon).Active
+		var run pomo.Running
+		if o.gone > 0 {
+			run = pomo.Running{State: pomo.Focus, Began: noon.Add(-o.gone), Ends: noon.Add(pomo.FocusFor - o.gone), Space: space}
+		}
+		if err := data.KeepPomo(run, moonsOf(space, o.moons)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	g.data = &drawer{Service: data, shut: o.shut, late: o.late, at: workbench.Sync{State: "ok", At: domain.Stamp(noon)}}
 	for i := range 12 {
 		g.data.kept = append(g.data.kept, workbench.Backup{Name: fmt.Sprint("b", i), At: domain.Stamp(noon.AddDate(0, 0, -i)), Kind: "daily"})

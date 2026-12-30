@@ -165,6 +165,10 @@ func (s *Session) Command(name string) {
 	case "chat":
 		s.OpenChat(true)
 		s.Focus.Update(func(n int) int { return n + 1 })
+	case "pomo":
+		s.openPomo()
+	case "rang":
+		s.answerPomo()
 	case "search":
 		s.OpenChat(false)
 		s.Seeking.Set(true)

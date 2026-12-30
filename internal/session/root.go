@@ -23,6 +23,8 @@ type Root struct {
 	Failure *ui.Signal[*Failure]
 	// Still 是正在换一份数据：这时说的话、按的键会落到旧的那份上，先都不收
 	Still *ui.Signal[bool]
+	// Pomo 是番茄钟。它不跟着数据换：换上另一台 Mac 的数据时照样走
+	Pomo  *Pomo
 	place *Place
 	turn  int
 	name  string
@@ -35,7 +37,7 @@ type Root struct {
 // NewRoot 准备好，等窗口出来再打开数据。
 func NewRoot(w World) *Root {
 	return &Root{
-		World: &w, Session: ui.NewSignal[*Session](nil), Failure: ui.NewSignal[*Failure](nil), Still: ui.NewSignal(false),
+		Pomo: newPomo(&w), World: &w, Session: ui.NewSignal[*Session](nil), Failure: ui.NewSignal[*Failure](nil), Still: ui.NewSignal(false),
 		place: &Place{Stack: []Route{{Page: Home}}, Drafts: map[string]string{}},
 	}
 }
@@ -50,10 +52,20 @@ func (r *Root) Mount() {
 	r.quick = c.DisableAnimations
 	r.Start(false)
 	ui.Watch(active.Get, func(on, was bool) {
+		if on {
+			r.Pomo.check()
+		}
 		if s := r.Session.Peek(); on && s != nil {
 			s.returned()
 		}
 	})
+}
+
+// Wake 是电脑刚醒：睡着时到点的，马上说。
+func (r *Root) Wake() {
+	if r.World.post != nil {
+		r.World.post(r.Pomo.check)
+	}
 }
 
 // Start 打开数据。anyway 是不等 iCloud 里的那份，直接开始。
@@ -64,9 +76,13 @@ func (r *Root) Start(anyway bool) {
 		s    *keeper
 		name string
 		err  error
+		pomo kept
 	}
 	away(r.World, func() (v result) {
 		wb, rev, err := open(r.World, anyway, now)
+		if err == nil {
+			v.pomo = readPomo(r.World.Data)
+		}
 		v.s, v.err = &keeper{w: r.World, rev: rev, saved: wb, want: wb}, err
 		if v.name = name; v.name == "" && r.World.Who != nil {
 			v.name = r.World.Who()
@@ -96,6 +112,7 @@ func (r *Root) Start(anyway bool) {
 		s := newSession(r, v.s)
 		r.Failure.Set(nil)
 		r.Session.Set(s)
+		r.Pomo.open(v.pomo)
 		all := r.before
 		r.before = nil
 		for _, name := range all {
@@ -113,7 +130,7 @@ func (r *Root) unsaved(on bool) {
 // Saving 说有改动还没写完。
 func (r *Root) Saving() bool {
 	s := r.Session.Peek()
-	return s != nil && s.keep.busy
+	return s != nil && s.keep.busy || r.Pomo.busy
 }
 
 // Command 是菜单栏和通知来的命令。在主线上调。菜单的快捷键也走这里，所以直接到位，不等动画。

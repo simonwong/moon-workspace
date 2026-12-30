@@ -59,6 +59,22 @@ func TestNoticeOnlyLatest(t *testing.T) {
 	quiet(t, sent)
 }
 
+// 番茄钟到点和 AI 的回答各发各的，点开去的地方也不同
+func TestNoticeKinds(t *testing.T) {
+	answers, sent := ask(t)
+	var n notices
+	n.rang("到点了", "")
+	n.tell("答完了", "")
+	answers <- true
+	answers <- true
+	if got := map[string]bool{<-sent: true, <-sent: true}; !got["到点了"] || !got["答完了"] {
+		t.Fatalf("发出的是 %v", got)
+	}
+	if clicked(pomoID) != "rang" || clicked(talkID) != "chat" {
+		t.Error("点开去错了地方")
+	}
+}
+
 func TestNoticeSeen(t *testing.T) {
 	answers, sent := ask(t)
 	var n notices

@@ -29,7 +29,9 @@ finish
 # 第二批。一起跑会把机器占满，有的测试就等不及
 # 界面的测试最多，分几份跑
 step 界面-摆放 go test -count=1 -race -timeout 120s ./internal/screen -run 'Hard|OneScreen|MoonClear'
-step 界面-别的 go test -count=1 -race -timeout 120s ./internal/screen -skip 'Hard|OneScreen|MoonClear'
+# 逐段量字压在海上看不看得清，一个就要一分钟，单独跑
+step 界面-看得清 go test -count=1 -race -timeout 150s ./internal/screen -run SeaRead
+step 界面-别的 go test -count=1 -race -timeout 120s ./internal/screen -skip 'Hard|OneScreen|MoonClear|SeaRead'
 finish
 SPEED=1 go test -count=1 ./internal/screen -run Speed || bad=1
 exit $bad

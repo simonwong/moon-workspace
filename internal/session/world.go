@@ -9,6 +9,7 @@ import (
 	"moon-workspace/internal/assistant"
 	"moon-workspace/internal/domain"
 	"moon-workspace/internal/gemini"
+	"moon-workspace/internal/pomo"
 	"moon-workspace/internal/workbench"
 )
 
@@ -25,6 +26,8 @@ type Data interface {
 	Backups() ([]workbench.Backup, error)
 	BackupTrouble() string
 	Rescue() ([]workbench.Backup, error)
+	Pomo() (pomo.Running, []pomo.Done, error)
+	KeepPomo(run pomo.Running, more []pomo.Done) error
 }
 
 // Keys 是接 AI 的那头，见 gemini.Gemini。
@@ -52,6 +55,9 @@ type World struct {
 	Tell  func(title, body string)
 	Allow func()
 	Badge func(on bool)
+	// Ring 是番茄钟到点，和 Tell 各发各的，互不顶掉；Awake 是有番茄在走，系统别让应用打盹（不拦着电脑睡眠）
+	Ring  func(title, body string)
+	Awake func(on bool)
 	// Unsaved 说明有没有改动没存上，Leave 是仍要退出
 	Unsaved func(on bool)
 	Leave   func()

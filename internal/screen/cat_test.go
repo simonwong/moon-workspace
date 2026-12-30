@@ -50,6 +50,38 @@ func TestCatPoses(t *testing.T) {
 	}
 }
 
+// TestCatArt：头和身子左右一样，每一行一样长，眼睛不会画出脸去。
+func TestCatArt(t *testing.T) {
+	for name, rows := range map[string][]string{"头": catHead, "坐": catSit, "趴": catLie, "桌子": catDesk, "耷着的耳朵": catEars} {
+		for j, row := range rows {
+			if len(row) != catCols-catLeft {
+				t.Errorf("%s第 %d 行有 %d 格", name, j, len(row))
+				continue
+			}
+			for i := range len(row) {
+				if a, b := row[i], row[len(row)-1-i]; (a == '#') != (b == '#') || (a == '.' || a == ' ') != (b == '.' || b == ' ') {
+					t.Errorf("%s的 (%d,%d) 左右不一样", name, i, j)
+				}
+			}
+		}
+	}
+	for _, m := range catMoods {
+		for at := range 9 {
+			for lid := range 3 {
+				g, _ := catPose(m, look{at%3 - 1, at/3 - 1}, 0, lid)
+				for j, row := range g {
+					for i := catLeft; i < catCols; i++ {
+						inside := i > catLeft && i < catCols-1 && j > 0 && j < catRows-1
+						if c := row[i]; (c == 'e' || c == 'l' || c == 'p') && !(inside && row[i-1] != 0 && row[i+1] != 0 && g[j-1][i] != 0 && g[j+1][i] != 0) {
+							t.Fatalf("%s 的 %q 画到边上了：(%d,%d)", m, c, i, j)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 // TestCatBlink：换姿势都藏在眨眼里，眨完就是新样子。
 func TestCatBlink(t *testing.T) {
 	for _, from := range catMoods {
@@ -139,13 +171,7 @@ func TestCatSheet(t *testing.T) {
 				for _, m := range catMoods {
 					ui.Box().Style(s.Size(catWide, catTall)).Draw(func(p *ui.Painter, r ui.Rect) {
 						g, _ := catPose(m, look{}, 500, 0)
-						for y, row := range g {
-							for x, c := range row {
-								if c != 0 {
-									square(p, float64(r.X)+float64(x)*catPitch, float64(r.Y)+float64(y)*catPitch, catDot, catInk(m, c))
-								}
-							}
-						}
+						g.draw(p, float64(r.X), float64(r.Y), catInk(m))
 					})
 				}
 			})

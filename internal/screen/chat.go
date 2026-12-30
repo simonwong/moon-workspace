@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"moon-workspace/internal/assistant"
 	"moon-workspace/internal/domain"
+	"moon-workspace/internal/pomo"
 	"moon-workspace/internal/session"
 )
 
@@ -36,13 +37,7 @@ func (v *view) chat() {
 	open := v.s.Chat.Get
 	ui.Box().Style(s.Position(s.Absolute), s.Right(chatEdge), s.Bottom(chatEdge), s.Size(catWide, catTall)).Children(func() {
 		// 底下淡淡垫一层底色，字和点滚到这里就让开
-		ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Insets(-chatEdge)).Draw(func(p *ui.Painter, r ui.Rect) {
-			clear := s.LightDark(s.Hex("#fafafb00"), s.Hex("#17181b00"))
-			p.Transform(ui.Scaling(1, r.H/r.W).Around(r.X+r.W/2, r.Y+r.H/2), func() {
-				q := ui.Rect{X: r.X, Y: r.Y + (r.H-r.W)/2, W: r.W, H: r.W}
-				p.FillRadialGradient(q, ui.RadialGradient{Radius: r.W / 2, Stops: []ui.GradientStop{{Color: bgCanvas, At: 0}, {Color: bgCanvas, At: .56}, {Color: clear, At: 1}}}, 0)
-			})
-		})
+		v.catBack = ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Insets(-chatEdge)).Draw(v.catPad)
 		ui.Show(open, v.chatPanel)
 		b := ui.ButtonBase()
 		v.cat = b
@@ -64,7 +59,7 @@ func (v *view) chat() {
 						return openMood
 					}
 					return v.s.Mood()
-				}, func() bool { n := v.s.Last.Get(); return n != nil && !n.Spoken })
+				}, func() bool { n := v.s.Last.Get(); return n != nil && !n.Spoken || v.pomoAsks() != pomo.Idle })
 			})
 	}).OnPressOutside(func() {
 		if v.s.Chat.Peek() {

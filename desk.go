@@ -26,6 +26,19 @@ type Desk struct {
 	saving func() bool
 	// command 把一个命令交给界面
 	command func(name string)
+	// doze 放手让系统照常让应用打盹
+	doze func()
+}
+
+// awake 是有番茄在走：窗口收着时系统会拖慢定时器，先别拖。不拦着电脑睡眠。
+func (d *Desk) awake(on bool) {
+	if d.doze != nil {
+		d.doze()
+		d.doze = nil
+	}
+	if on {
+		d.doze = running("番茄钟")
+	}
 }
 
 // hide 收起窗口。全屏时直接藏会留下一块黑屏，要先退出全屏。

@@ -16,14 +16,9 @@ import (
 // 做完一件，最亮的那个圆呼吸一次。圆是一个整体：里面的点从不各走各的。
 // 收紧时点也不动，只是边上一圈变小、里面变密。
 
-const (
-	pitch = 4.0
-	dot   = 3.0
-)
-
 type point struct{ x, y float64 }
 
-// orb 是一个圆。phase 是像月亮那样亮了几成，1 是全亮；current 是最前面那件；linked 的连成一串。
+// orb 是一个圆。density 是点亮多少格，没点亮的留淡淡一小点；phase 是像月亮那样亮了几成，1 是全亮；current 是最前面那件；linked 的连成一串。
 type orb struct {
 	id string
 	point
@@ -73,9 +68,14 @@ var sunlight = point{-.5025, -.603}
 
 const (
 	lean = .78
-	// line 是连线有多密，darkSide 是没亮的那面留的一层淡淡的点，看得出还是个整圆
+	// lineDense 是连线有多密
 	lineDense = .8
-	darkSide  = .12
+	// hint 是没点亮的格子里留的那一点，小小的，看得出是个整圆
+	hint = 1.0
+	// earthshine 是月亮停进顶栏以后，没亮的那面有多淡
+	earthshine = .2
+	// thinner 是光转过去时，月亮要疏的地方点小几成
+	thinner = .3
 	// 指针压着：整个圆最多朝它偏几像素。离圆边 near 远就没感觉了
 	tug  = 2.0
 	near = 24.0
@@ -98,29 +98,48 @@ func segment(p, a, b point) float64 {
 	return math.Hypot(p.x-a.x-bx*t, p.y-a.y-by*t)
 }
 
-// shade 是圆面上一点有多密，圆越大明暗越明显。
+// thin 是圆面上一点要疏几成。
 // 浅色下点比底暗，受光的地方疏；深色下点比底亮，反过来，背光的地方疏。
-func (o orb) shade(q, light point, dark bool) float64 {
+func (o orb) thin(q, light point, dark bool) float64 {
 	nx, ny := q.x/o.r, q.y/o.r
 	nz := math.Sqrt(max(0, 1-nx*nx-ny*ny))
 	lz := math.Sqrt(max(0, 1-light.x*light.x-light.y*light.y))
 	lit := nx*light.x + ny*light.y + nz*lz
-	thin := smooth(.35, 1, lit)
 	if dark {
-		thin = smooth(-.8, .15, -lit)
+		return smooth(-.8, .15, -lit)
 	}
-	return o.density * (1 - .66*thin*smooth(30, 80, o.r))
+	return smooth(.35, 1, lit)
 }
 
 // 月亮斜着缺，像傍晚天上那样
 var tilt = point{math.Cos(.35), math.Sin(.35)}
 
-func (o orb) lit(q point) bool {
+// lit 是一格亮了几成：明暗的界线正好从这格过，就只亮一部分
+func (o orb) lit(q point) float64 {
 	if o.phase >= 1 || o.phase <= 0 {
-		return o.phase >= 1
+		return math.Round(o.phase)
 	}
 	across, along := (q.x*tilt.x+q.y*tilt.y)/o.r, (q.y*tilt.x-q.x*tilt.y)/o.r
-	return across > (1-2*o.phase)*math.Sqrt(max(0, 1-along*along))
+	return clamp01((across-(1-2*o.phase)*math.Sqrt(max(0, 1-along*along)))*o.r/pitch + .5)
+}
+
+// bright 是亮的那面的轮廓，圆心在 x、y
+func (o orb) bright(x, y float64) *ui.Path {
+	const n = 32
+	path := new(ui.Path)
+	at := func(across, along float64) (float32, float32) {
+		return float32(x + (across*tilt.x-along*tilt.y)*o.r), float32(y + (across*tilt.y+along*tilt.x)*o.r)
+	}
+	// 从尖上沿着外圈走到另一头，再沿着明暗的界线走回来
+	path.MoveTo(at(0, -1))
+	for i := 1; i < 2*n; i++ {
+		sin, cos := math.Sincos(math.Pi * (float64(i)/n - .5))
+		if i > n {
+			cos *= 2*o.phase - 1
+		}
+		path.LineTo(at(cos, sin))
+	}
+	return path.Close()
 }
 
 // cell 是一格。on 是靠着哪个圆（连线上的是 -1），far 是离圆心多远。
@@ -134,9 +153,11 @@ type cell struct {
 type body struct{ x, y, s, vx, vy, vs float64 }
 
 type field struct {
-	v     *view
-	el    ui.Element
-	w, h  float64
+	v    *view
+	el   ui.Element
+	w, h float64
+	// base 是格子对着哪一点排：第一个圆的圆心。圆心在格子的角上，圆才四面一样
+	base  point
 	orbs  []orb
 	cells []cell
 	// bodies 和 orbs 一一对应
@@ -149,6 +170,8 @@ type field struct {
 	to    []orb
 	at    time.Time
 	loop  *ui.FrameLoop
+	// small 是整个缩小到几成了，1 是停在顶栏里，没有就是不缩
+	small func() float64
 }
 
 // dots 在 host 里铺一层点阵，画 orbs 给的几个圆。在 host 的 Children 里调。
@@ -202,6 +225,9 @@ func (f *field) sun(all []orb) int {
 func (f *field) sync(to []orb, animate bool) {
 	was := f.orbs
 	f.pairs = nil
+	if len(to) > 0 {
+		f.base = to[0].point
+	}
 	if animate && len(was) > 0 && !f.v.instant() {
 		f.pairs, f.to, f.at = pair(was, to), to, f.v.c.Now()
 		f.loop.Start()
@@ -348,22 +374,24 @@ func (f *field) raster(w, h float64) {
 			links = append(links, [2]point{chain[i-1].point, chain[i].point})
 		}
 	}
-	for row := 0; float64(row)*pitch < h; row++ {
-		y := (float64(row) + .5) * pitch
+	// 从左上角外面开始数，免得漏掉半格
+	left, top := math.Mod(f.base.x, pitch)-pitch, math.Mod(f.base.y, pitch)-pitch
+	for row := 0; top+float64(row)*pitch < h; row++ {
+		y := top + (float64(row)+.5)*pitch
 		var close []int
 		for i, o := range f.orbs {
-			if math.Abs(y-o.y) <= o.r {
+			if math.Abs(y-o.y) <= o.r+pitch/2 {
 				close = append(close, i)
 			}
 		}
 		if len(close)+len(links) == 0 {
 			continue
 		}
-		for col := 0; float64(col)*pitch < w; col++ {
-			p := point{(float64(col) + .5) * pitch, y}
+		for col := 0; left+float64(col)*pitch < w; col++ {
+			p := point{left + (float64(col)+.5)*pitch, y}
 			c := cell{point: p, on: -1}
 			for _, i := range close {
-				if l := math.Hypot(p.x-f.orbs[i].x, p.y-f.orbs[i].y); l < f.orbs[i].r {
+				if l := math.Hypot(p.x-f.orbs[i].x, p.y-f.orbs[i].y); l < f.orbs[i].r+pitch/2 {
 					c.on, c.far = i, l
 				}
 			}
@@ -380,45 +408,88 @@ func (f *field) raster(w, h float64) {
 	}
 }
 
-// square 填一个对齐到实际像素的小方块，动着的点也是利落的
-func square(p *ui.Painter, x, y, size float64, c s.Color) {
-	k := float64(p.Scale())
-	snap := func(v float64) float32 { return float32(math.Round(v*k) / k) }
-	if d := snap(size); d > 0 {
-		p.Fill(ui.Rect{X: snap(x), Y: snap(y), W: d, H: d}, c, 0)
-	}
-}
-
 func (f *field) paint(p *ui.Painter, r ui.Rect) {
 	if f.cells == nil || f.w != float64(r.W) || f.h != float64(r.H) {
 		f.raster(float64(r.W), float64(r.H))
 	}
-	dark := p.Theme().Dark
-	for _, c := range f.cells {
-		x, y, dense, half, ink, tight := c.x, c.y, lineDense, dot/2, dotHalo, 0.0
-		if c.on >= 0 {
-			o, b := f.orbs[c.on], f.bodies[c.on]
-			q := point{x - o.x, y - o.y}
-			tight = b.s
-			if o.lit(q) {
-				dense = o.shade(q, f.light, dark)
-				// 月亮整个用淡的那种点
-				if ink = dotCore; o.current {
-					ink = accent
-				} else if o.id == moonID {
-					ink = dotHalo
-				}
-			} else {
-				dense = darkSide * o.density
-			}
-			half *= clamp01(1 - (c.far-o.r*(1-tight))/pitch)
-			x, y = x+b.x, y+b.y
+	dark, small := p.Theme().Dark, 0.0
+	if f.small != nil {
+		small = f.small()
+	}
+	// 平时亮的那面是平的，明暗的界线只有圆缺那一条；光朝指针转过去，才看得出哪边受光
+	turned := thinner * smooth(.1, .6, math.Hypot(f.light.x-sunlight.x, f.light.y-sunlight.y))
+	// put 在左上角是 at 的一格里画一点，full 是整点多大，part 是只画几成。不满的靠着圆心那边放，圆边才连得上
+	put := func(at, out point, full, part float64, ink s.Color) {
+		full = snap(p, full)
+		size := full * part
+		if size < 1 {
+			return
 		}
-		if dense*(1+pack*tight) < c.gate {
+		x := float64(r.X) + at.x + (dot-full)/2 + (full-size)*inward(out.x)
+		y := float64(r.Y) + at.y + (dot-full)/2 + (full-size)*inward(out.y)
+		square(p, x, y, size, ink.Alpha(1-float32(small)))
+	}
+	if i := f.sun(f.orbs); small > 0 && i >= 0 {
+		// 缩小以后一点还不到一像素，会糊成条纹：点慢慢化掉，换成平的一枚
+		o, ink := f.orbs[i], dotHalo.Alpha(float32(small))
+		p.Fill(ui.Rect{X: r.X + float32(o.x-o.r), Y: r.Y + float32(o.y-o.r), W: float32(2 * o.r), H: float32(2 * o.r)}, dotHalo.Alpha(earthshine*float32(small)), float32(o.r))
+		if o.phase > 0 {
+			p.FillPath(o.bright(float64(r.X)+o.x, float64(r.Y)+o.y), ink)
+		}
+	}
+	if small >= 1 {
+		return
+	}
+	for _, c := range f.cells {
+		at := point{c.x - pitch/2, c.y - pitch/2}
+		if c.on < 0 {
+			if lineDense >= c.gate {
+				put(at, point{}, dot, 1, dotHalo)
+			}
 			continue
 		}
-		square(p, float64(r.X)+x-pitch/2+dot/2-half, float64(r.Y)+y-pitch/2+dot/2-half, half*2, ink)
+		o, b := f.orbs[c.on], f.bodies[c.on]
+		q := point{c.x - o.x, c.y - o.y}
+		out := point{q.x / o.r, q.y / o.r}
+		at.x, at.y = at.x+b.x, at.y+b.y
+		// 圆边正好从这格过，就只画盖住的那一部分
+		cover := clamp01((o.r*(1-b.s)-c.far)/pitch + .5)
+		rest := cover > .4
+		if o.id == moonID {
+			// 月亮整个用淡的那种点
+			if l := o.lit(q); l >= .4 {
+				full := dot
+				if turned > 0 {
+					full *= 1 - turned*o.thin(q, f.light, dark)
+				}
+				put(at, out, full, cover*l, dotHalo)
+				continue
+			}
+			// 没亮的那面隔一格留一点
+			rest = rest && c.gate < .5
+		} else if o.density*(1+pack*b.s) >= c.gate && (o.density >= 1 || cover > .75) {
+			ink := dotCore
+			if o.current {
+				ink = accent
+			}
+			put(at, out, dot, cover, ink)
+			continue
+		}
+		if rest {
+			put(at, point{}, hint, 1, dotHalo)
+		}
 	}
+}
+
+// inward 是不满的一点往哪边靠，0 是左上，1 是右下，.5 居中。v 是离圆心几个半径
+func inward(v float64) float64 {
+	switch {
+	case v < -.38:
+		return 1
+	case v > .38:
+		return 0
+	}
+	return .5
 }
 
 const moonID = "moon"

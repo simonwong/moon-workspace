@@ -32,6 +32,8 @@ var (
 	shadowSoft = s.LightDark(s.Hex("#1c1d2214"), s.Hex("#00000066"))
 	glassFill  = s.LightDark(s.Hex("#ffffffb8"), s.Hex("#2c2e34b3"))
 	glassLine  = s.LightDark(s.Hex("#1c1d221a"), s.Hex("#ffffff24"))
+	// bgTrack 是分段按钮的底：和 bgSelected 垫在窗口底色上一样，但不透，番茄钟的海漫到这里字还看得清
+	bgTrack    = s.LightDark(s.Hex("#eaeaeb"), s.Hex("#2c2d30"))
 	glassShine = s.LightDark(s.Hex("#ffffffcc"), s.Hex("#ffffff1a"))
 )
 
@@ -51,7 +53,7 @@ func themes(clear bool) (light, dark *ui.Theme) {
 	l.AccentPressed, d.AccentPressed = s.Hex("#4159de"), s.Hex("#5068ea")
 	l.Selection, d.Selection = s.Hex("#4159de14"), s.Hex("#7186ff24")
 	l.AccentText, d.AccentText = s.Hex("#ffffff"), s.Hex("#ffffff")
-	l.Danger, d.Danger = s.Hex("#bf4a24"), s.Hex("#f08a63")
+	l.Danger, d.Danger = s.Hex("#b54522"), s.Hex("#f08a63")
 	l.Success, d.Success = s.Hex("#2b8252"), s.Hex("#5cc48b")
 	l.Scrollbar, d.Scrollbar = s.Hex("#a3a5ae"), s.Hex("#5a5d66")
 	if clear {

@@ -7,9 +7,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 点阵图标，只用在“设置”。实心是在用，空心是没在用。和点阵的圆同一种点：4 一格、3 一点。
+// 点阵图标，只用在“设置”。实心是在用，空心是没在用。和点阵的圆同一种点，格子见 grain.go。
 
-const figureTall = 112
+// figureTall 是 37 格，图从正中看上下才一样
+const figureTall = 37 * pitch
 
 // edge 是到边的距离，里面是负的，单位像素
 type edgeOf func(x, y float64) float64
@@ -88,11 +89,11 @@ func twins(on bool) shape {
 	}}
 }
 
-// puff 是一朵云，左边和底边对齐，u 是半宽。
+// puff 是一朵云，左边和底边对齐，u 是半宽。右边收一点点，不然最外一列只剩三个点凸出来。
 func puff(left, bottom, u float64) edgeOf {
 	x, y := left+u*.98, bottom-u*.66
 	return joined(
-		rod(x-.68*u, y+.36*u, x+.68*u, y+.36*u, .3*u),
+		rod(x-.68*u, y+.36*u, x+.67*u, y+.36*u, .3*u),
 		ball(x-.52*u, y+.04*u, .38*u), ball(x+.1*u, y-.2*u, .48*u), ball(x+.62*u, y+.16*u, .34*u),
 	)
 }
@@ -121,12 +122,12 @@ func plug() shape {
 }
 
 // calendar 是台历，一天一格。kept 有 30 项，最后一项是今天。
-func calendar(kept []bool) shape { return shape{w: 92, kept: kept} }
+func calendar(kept []bool) shape { return shape{w: 29 * pitch, kept: kept} }
 
 // dense 是一点有多密。浅色下点比底暗，受光的左上疏；深色下反过来，右下疏。
 // 一个图标只有一道过渡，不分块算，免得里面碎；最外一圈总是实的，轮廓才清楚。
 func (f shape) dense(l layer, x, y float64, dark bool) float64 {
-	if f.flat || l.d(x, y) > -pitch || l.clear != nil && l.clear(x, y) < 12 {
+	if f.flat || l.d(x, y) > -pitch || l.clear != nil && l.clear(x, y) < 5*pitch {
 		return 1
 	}
 	a := [4]float64{0, 0, f.w, figureTall}
@@ -137,7 +138,11 @@ func (f shape) dense(l layer, x, y float64, dark bool) float64 {
 	if !dark {
 		away = -away
 	}
-	return 1 - .72*smooth(0, .55, away)
+	// 刚开始变疏时是隔很远才缺一个点，像坏点，不如还是实的
+	if d := 1 - .72*smooth(0, .55, away); d < .9 {
+		return d
+	}
+	return 1
 }
 
 // speck 是一个点，light、dark 说哪种外观下有它。
@@ -149,30 +154,31 @@ type speck struct {
 func (f shape) specks() (out []speck) {
 	put := func(x, y int, line bool) { out = append(out, speck{x, y, line, true, true}) }
 	if f.kept != nil {
-		// 上面是台历的头，下面 6 × 5 格，一格 3 × 3 个点。留了的实心，没留的一个点，今天还没留是空心一格
-		for y := 3; y < 8; y++ {
-			for x := range 23 {
-				if y >= 5 || !(x >= 4 && x <= 6 || x >= 16 && x <= 18) {
+		// 上面是台历的头，下面 6 × 5 天，一天 4 × 4 个点。留了的实心，没留的正中一小块，今天还没留是空心一格
+		for y := 4; y < 12; y++ {
+			for x := range 29 {
+				if y >= 7 || !(x >= 6 && x <= 8 || x >= 20 && x <= 22) {
 					put(x, y, false)
 				}
 			}
 		}
-		for _, x := range []int{5, 17} {
-			for y := 1; y < 4; y++ {
+		for _, x := range []int{7, 21} {
+			for y := 1; y < 6; y++ {
 				put(x, y, false)
 			}
 		}
 		for i, on := range f.kept {
-			for a := range 9 {
-				middle := a == 4
+			for a := range 16 {
+				x, y := a%4, a/4
+				middle := x%3 > 0 && y%3 > 0
 				if on || middle != (i == len(f.kept)-1) {
-					put(i%6*4+a%3, i/6*4+9+a/3, !on)
+					put(i%6*5+x, i/6*5+13+y, !on)
 				}
 			}
 		}
 	}
 	mid := func(c int) float64 { return (float64(c) + .5) * pitch }
-	for y := 0; y*pitch < figureTall; y++ {
+	for y := 0; float64(y)*pitch < figureTall; y++ {
 		for x := 0; float64(x)*pitch < f.w; x++ {
 			for _, l := range f.layers {
 				in := func(x, y int) bool { return l.d(mid(x), mid(y)) < 0 }

@@ -6,6 +6,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"moon-workspace/internal/pomo"
 	"moon-workspace/internal/session"
 )
 
@@ -51,6 +52,11 @@ func (v *view) notices() {
 		}, func(n *session.Notice) {
 			if n != nil {
 				v.notice(n)
+			}
+		})
+		ui.DynamicOn(v.pomoAsks, func(at pomo.State) {
+			if at != pomo.Idle {
+				v.pomoNotice(at)
 			}
 		})
 		ui.DynamicOn(func() string {

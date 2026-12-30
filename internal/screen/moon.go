@@ -1,6 +1,8 @@
 package screen
 
 import (
+	"math"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"moon-workspace/internal/domain"
@@ -14,8 +16,8 @@ const (
 	// moonSmall 是停进顶栏以后多大
 	moonSmall = 32
 	moonPad   = 8
-	// moonNear 是停下以后，正中离窗口右边多远：搜索那格的左边
-	moonNear = 20 + 36 + 8 + 16
+	// moonNear 是停下以后，正中离窗口右边多远：搜索和番茄钟那两格的左边
+	moonNear = 20 + 36 + 8 + pomoLeft + 16
 )
 
 // moonLight 是右上角的月亮：圆缺说今天忙不忙，点一下在首页和全部任务之间来回，两边都在原地。
@@ -69,10 +71,14 @@ func (v *view) moonLight(today *ui.Memo[domain.Day]) {
 			Style(s.Size(func() float32 { return v.moon() + 2*moonPad }), s.Radius(radiusFull), pressable, s.Pressed(s.Scale(.96)),
 				s.Hover(s.Background(bgRaised), s.Shadow(rim, shine, lift)), s.FocusVisible(s.Background(bgRaised), s.Shadow(rim, shine, lift))).
 			Children(func() {
-				v.dots(inner, func() []orb {
-					r := float64(v.moon()) / 2
-					return []orb{{id: moonID, point: point{r + moonPad, r + moonPad}, r: r, density: 1, phase: phases[today.Get().Mood]}}
+				f := v.dots(inner, func() []orb {
+					mid := float64(v.moon())/2 + moonPad
+					// 半径取整格，最外一圈才是平的一段，不是一个尖
+					r := math.Round(float64(v.moon())/2/pitch) * pitch
+					return []orb{{id: moonID, point: point{mid, mid}, r: r, density: 1, phase: phases[today.Get().Mood]}}
 				})
+				f.small = func() float64 { return float64(at.Peek()) }
+				ui.Watch(at.Get, func(_, _ float32) { f.el.Repaint() })
 			})
 	})
 }
